@@ -29,21 +29,29 @@ export function desktopBackend(state, lockEl, target = globalThis.document) {
     state.aimDY += e.movementY;
   };
 
-  // Click on the canvas: engage the lock when unlocked, fire when locked.
+  // Click on the canvas or focus it: engage the lock when unlocked, click
+  // fires when locked (ticket #10 criterion covers canvas focus too).
   // Touch presses on the canvas are the touch backend's world taps, never lock.
+  const requestLock = () => {
+    lockEl.requestPointerLock?.();
+  };
   const canvasDown = (e) => {
     if (e.pointerType && e.pointerType !== 'mouse') return;
     if (!locked) {
-      lockEl.requestPointerLock?.();
+      requestLock();
       return;
     }
     state.fire = true;
+  };
+  const canvasFocus = () => {
+    if (!locked) requestLock();
   };
   const mouseUp = () => {
     state.fire = false;
   };
 
   lockEl.addEventListener('pointerdown', canvasDown);
+  lockEl.addEventListener('focus', canvasFocus);
   target.addEventListener('pointerlockchange', lockChange);
   target.addEventListener('mousemove', mouseMove);
   target.addEventListener('mouseup', mouseUp);
@@ -54,6 +62,7 @@ export function desktopBackend(state, lockEl, target = globalThis.document) {
     },
     dispose() {
       lockEl.removeEventListener('pointerdown', canvasDown);
+      lockEl.removeEventListener('focus', canvasFocus);
       target.removeEventListener('pointerlockchange', lockChange);
       target.removeEventListener('mousemove', mouseMove);
       target.removeEventListener('mouseup', mouseUp);

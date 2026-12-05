@@ -28,6 +28,35 @@ function fakeDoc() {
   };
 }
 
+describe('desktopBackend lock engagement on canvas focus', () => {
+  it('focus on the canvas when unlocked requests the pointer lock', () => {
+    const state = createInputState();
+    const doc = fakeDoc();
+    const canvas = fakeCanvas();
+    let requested = false;
+    canvas.requestPointerLock = () => { requested = true; };
+    const backend = desktopBackend(state, canvas, doc);
+    canvas.fire('focus', {});
+    expect(requested).toBe(true);
+    expect(state.fire).toBe(false);
+    backend.dispose();
+  });
+
+  it('focus while already locked does not re-request', () => {
+    const state = createInputState();
+    const doc = fakeDoc();
+    const canvas = fakeCanvas();
+    let requests = 0;
+    canvas.requestPointerLock = () => { requests++; };
+    const backend = desktopBackend(state, canvas, doc);
+    doc.pointerLockElement = canvas;
+    doc.fire('pointerlockchange', {});
+    canvas.fire('focus', {});
+    expect(requests).toBe(0);
+    backend.dispose();
+  });
+});
+
 describe('desktopBackend fire + lock engagement', () => {
   it('click on the canvas when unlocked requests the pointer lock', () => {
     const state = createInputState();

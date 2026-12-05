@@ -1717,7 +1717,8 @@
     {
       "name": "character-a",
       "path": "assets/blocky-characters/character-a.glb",
-      "scale": 0.668
+      "scale": 0.668,
+      "referenceSizeMeters": 1.47
     },
     {
       "name": "character-b",
@@ -1809,7 +1810,8 @@
     {
       "name": "building-type-a",
       "path": "assets/city-kit-suburban/building-type-a.glb",
-      "scale": 8.398
+      "scale": 8.398,
+      "referenceSizeMeters": 7
     },
     {
       "name": "building-type-b",
@@ -3980,7 +3982,8 @@
     {
       "name": "roadStraight",
       "path": "assets/racing-kit/roadStraight.glb",
-      "scale": 12
+      "scale": 12,
+      "referenceSizeMeters": 12
     },
     {
       "name": "roadStraightArrow",
@@ -4827,7 +4830,8 @@
     {
       "name": "vehicle-suv",
       "path": "assets/toy-car-kit/vehicle-suv.glb",
-      "scale": 4.571
+      "scale": 4.571,
+      "referenceSizeMeters": 4
     },
     {
       "name": "vehicle-truck",

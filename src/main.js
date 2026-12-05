@@ -33,7 +33,7 @@ import {
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BOUNDS, roadTiles, props, targets, areaConfig } from './streetLayout.js';
+import { BOUNDS, ROAD_TILE, roadTilesFor, props, targets, areaConfig } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
 
@@ -62,7 +62,7 @@ document.body.appendChild(renderer.domElement);
 const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
 sun.position.set(30, 50, 20);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -45;
 sun.shadow.camera.right = 45;
 sun.shadow.camera.top = 45;
@@ -262,18 +262,32 @@ function updateHud(nowS) {
 const loader = new GLTFLoader();
 const assets = await loadAssetIndex();
 
+// Road spacing flows from the manifest (one source of truth): the generator
+// emits its racing-kit targetMeters as referenceSizeMeters on roadStraight.
+const roadTiles = roadTilesFor(assets.resolve(ROAD_TILE).referenceSizeMeters);
+
 // Static world geometry (ticket #6): merge placements per asset and material
 // so draw calls scale with distinct assets, not with placements.
 const staticBatches = groupForMerge([...roadTiles, ...props]);
 
-function loadStaticBatch({ name, placements }) {
-  // The manifest's per-kit scale is the only scale source (spec #7): the
-  // shell never multiplies scale by hand.
+// Shared asset-load helper (spec #7 review fix): resolve once, load, hand
+// the caller the scene AND the manifest scale - call sites never double-
+// resolve a name or apply scale by hand.
+function loadScaled(name, onDone, errorLabel) {
   const { path, scale } = assets.resolve(name);
   loader.load(
     path,
-    (gltf) => {
-      // Collect the prototype's geometry/material pairs with each mesh node's
+    (gltf) => onDone(gltf, scale),
+    undefined,
+    (err) => console.error(errorLabel ?? `failed to load ${name}:`, err)
+  );
+}
+
+function loadStaticBatch({ name, placements }) {
+  // The manifest's per-kit scale is the only scale source (spec #7): the
+  // shell never multiplies scale by hand.
+  loadScaled(name, (gltf, scale) => {
+    // Collect the prototype's geometry/material pairs with each mesh node's
       // world transform (GLB hierarchies are not always identity), then bake
       // placement * nodeMatrix into cloned geometry and merge per material.
       gltf.scene.updateMatrixWorld(true);
@@ -312,59 +326,40 @@ function loadStaticBatch({ name, placements }) {
         group.add(mesh);
       }
       scene.add(group);
-    },
-    undefined,
-    (err) => console.error(`failed to load ${name}:`, err)
-  );
+  });
 }
 for (const batch of staticBatches) loadStaticBatch(batch);
 
 // Shootable fence markers (ticket #4): render each and track hit state.
 for (const t of targets) {
-  const { path, scale } = assets.resolve(t.name);
-  loader.load(
-    path,
-    (gltf) => {
-      const obj = gltf.scene;
-      obj.position.set(t.x, 0, t.z);
-      obj.scale.setScalar(scale);
-      repairMaterials(obj);
-      scene.add(obj);
-      targetObjs.set(t, { obj, respawnAt: 0 });
-    },
-    undefined,
-    (err) => console.error(`failed to load target ${t.name}:`, err)
-  );
+  loadScaled(t.name, (gltf, scale) => {
+    const obj = gltf.scene;
+    obj.position.set(t.x, 0, t.z);
+    obj.scale.setScalar(scale);
+    repairMaterials(obj);
+    scene.add(obj);
+    targetObjs.set(t, { obj, respawnAt: 0 });
+  }, `failed to load target ${t.name}:`);
 }
 
 // Load the player character and keep the handle for the follow camera
-loader.load(
-  assets.resolve('character-a').path,
-  (gltf) => {
-    playerObj = gltf.scene;
-    // 1.8m human reference comes from the manifest (blocky-characters kit).
-    playerObj.scale.setScalar(assets.resolve('character-a').scale);
-    repairMaterials(playerObj);
-    scene.add(playerObj);
-  },
-  undefined,
-  (err) => console.error('failed to load character-a:', err)
-);
+loadScaled('character-a', (gltf, scale) => {
+  playerObj = gltf.scene;
+  // 1.8m human reference comes from the manifest (blocky-characters kit).
+  playerObj.scale.setScalar(scale);
+  repairMaterials(playerObj);
+  scene.add(playerObj);
+});
 
 // Load the toy car (ticket #3)
-loader.load(
-  assets.resolve('vehicle-suv').path,
-  (gltf) => {
-    carObj = gltf.scene;
-    // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
-    // ad-hoc setScalar(3) is gone.
-    carObj.scale.setScalar(assets.resolve('vehicle-suv').scale);
-    repairMaterials(carObj);
-    scene.add(carObj);
-  },
-  undefined,
-  (err) => console.error('failed to load vehicle-suv:', err)
-);
+loadScaled('vehicle-suv', (gltf, scale) => {
+  carObj = gltf.scene;
+  // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
+  // ad-hoc setScalar(3) is gone.
+  carObj.scale.setScalar(scale);
+  repairMaterials(carObj);
+  scene.add(carObj);
+}, 'failed to load vehicle-suv:');
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -388,8 +383,9 @@ function frame(now) {
   last = now;
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
-  // Pointer lock state is read once per frame (ticket #10)
-  const aiming = desktop.locked();
+  // Pointer lock state is read once per frame (ticket #10). NOTE: despite
+  // the name history, this is pointer-lock state, not aiming.
+  const pointerLocked = desktop.locked();
   while (acc >= FIXED_DT) {
     // Gate blocking (ticket #5): the closed gate stops bodies that try to
     // cross it; once solved, it never blocks.
@@ -417,7 +413,7 @@ function frame(now) {
     // heading includes the drift angle, so a slide shapes where shots go.
     // While pointer-locked (ticket #10) shots go where the crosshair points.
     stepGun(gun, FIXED_DT);
-    const fireYaw = aiming ? viewYaw : body.heading;
+    const fireYaw = pointerLocked ? viewYaw : body.heading;
     if (input.fire) {
       const shot = tryFire(gun, body.x, body.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) shots.push(shot);
@@ -489,14 +485,18 @@ function frame(now) {
   // pointer-locked (ticket #10) the mouse owns the camera yaw directly and
   // the on-foot character faces the crosshair.
   const focus = driving ? car : player;
-  if (aiming) {
+  if (pointerLocked) {
     viewYaw -= input.aimDX * AIM_SENS;
     if (!driving) player.heading = viewYaw;
   } else {
     viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
   }
+  // aimDX/aimDY are the shared-state contract (InputState; tests depend on
+  // both). Aim is yaw-only here because the follow camera has no pitch;
+  // aimDX drives yaw and aimDY is reserved for when pitch exists. Both
+  // deltas are consumed each frame.
   input.aimDX = 0;
-  input.aimDY = 0; // no pitch in the follow cam; deltas are consumed each frame
+  input.aimDY = 0;
   const camDist = 8;
   const camHeight = 5;
   camera.position.set(

@@ -22,15 +22,21 @@ describe('computePixelRatio', () => {
 describe('loadAssetIndex standalone branch', () => {
   it('uses the inlined manifest without fetching', async () => {
     const { loadAssetIndex } = await import('../src/assetIndex.js');
-    globalThis.__STANDALONE_ASSETS__ = { fence: 'data:application/octet-stream;base64,AAA' };
-    globalThis.__STANDALONE_SCALES__ = { fence: 2.5 };
+    globalThis.__STANDALONE_ASSETS__ = {
+      fence: { data: 'data:application/octet-stream;base64,AAA', scale: 2.5 },
+      roadStraight: {
+        data: 'data:application/octet-stream;base64,BBB',
+        scale: 12,
+        referenceSizeMeters: 12,
+      },
+    };
     const assets = await loadAssetIndex();
     expect(assets.resolve('fence')).toEqual({
       path: 'data:application/octet-stream;base64,AAA',
       scale: 2.5,
     });
+    expect(assets.resolve('roadStraight').referenceSizeMeters).toBe(12);
     expect(() => assets.resolve('nope')).toThrow(/Unknown asset/);
     delete globalThis.__STANDALONE_ASSETS__;
-    delete globalThis.__STANDALONE_SCALES__;
   });
 });

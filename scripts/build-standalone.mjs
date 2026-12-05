@@ -3,7 +3,8 @@
 // The dev template lives at dev.html (vite dev: http://localhost:5173/dev.html).
 // This script runs `vite build`, inlines the built JS + CSS, embeds every
 // asset the game references as base64 data URIs on
-// window.__STANDALONE_ASSETS__ (src/assetIndex.js prefers it), and writes
+// window.__STANDALONE_ASSETS__ (src/assetIndex.js prefers it; each entry
+// carries its own scale), and writes
 // the result to the ROOT index.html (and dist/index.html).
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -28,25 +29,28 @@ for (const f of readdirSync(join(root, 'src'))) {
   }
 }
 
-// 3. Base64 the used assets into a name -> data URI map
+// 3. Base64 the used assets into a name -> payload map. Each path entry
+// carries its own scale (and the reference entry's referenceSizeMeters)
+// folded in - one payload global, no parallel scale map.
 const byName = new Map();
 for (const entries of Object.values(manifest)) {
-  for (const e of entries) byName.set(e.name, e.path);
-}
-const scalesByName = new Map();
-for (const entries of Object.values(manifest)) {
-  for (const e of entries) scalesByName.set(e.name, e.scale ?? 1);
+  for (const e of entries) byName.set(e.name, e);
 }
 const embedded = {};
 let bytes = 0;
 for (const name of used) {
-  const file = join(root, 'public', byName.get(name));
+  const entry = byName.get(name);
+  const file = join(root, 'public', entry.path);
   const buf = readFileSync(file);
   bytes += buf.length;
-  embedded[name] = `data:application/octet-stream;base64,${buf.toString('base64')}`;
+  embedded[name] = {
+    data: `data:application/octet-stream;base64,${buf.toString('base64')}`,
+    scale: entry.scale ?? 1,
+    ...(entry.referenceSizeMeters !== undefined
+      ? { referenceSizeMeters: entry.referenceSizeMeters }
+      : {}),
+  };
 }
-const embeddedScales = {};
-for (const name of used) embeddedScales[name] = scalesByName.get(name) ?? 1;
 
 // 4. Inline JS + CSS into the built template, write to ROOT index.html
 let html = readFileSync(join(DIST, TEMPLATE), 'utf8');
@@ -63,7 +67,7 @@ const jsPath = join(DIST, jsMatch[1].replace(/^\/?/, '').replace(/\//g, sep()));
 let js = readFileSync(jsPath, 'utf8');
 // A literal </script> inside the bundle would end the inline tag early.
 js = js.replace(/<\/script/g, '<\\/script');
-const assetScript = `<script>window.__STANDALONE_ASSETS__=${JSON.stringify(embedded)};window.__STANDALONE_SCALES__=${JSON.stringify(embeddedScales)};</script>`;
+const assetScript = `<script>window.__STANDALONE_ASSETS__=${JSON.stringify(embedded)};</script>`;
 const moduleScript = `<script type="module">${js}</script>`;
 html = html.replace(jsMatch[0], () => `${assetScript}\n${moduleScript}`);
 // Drop modulepreload hints - everything is inline now.

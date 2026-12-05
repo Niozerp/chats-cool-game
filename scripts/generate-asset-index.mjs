@@ -144,10 +144,17 @@ function scan() {
       .sort();
     if (files.length === 0) continue;
     const scale = kitScale(kit.name);
+    const target = KIT_SCALE_TARGETS[kit.name];
     manifest[kit.name] = files.map((f) => ({
       name: logicalName(f),
       path: `assets/${kit.name}/${f}`,
       scale,
+      // The reference entry also carries the kit's target size in meters,
+      // so consumers (e.g. the road-tile spacing in streetLayout) can key
+      // layout dimensions off the same single source of truth as scale.
+      ...(target && f === `${target.reference}.glb`
+        ? { referenceSizeMeters: target.targetMeters }
+        : {}),
     }));
   }
   return manifest;
