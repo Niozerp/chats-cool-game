@@ -136,6 +136,75 @@ describe('no unseeded nondeterminism', () => {
   });
 });
 
+// ---- Side Areas (ticket #24) ----
+
+describe('side areas', () => {
+  const sampleLevels = [];
+  for (const seed of ['seed-a', DEFAULT_WORLD_SEED, 'zzz-longer-seed']) {
+    for (let levelIndex = 1; levelIndex <= 6; levelIndex++) {
+      for (const ownedCars of [0, 1, 2, 3]) {
+        sampleLevels.push(generateLevel(seed, levelIndex, ownedCars));
+      }
+    }
+  }
+
+  it('emits at most one Side Area per generated Level (and every Level has one)', () => {
+    for (const level of sampleLevels) {
+      expect(Array.isArray(level.sideArea)).toBe(false);
+      expect(level.sideArea).not.toBeNull();
+    }
+  });
+
+  it('the Side Area holds bonus-only content: no gateReward, modest hits', () => {
+    for (const level of sampleLevels) {
+      const side = level.sideArea;
+      expect(side.gateReward).toBeUndefined();
+      expect(side.config.puzzleTarget.hitsNeeded).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('the Side Area branches perpendicular on x off the Spine (roadAxis x)', () => {
+    for (const level of sampleLevels) {
+      const { bounds, roadAxis } = level.sideArea.layout;
+      expect(roadAxis).toBe('x');
+      // branches off the Spine strip (chunks span x in [-10, 10])
+      expect(bounds.minX <= -10 || bounds.maxX >= 10).toBe(true);
+      expect(bounds.maxX - bounds.minX).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it('solvability passes with the Side Area and with it stripped', () => {
+    for (const level of sampleLevels) {
+      const stripped = { ...level, sideArea: null };
+      expect(validateChain(level)).toEqual([]);
+      expect(validateChain(stripped)).toEqual([]);
+      expect(checkLevel(level, { ownedCars: 0 })).toEqual([]);
+      expect(checkLevel(stripped, { ownedCars: 0 })).toEqual([]);
+    }
+  });
+
+  it('the Spine-only completability is unchanged by the Side Area', () => {
+    for (const level of sampleLevels) {
+      const stripped = { ...level, sideArea: null };
+      expect(level.spine).toEqual(stripped.spine);
+    }
+  });
+
+  it('determinism holds with Side Areas (same seed, same branch)', () => {
+    for (const levelIndex of [1, 3, 7]) {
+      for (const ownedCars of [0, 2]) {
+        const a = generateLevel('world-42', levelIndex, ownedCars);
+        const b = generateLevel('world-42', levelIndex, ownedCars);
+        expect(a.sideArea).toEqual(b.sideArea);
+        expect(a).toEqual(b);
+      }
+    }
+    expect(generateLevel('world-42', 3, 1).sideArea).not.toEqual(
+      generateLevel('other-seed', 3, 1).sideArea
+    );
+  });
+});
+
 // ---- game flow: Level 1 hand-authored, Level 2+ generated ----
 
 describe('game flow levels', () => {

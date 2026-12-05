@@ -172,6 +172,66 @@ function hitsPerArea(types, remainder) {
 }
 
 /**
+ * One bonus Side Area: a dressed street chunk branching perpendicular on x
+ * off a Spine chunk (its road runs along x, `roadAxis: 'x'`, mirroring the
+ * hand-authored chainSideLayout pattern in levelLayouts.js). Bonus content
+ * only - a couple of bonus targets and a small optional puzzle at the far
+ * end. Never a required Gate and never a progression-critical Car: no
+ * `gateReward`, tiny hitsNeeded, and CHECK_SOLVABLE_WITH_OWNED_CARS walks
+ * the Spine only, so the Spine alone stays completable.
+ * @param {() => number} rng
+ * @param {number} spineLength
+ * @returns {ScoredArea}
+ */
+function buildSideArea(rng, spineLength) {
+  const chunkIndex = rngInt(rng, spineLength);
+  const side = rngInt(rng, 2) === 0 ? 1 : -1; // branch east or west off the strip
+  const z0 = chunkIndex * CHUNK_LENGTH;
+  const zMid = z0 + 10;
+  const xInner = 10; // the Spine strip spans x in [-10, 10]; the branch starts at its edge
+  const xOuter = 34;
+  const landmarks = [];
+  for (const x of [xInner + 4, 20, xOuter - 2]) {
+    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
+    const name = LANDMARK_NAMES[rngInt(rng, LANDMARK_NAMES.length)];
+    landmarks.push({ name, x, z: zMid + lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)) });
+  }
+  const dressing = [];
+  for (const x of [xInner + 7, 23, xOuter - 4]) {
+    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
+    const name = DRESSING_NAMES[rngInt(rng, DRESSING_NAMES.length)];
+    dressing.push({ name, x, z: zMid + lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)) });
+  }
+  const areaConfig = {
+    playerSpawn: { x: side * (xInner + 4), z: zMid },
+    carSpawn: { x: side * (xInner + 6), z: zMid - 4 },
+    puzzleTarget: { x: side * (xOuter - 4), z: zMid, hitsNeeded: 1 + rngInt(rng, 2) },
+    gate: { x1: side * (xOuter - 4), z1: zMid - 4, x2: side * (xOuter - 4), z2: zMid + 4 },
+  };
+  return {
+    config: areaConfig,
+    layout: {
+      bounds: {
+        minX: side === 1 ? xInner : -xOuter,
+        maxX: side === 1 ? xOuter : -xInner,
+        minZ: z0,
+        maxZ: z0 + 20,
+      },
+      roadTile: ROAD_TILE,
+      roadAxis: 'x',
+      props: [...landmarks, ...dressing],
+      targets: [
+        { name: 'target-large', x: side * (xInner + 10), z: zMid + 4 },
+        { name: 'target-large', x: side * (xOuter - 8), z: zMid - 4 },
+      ],
+      areaConfig,
+    },
+    // Bonus drift-precision content, per the hand-authored sideArea pattern.
+    requirements: ['drift-precision'],
+  };
+}
+
+/**
  * Build one candidate Level for (seed, levelIndex, ownedCars) from the
  * attempt's RNG stream. The Spine total exactly meets the Level's required
  * score: tier-order requirement weights first, the 0.5-step remainder
@@ -201,7 +261,7 @@ function buildCandidate(rng, seed, levelIndex, ownedCars) {
     id: `level-${levelIndex + 1}`,
     title: `Generated Street ${levelIndex}`,
     spine,
-    sideArea: null,
+    sideArea: buildSideArea(rng, spine.length),
   };
 }
 
