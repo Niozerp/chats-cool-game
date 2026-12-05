@@ -497,13 +497,50 @@ function applyLevel(nextLevel) {
 applyLevel(level);
 
 // Load the player character and keep the handle for the follow camera
+let blasterPivot = null; // held blaster (ticket #18), parented once both load
 loadScaled('character-a', (gltf, scale) => {
   playerObj = gltf.scene;
   // 1.8m human reference comes from the manifest (blocky-characters kit).
   playerObj.scale.setScalar(scale);
   repairMaterials(playerObj);
   scene.add(playerObj);
+  // The blaster may have finished loading first; attach it now if so.
+  if (blasterPivot) playerObj.add(blasterPivot);
 });
+
+// Held blaster (ticket #18): a Kenney Blaster Kit model parented to the
+// on-foot character, oriented with the player heading (it follows the
+// character's rotation because it is parented). Firing logic is untouched -
+// this only adds a visible muzzle flash and a small recoil kick on shots
+// fired on foot. One extra draw call while on foot, well inside budget.
+let muzzleFlash = null;
+let muzzleTimer = 0; // seconds the flash stays visible
+let recoilT = 0; // 1 -> 0 recoil kick decay
+const MUZZLE_TIME = 0.08;
+const RECOIL_TIME = 0.12;
+let blasterBaseZ = 0;
+loadScaled('blaster-a', (gltf, scale) => {
+  blasterPivot = new THREE.Group();
+  // Kenney blaster GLBs aim along -z (same convention the toy car ships
+  // with); game heading 0 faces +z (ADR-0001), so rotate inside the pivot.
+  gltf.scene.rotation.y = Math.PI;
+  blasterPivot.add(gltf.scene);
+  blasterPivot.scale.setScalar(scale);
+  repairMaterials(blasterPivot);
+  // Right hand, slightly forward of the body center.
+  blasterPivot.position.set(0.22, 0.9, 0.28);
+  blasterBaseZ = blasterPivot.position.z;
+  // Muzzle flash: one small additive quad-sphere at the barrel tip, reused
+  // every shot (no per-shot allocation).
+  muzzleFlash = new THREE.Mesh(
+    new THREE.SphereGeometry(0.14, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.9 })
+  );
+  muzzleFlash.position.set(0, 0, 0.45); // pivot +z is forward after the flip
+  muzzleFlash.visible = false;
+  blasterPivot.add(muzzleFlash);
+  if (playerObj) playerObj.add(blasterPivot);
+}, 'failed to load blaster-a:');
 
 // Load the toy car (ticket #3)
 loadScaled('vehicle-suv', (gltf, scale) => {
@@ -578,7 +615,14 @@ function frame(now) {
     const fireYaw = pointerLocked ? viewYaw : body.heading;
     if (input.fire) {
       const shot = tryFire(gun, body.x, body.z, Math.sin(fireYaw), Math.cos(fireYaw));
-      if (shot) shots.push(shot);
+      if (shot) {
+        shots.push(shot);
+        // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
+        if (!driving) {
+          muzzleTimer = MUZZLE_TIME;
+          recoilT = 1;
+        }
+      }
     }
     stepProjectiles(shots, FIXED_DT);
     const live = targets.filter((t) => !targetObjs.get(t)?.respawnAt);
@@ -648,6 +692,15 @@ function frame(now) {
     playerObj.position.set(player.x, 0, player.z);
     playerObj.rotation.y = player.heading;
   }
+  // Held-blaster cue decay (ticket #18): flash window and recoil ease-back,
+  // scaled by frame elapsed time so the timing is display-rate independent.
+  if (muzzleTimer > 0) muzzleTimer = Math.max(0, muzzleTimer - elapsed);
+  if (recoilT > 0) recoilT = Math.max(0, recoilT - elapsed / RECOIL_TIME);
+  if (muzzleFlash) {
+    muzzleFlash.visible = muzzleTimer > 0;
+    muzzleFlash.scale.setScalar(1 + recoilT * 0.6);
+  }
+  if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
   if (carObj) {
     carObj.position.set(car.x, 0, car.z);
     carObj.rotation.y = car.heading;
