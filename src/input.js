@@ -1,13 +1,14 @@
 // Logic layer: one shared input interface both backends write into.
 // moveX: strafe (-1 left .. 1 right), moveZ: forward (-1 back .. 1 forward).
 // Values are analog so the touch stick can feed partial deflection.
+// action: one-shot edge flag (enter/exit car); consumers must reset it.
 
 /**
- * @typedef {{ moveX: number, moveZ: number }} InputState
+ * @typedef {{ moveX: number, moveZ: number, action: boolean }} InputState
  * @returns {InputState}
  */
 export function createInputState() {
-  return { moveX: 0, moveZ: 0 };
+  return { moveX: 0, moveZ: 0, action: false };
 }
 
 /**
@@ -27,6 +28,7 @@ export function keyboardBackend(state, target = globalThis) {
   };
   const down = (e) => {
     held.add(e.code);
+    if (e.code === 'KeyE') state.action = true;
     apply();
   };
   const up = (e) => {

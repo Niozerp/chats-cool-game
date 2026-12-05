@@ -6,6 +6,13 @@ import { loadAssetIndex } from './assetIndex.js';
 import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
 import { createPlayerState, stepPlayer, clampToBounds } from './player.js';
+import {
+  createCarState,
+  stepCar,
+  clampCarToBounds,
+  nearCar,
+  exitPosition,
+} from './carModel.js';
 import { BOUNDS, roadTiles, props } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
@@ -50,6 +57,16 @@ const player = createPlayerState(0, 0, 0);
 let playerObj = null;
 let viewYaw = 0;
 
+// The car sits by the roadside; the player starts on foot (ticket #3).
+const car = createCarState(4, -8, 0);
+let carObj = null;
+let driving = false;
+const actionEl = document.getElementById('action');
+actionEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  input.action = true;
+});
+
 const loader = new GLTFLoader();
 const assets = await loadAssetIndex();
 
@@ -92,6 +109,26 @@ loader.load(
   (err) => console.error('failed to load character-a:', err)
 );
 
+// Load the toy car (ticket #3)
+loader.load(
+  assets.resolve('vehicle-suv'),
+  (gltf) => {
+    carObj = gltf.scene;
+    // Kenney toy-car-kit vehicles are true toy scale (~0.9m); size up to
+    // human-scale proportions so it reads next to the character and road.
+    carObj.scale.setScalar(3);
+    carObj.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    scene.add(carObj);
+  },
+  undefined,
+  (err) => console.error('failed to load vehicle-suv:', err)
+);
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -115,28 +152,59 @@ function frame(now) {
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
   while (acc >= FIXED_DT) {
-    stepPlayer(player, input, FIXED_DT, viewYaw);
-    clampToBounds(player, BOUNDS);
+    if (driving) {
+      stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT);
+      clampCarToBounds(car, BOUNDS);
+    } else {
+      stepPlayer(player, input, FIXED_DT, viewYaw);
+      clampToBounds(player, BOUNDS);
+    }
+    // Enter/exit (one-shot action edge)
+    if (input.action) {
+      input.action = false;
+      if (driving) {
+        driving = false;
+        const spot = exitPosition(car);
+        player.x = Math.min(Math.max(spot.x, BOUNDS.minX), BOUNDS.maxX);
+        player.z = Math.min(Math.max(spot.z, BOUNDS.minZ), BOUNDS.maxZ);
+        player.heading = car.heading;
+      } else if (nearCar(player, car)) {
+        driving = true;
+      }
+    }
     acc -= FIXED_DT;
   }
 
+  // Contextual enter/exit button: visible when it can do something.
+  actionEl.style.display = driving || (!driving && nearCar(player, car)) ? 'block' : 'none';
+  actionEl.textContent = driving ? 'Exit' : 'Enter';
+
   if (playerObj) {
+    playerObj.visible = !driving;
     playerObj.position.set(player.x, 0, player.z);
     playerObj.rotation.y = player.heading;
   }
+  if (carObj) {
+    carObj.position.set(car.x, 0, car.z);
+    carObj.rotation.y = car.heading;
+  }
 
-  // Follow camera: behind and above, looking at the player. viewYaw eases
-  // toward the player's heading so the camera doesn't snap on turns.
-  viewYaw += shortestAngle(viewYaw, player.heading) * Math.min(1, elapsed * 4);
+  // Follow camera: behind and above, looking at the active body. viewYaw
+  // eases toward its heading so the camera doesn't snap on turns.
+  const focus = driving ? car : player;
+  viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
   const camDist = 8;
   const camHeight = 5;
   camera.position.set(
-    player.x - Math.sin(viewYaw) * camDist,
+    focus.x - Math.sin(viewYaw) * camDist,
     camHeight,
-    player.z - Math.cos(viewYaw) * camDist
+    focus.z - Math.cos(viewYaw) * camDist
   );
-  camera.lookAt(player.x, 1, player.z);
+  camera.lookAt(focus.x, 1, focus.z);
 
   renderer.render(scene, camera);
 }
+
+// Debug handle for tests / console poking; not used by game logic.
+window.__game = { player, car, get driving() { return driving; }, scene };
 requestAnimationFrame(frame);

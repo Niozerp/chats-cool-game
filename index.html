@@ -31,11 +31,28 @@
       border: 2px solid rgba(255, 255, 255, 0.35);
       touch-action: none;
     }
+    /* Enter/exit car button (ticket #3), stacked above fire. */
+    #action {
+      position: fixed;
+      right: 24px;
+      bottom: 124px;
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      font: bold 16px sans-serif;
+      display: none;
+      touch-action: none;
+      user-select: none;
+    }
   </style>
 </head>
 <body>
   <div id="stick"></div>
   <div id="fire"></div>
+  <button id="action"></button>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>
