@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createPlayerState, stepPlayer, clampToBounds, WALK_SPEED } from '../src/player.js';
+import { createPlayerState, stepPlayer, clampToBounds, WALK_SPEED, HEALTH_MAX } from '../src/player.js';
 import { createInputState, keyboardBackend } from '../src/input.js';
 import { fakeWindow } from './helpers.js';
 
@@ -113,5 +113,18 @@ describe('keyboardBackend', () => {
     win.fire('keydown', { code: 'KeyW' });
     win.fire('blur', {});
     expect(state.moveZ).toBe(0);
+  });
+});
+
+describe('health (ticket #6 HUD)', () => {
+  it('spawns at full health', () => {
+    const p = createPlayerState();
+    expect(p.health).toBe(HEALTH_MAX);
+    expect(HEALTH_MAX).toBe(3);
+  });
+  it('stepping preserves health', () => {
+    const p = createPlayerState();
+    stepPlayer(p, { moveX: 1, moveZ: 0 }, 0.1);
+    expect(p.health).toBe(HEALTH_MAX);
   });
 });

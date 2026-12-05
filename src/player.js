@@ -4,13 +4,14 @@
 
 export const WALK_SPEED = 4; // meters/sec
 export const TURN_RATE = 10; // rad/sec toward desired heading
+export const HEALTH_MAX = 3; // HUD stat for the finalized minimal HUD (ticket #6)
 
 /**
- * @typedef {{ x: number, z: number, heading: number }} PlayerState
+ * @typedef {{ x: number, z: number, heading: number, health: number }} PlayerState
  * @returns {PlayerState}
  */
 export function createPlayerState(x = 0, z = 0, heading = 0) {
-  return { x, z, heading };
+  return { x, z, heading, health: HEALTH_MAX };
 }
 
 /**

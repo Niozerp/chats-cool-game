@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
 import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
-import { createPlayerState, stepPlayer, clampToBounds } from './player.js';
+import { createPlayerState, stepPlayer, clampToBounds, HEALTH_MAX } from './player.js';
 import {
   createCarState,
   stepCar,
@@ -52,7 +52,9 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(computePixelRatio(devicePixelRatio));
 document.body.appendChild(renderer.domElement);
 
-// Daytime lighting: sun + soft sky fill
+// Daytime lighting: sun + soft sky fill. Shadow budget (ticket #6): one
+// directional light, 1024px map, tight 80x80m frustum covering just the
+// street - the cheapest shadow setup that still reads at street scale.
 const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
 sun.position.set(30, 50, 20);
 sun.castShadow = true;
@@ -161,7 +163,7 @@ function updateHud(nowS) {
     hudEl.style.background = 'rgba(255, 170, 60, 0.55)';
   } else {
     const cool = gun.cooldown > 0 ? ` (cooling)` : '';
-    hudEl.textContent = `Ammo ${gun.ammo}/${AMMO_MAX}${cool}`;
+    hudEl.textContent = `Health ${player.health}/${HEALTH_MAX} | Ammo ${gun.ammo}/${AMMO_MAX}${cool}`;
     hudEl.style.background = 'rgba(0, 0, 0, 0.45)';
   }
   if (nowS < hudFlashUntil) hudEl.textContent = 'HIT!';
@@ -191,6 +193,12 @@ function loadStaticBatch({ name, placements }) {
       });
       const group = new THREE.Group();
       for (const [mat, protos] of geoByMat) {
+        // Pre-bake each node's transform once, then clone per placement.
+        const protosBaked = protos.map(({ geo, nodeMatrix }) => {
+          const g = geo.clone();
+          g.applyMatrix4(nodeMatrix);
+          return g;
+        });
         const baked = [];
         for (const p of placements) {
           const m = new THREE.Matrix4().compose(
@@ -198,9 +206,8 @@ function loadStaticBatch({ name, placements }) {
             new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)),
             new THREE.Vector3(p.scale, p.scale, p.scale)
           );
-          for (const { geo, nodeMatrix } of protos) {
-            const g = geo.clone();
-            g.applyMatrix4(nodeMatrix);
+          for (const proto of protosBaked) {
+            const g = proto.clone();
             g.applyMatrix4(m);
             baked.push(g);
           }
@@ -453,6 +460,7 @@ window.__game = {
   areaConfig,
   get driving() { return driving; },
   get gateOpen() { return puzzle.solved; },
+  get drawCalls() { return renderer.info.render.calls; },
   scene,
 };
 requestAnimationFrame(frame);

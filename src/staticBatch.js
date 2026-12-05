@@ -3,9 +3,14 @@
 // of one object per placement. Pure data; no three.js here.
 
 /**
+ * One static placement of an asset, defaults filled by groupForMerge.
+ * @typedef {{ x: number, y: number, z: number, rotY: number, scale: number }} Placement
+ */
+
+/**
  * Group static placement entries into merge batches by asset name.
  * @param {{ name: string, x: number, z: number, y?: number, rotY?: number, scale?: number }[]} entries
- * @returns {{ name: string, placements: { x: number, y: number, z: number, rotY: number, scale: number }[] }[]}
+ * @returns {{ name: string, placements: Placement[] }[]}
  */
 export function groupForMerge(entries) {
   const groups = [];
