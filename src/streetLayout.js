@@ -141,10 +141,12 @@ export const blockTwo = {
     { name: 'building-type-c', x: 16, z: 32 },
     { name: 'building-type-c', x: -16, z: 44 },
     { name: 'building-type-a', x: 16, z: 44 },
-    // beyond the final Gate: the street ends at a fenced yard
-    { name: 'fence', x: -5, z: 51 },
-    { name: 'fence', x: 0, z: 51 },
-    { name: 'fence', x: 5, z: 51 },
+    // beyond the final Gate: the street ends at a fenced yard. Two metres
+    // past the Gate so no fence footprint sits on the spawn-to-Gate
+    // sightline (CHECK_GATE_VISIBLE_FROM_SPAWN, #21).
+    { name: 'fence', x: -5, z: 53 },
+    { name: 'fence', x: 0, z: 53 },
+    { name: 'fence', x: 5, z: 53 },
   ],
   targets: [
     { name: 'fence', x: 8, z: 28 },

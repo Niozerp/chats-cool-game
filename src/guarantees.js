@@ -15,6 +15,7 @@ import {
   targetCountOf,
   tierForOwned,
 } from './proceduralRules.js';
+import { KIT_FOOTPRINTS } from './kitVocabulary.js';
 
 /**
  * @typedef {Readonly<Record<string, number>>} Rules
@@ -143,4 +144,94 @@ export function checkSolvableWithOwnedCars(config, context = {}) {
     if (reward) owned.add(reward);
   });
   return errors;
+}
+
+/**
+ * CHECK_GATE_VISIBLE_FROM_SPAWN: from each Spine Area's playerSpawn, the
+ * Area's Gate (read at its midpoint) and its Puzzle target must be within a
+ * clear sightline - both ends inside the Area bounds, no prop between. The
+ * solution is visible before it is understood.
+ *
+ * Pure top-down geometry: a sightline is the segment spawn -> point, a prop
+ * is the axis-aligned square footprint of its size centred on its placement
+ * (squares are rotation-invariant, so rotY needs no handling). Sizes come
+ * from context.footprints - by default the manifest's reference sizes
+ * (KIT_FOOTPRINTS) - with NOMINAL_PROP_FOOTPRINT_M for names it lacks.
+ * Every placed solid occludes: props and the optional targets; road tiles
+ * lie flat and never do. A sightline that merely grazes a footprint's edge
+ * counts as clear.
+ *
+ * Named errors: `area N: gate not visible from spawn`,
+ * `area N: puzzle target not visible from spawn`.
+ *
+ * @param {import('./levels.js').LevelConfig} config
+ * @param {GuaranteeContext} [context]
+ * @returns {string[]}
+ */
+export function checkGateVisibleFromSpawn(config, context = {}) {
+  const rules = rulesFor(context);
+  const footprints = context.footprints ?? KIT_FOOTPRINTS;
+  const sizeOf = (name) => footprints[name] ?? rules.NOMINAL_PROP_FOOTPRINT_M;
+  const errors = [];
+  (config?.spine ?? []).forEach((area, i) => {
+    const b = area?.bounds;
+    const spawn = area?.playerSpawn;
+    if (!b || !spawn || typeof spawn.x !== 'number' || typeof spawn.z !== 'number') return;
+    const clear = (x, z) => inside(b, spawn.x, spawn.z) && inside(b, x, z) && !occluded(area, spawn, x, z, sizeOf);
+    const g = area.gate;
+    if (g && !clear((g.x1 + g.x2) / 2, (g.z1 + g.z2) / 2)) {
+      errors.push(`area ${i + 1}: gate not visible from spawn`);
+    }
+    const t = area.puzzleTarget;
+    if (t && !clear(t.x, t.z)) {
+      errors.push(`area ${i + 1}: puzzle target not visible from spawn`);
+    }
+  });
+  return errors;
+}
+
+function inside(b, x, z) {
+  return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+}
+
+function occluded(area, spawn, x, z, sizeOf) {
+  for (const list of ['props', 'targets']) {
+    for (const p of area[list] ?? []) {
+      if (!p || typeof p.x !== 'number' || typeof p.z !== 'number') continue;
+      const half = sizeOf(p.name) / 2;
+      if (segmentCrossesBox(spawn.x, spawn.z, x, z, p.x - half, p.x + half, p.z - half, p.z + half)) return true;
+    }
+  }
+  return false;
+}
+
+// Liang-Barsky: does the segment cross the axis-aligned box with more than
+// an edge-graze? A segment that starts inside the box (a prop on the spawn
+// or the target) crosses it.
+function segmentCrossesBox(ax, az, bx, bz, minX, maxX, minZ, maxZ) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const edges = [
+    [-dx, ax - minX],
+    [dx, maxX - ax],
+    [-dz, az - minZ],
+    [dz, maxZ - az],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+  }
+  return t1 - t0 > EPS;
 }

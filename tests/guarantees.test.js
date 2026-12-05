@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LEVELS } from '../src/levels.js';
 import { PROCEDURAL_RULES } from '../src/proceduralRules.js';
-import { checkEscalatingMovement, checkSolvableWithOwnedCars } from '../src/guarantees.js';
+import { checkEscalatingMovement, checkSolvableWithOwnedCars, checkGateVisibleFromSpawn } from '../src/guarantees.js';
 
 // One self-consistent Spine Area: spawn near the near edge, Puzzle target and
 // Gate near the far edge of a 20 x 40 m street chunk, nothing in between.
@@ -163,6 +163,74 @@ describe('CHECK_SOLVABLE_WITH_OWNED_CARS', () => {
     const rules = { ...PROCEDURAL_RULES, CEILING_ON_FOOT: 1 };
     expect(checkSolvableWithOwnedCars(LEVELS[1].config, { ownedArchetypes: [], rules })).toEqual([
       'spine area 2: requires score 2, owned cars reach 1',
+    ]);
+  });
+});
+
+describe('CHECK_GATE_VISIBLE_FROM_SPAWN', () => {
+  const BLOCKED = ['area 1: gate not visible from spawn', 'area 1: puzzle target not visible from spawn'];
+  const treeAt = (x, z) => ({ name: 'tree-large', x, z });
+
+  it('passes both hand-authored Levels: a street-long sightline from each spawn to its Gate and Puzzle target', () => {
+    expect(checkGateVisibleFromSpawn(LEVELS[0].config)).toEqual([]);
+    expect(checkGateVisibleFromSpawn(LEVELS[1].config)).toEqual([]);
+  });
+
+  it('names a Gate and a Puzzle target hidden behind a prop: a tree on the centreline blocks both sightlines', () => {
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ props: [treeAt(0, 20)] })] })).toEqual(BLOCKED);
+  });
+
+  it('blocks only the sightline a prop sits on: the target line runs to the target, the gate line to the gate midpoint', () => {
+    // Between the target (z 34) and the gate (z 40): the gate alone is hidden.
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ props: [treeAt(0, 37)] })] })).toEqual([
+      'area 1: gate not visible from spawn',
+    ]);
+    // An off-centre target draws its sightline off the gate's: a tree on it hides the target alone.
+    const offCentre = standing({ puzzleTarget: { x: 4, z: 34, hitsNeeded: 2 }, props: [treeAt(2.25, 20)] });
+    expect(checkGateVisibleFromSpawn({ spine: [offCentre] })).toEqual(['area 1: puzzle target not visible from spawn']);
+  });
+
+  it('lets a prop beside, behind or beyond the sightlines pass, and counts one sitting on the spawn or the target', () => {
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ props: [treeAt(3, 20), treeAt(0, -5), treeAt(0, 45)] })] })).toEqual([]);
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ props: [treeAt(0, 2)] })] })).toEqual(BLOCKED);
+  });
+
+  it('sizes props from the injected footprints, falling back to the nominal footprint for names the table lacks', () => {
+    const beside = { spine: [standing({ props: [treeAt(2, 20)] })] };
+    // Nominal 2 m: the tree spans x 1..3 and the centreline is clear.
+    expect(checkGateVisibleFromSpawn(beside)).toEqual([]);
+    expect(checkGateVisibleFromSpawn(beside, { footprints: { 'tree-large': 6 } })).toEqual(BLOCKED);
+    // A manifest reference size is a footprint too: a 12 m road tile placed as a prop.
+    const wide = { spine: [standing({ props: [{ name: 'roadStraight', x: 4, z: 20 }] })] };
+    expect(checkGateVisibleFromSpawn(wide)).toEqual(BLOCKED);
+    expect(checkGateVisibleFromSpawn(wide, { footprints: {} })).toEqual([]);
+  });
+
+  it('reads the nominal footprint from the rules', () => {
+    const beside = { spine: [standing({ props: [treeAt(2, 20)] })] };
+    expect(checkGateVisibleFromSpawn(beside, { rules: { ...PROCEDURAL_RULES, NOMINAL_PROP_FOOTPRINT_M: 6 } })).toEqual(BLOCKED);
+  });
+
+  it('never lets flat road tiles occlude, but counts optional targets as solids', () => {
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ road: [{ name: 'roadStraight', x: 0, y: 0.05, z: 20 }] })] })).toEqual([]);
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ targets: [{ name: 'fence', x: 0, z: 20 }] })] })).toEqual(BLOCKED);
+  });
+
+  it('treats a sightline that starts or ends outside the Area bounds as not visible', () => {
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ playerSpawn: { x: 0, z: -5 } })] })).toEqual(BLOCKED);
+    expect(checkGateVisibleFromSpawn({ spine: [standing({ puzzleTarget: { x: 0, z: 45, hitsNeeded: 2 } })] })).toEqual([
+      'area 1: puzzle target not visible from spawn',
+    ]);
+    // The gate lies on the far edge itself: on the bounds is inside.
+    expect(checkGateVisibleFromSpawn(LEVELS[1].config)).toEqual([]);
+  });
+
+  it('numbers the offending Spine Area and skips the Side Area, which has no spawn', () => {
+    const second = standing({ bounds: { minX: -10, maxX: 10, minZ: 40, maxZ: 80 }, playerSpawn: { x: 0, z: 42 }, puzzleTarget: { x: 0, z: 74, hitsNeeded: 2 }, gate: { x1: -10, z1: 80, x2: 10, z2: 80 }, props: [treeAt(0, 60)] });
+    const sideArea = { bounds: { minX: 10, maxX: 30, minZ: 0, maxZ: 20 }, props: [treeAt(20, 10)] };
+    expect(checkGateVisibleFromSpawn({ spine: [standing(), second], sideArea })).toEqual([
+      'area 2: gate not visible from spawn',
+      'area 2: puzzle target not visible from spawn',
     ]);
   });
 });

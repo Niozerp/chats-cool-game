@@ -41,6 +41,13 @@ export const NO_CEILING = Infinity;
 // --- Hits-padding guard -----------------------------------------------------
 export const MAX_TARGETS_PER_PUZZLE = 5; // hitsNeeded above this is invalid
 
+// --- Budget (CHECK_BUDGET_COMPLIANT) ----------------------------------------
+// The manifest carries a size for only a few names (KIT_FOOTPRINTS); every
+// other prop is assumed to be this many meters across - a fence section, a
+// planter - for the sightline check. Injected as data, never measured with
+// three.js.
+export const NOMINAL_PROP_FOOTPRINT_M = 2;
+
 /**
  * Every tuning constant in one frozen object, so a validator can take an
  * override (`{ ...PROCEDURAL_RULES, MAX_TARGETS_PER_PUZZLE: 1 }`) for
@@ -60,6 +67,7 @@ export const PROCEDURAL_RULES = Object.freeze({
   CEILING_TWO_CARS,
   NO_CEILING,
   MAX_TARGETS_PER_PUZZLE,
+  NOMINAL_PROP_FOOTPRINT_M,
 });
 
 // --- Difficulty Score -------------------------------------------------------
