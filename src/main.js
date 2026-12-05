@@ -51,6 +51,9 @@ const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 30
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(computePixelRatio(devicePixelRatio));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 
 // Daytime lighting: sun + soft sky fill. Shadow budget (ticket #6): one
@@ -59,17 +62,97 @@ document.body.appendChild(renderer.domElement);
 const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
 sun.position.set(30, 50, 20);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -40;
-sun.shadow.camera.right = 40;
-sun.shadow.camera.top = 40;
-sun.shadow.camera.bottom = -40;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -45;
+sun.shadow.camera.right = 45;
+sun.shadow.camera.top = 45;
+sun.shadow.camera.bottom = -45;
+sun.shadow.camera.far = 150;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
 scene.add(sun);
 scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0));
 
+// Environment (ticket #9): a gradient sky-to-ground equirect baked through
+// PMREM gives every standard material real ambient/sky response, so lit vs
+// shaded sides differ even where the sun misses. This is an ambient source
+// only - the visible background stays the flat sky color below.
+{
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, '#87ceeb'); // zenith - matches the sky color
+  grad.addColorStop(0.5, '#e8f2f8'); // horizon haze
+  grad.addColorStop(0.55, '#6f8f56'); // ground bounce
+  grad.addColorStop(1, '#4c6b3d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 16, 128);
+  const envTex = new THREE.CanvasTexture(c);
+  envTex.mapping = THREE.EquirectangularReflectionMapping;
+  envTex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(envTex).texture;
+  envTex.dispose();
+  pmrem.dispose();
+}
+
+// Kenney kits ship flat colormap materials; the character kit in particular
+// is marked unlit (KHR_materials_unlit), which GLTFLoader renders as
+// MeshBasicMaterial - it ignored the sun entirely and read as flat (ticket
+// #9). Convert those to standard materials sharing the same colormap, and
+// clamp the PBR ones to matte so the style stays consistent.
+function repairMaterials(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    const m = o.material;
+    if (m.isMeshBasicMaterial || m.isMeshUnlitMaterial) {
+      o.material = new THREE.MeshStandardMaterial({
+        map: m.map ?? null,
+        color: m.color.clone(),
+        roughness: 1,
+        metalness: 0,
+        side: m.side,
+      });
+    } else {
+      m.roughness = 1;
+      m.metalness = 0;
+      m.needsUpdate = true;
+    }
+  });
+}
+
+// Ground detail (ticket #9): the flat grass color gave no speed/position
+// cue while driving. A small procedural noise texture keeps it cheap (one
+// 128px canvas, repeated) while breaking up the expanse.
+const groundTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7aa35c';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 2600; i++) {
+    const shade = 92 + Math.floor(Math.random() * 40);
+    ctx.fillStyle = `rgba(${shade}, ${shade + 28}, ${shade - 10}, 0.25)`;
+    const r = 1 + Math.random() * 2.5;
+    ctx.beginPath();
+    ctx.arc(Math.random() * 128, Math.random() * 128, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(24, 24);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(120, 120),
-  new THREE.MeshLambertMaterial({ color: 0x7aa35c }) // grass
+  new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, metalness: 0 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -194,6 +277,7 @@ function loadStaticBatch({ name, placements }) {
       // world transform (GLB hierarchies are not always identity), then bake
       // placement * nodeMatrix into cloned geometry and merge per material.
       gltf.scene.updateMatrixWorld(true);
+      repairMaterials(gltf.scene);
       const geoByMat = new Map(); // material -> [{geo, nodeMatrix}]
       gltf.scene.traverse((o) => {
         if (o.isMesh) {
@@ -244,12 +328,7 @@ for (const t of targets) {
       const obj = gltf.scene;
       obj.position.set(t.x, 0, t.z);
       obj.scale.setScalar(scale);
-      obj.traverse((o) => {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-        }
-      });
+      repairMaterials(obj);
       scene.add(obj);
       targetObjs.set(t, { obj, respawnAt: 0 });
     },
@@ -265,9 +344,7 @@ loader.load(
     playerObj = gltf.scene;
     // 1.8m human reference comes from the manifest (blocky-characters kit).
     playerObj.scale.setScalar(assets.resolve('character-a').scale);
-    playerObj.traverse((o) => {
-      if (o.isMesh) o.castShadow = true;
-    });
+    repairMaterials(playerObj);
     scene.add(playerObj);
   },
   undefined,
@@ -282,12 +359,7 @@ loader.load(
     // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
     // ad-hoc setScalar(3) is gone.
     carObj.scale.setScalar(assets.resolve('vehicle-suv').scale);
-    carObj.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
+    repairMaterials(carObj);
     scene.add(carObj);
   },
   undefined,
