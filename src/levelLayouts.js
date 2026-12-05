@@ -13,6 +13,7 @@ import { BOUNDS, ROAD_TILE, props, targets, areaConfig as streetAreaConfig, road
  * @typedef {{
  *   bounds: Bounds,
  *   roadTile: string,
+ *   roadAxis?: 'z'|'x',
  *   props: Placement[],
  *   targets: Placement[],
  *   areaConfig: import('./puzzle.js').AreaConfig,
@@ -72,19 +73,114 @@ export const parkLayout = {
   },
 };
 
+// Chain layouts (ticket #20): the hand-authored multi-Area Level. The Spine
+// runs along z (Area 1 is the street, Area 2 continues the strip); the Side
+// Area branches perpendicular on x. Spine Gates span the full street width
+// at the Area seams, so solving the Gate is the only way into the next
+// Area - and, once open, the free way back.
+
+/**
+ * Spine Area 1: the Slice street with its Gate moved to the Area seam
+ * (z = 20), spanning the full street width.
+ * @type {LevelLayout}
+ */
+export const chainStreetLayout = {
+  bounds: BOUNDS,
+  roadTile: ROAD_TILE,
+  props,
+  targets,
+  areaConfig: {
+    ...streetAreaConfig,
+    gate: { x1: BOUNDS.minX, z1: BOUNDS.maxZ, x2: BOUNDS.maxX, z2: BOUNDS.maxZ },
+  },
+};
+
+/**
+ * Spine Area 2: the strip continues along z past the first Gate - dressed
+ * parkland again, own spawns, puzzle target and end Gate at the Level's
+ * far seam.
+ * @type {LevelLayout}
+ */
+export const chainParkLayout = {
+  bounds: { minX: -10, maxX: 10, minZ: 20, maxZ: 60 },
+  roadTile: 'roadStraight',
+  props: [
+    // landmarks every ~20 m down the strip so phone players never get lost
+    { name: 'tree-pine', x: -8, z: 24 },
+    { name: 'lightPostModern', x: 8, z: 26 },
+    { name: 'bench', x: -6, z: 38, rotY: Math.PI / 2 },
+    { name: 'planter', x: 8, z: 40 },
+    { name: 'tree-pine', x: -8, z: 52 },
+    { name: 'lightPostModern', x: 8, z: 54 },
+    // gathering spot before the end gate
+    { name: 'bench', x: 6, z: 56, rotY: 0 },
+    { name: 'barrel', x: -7, z: 56 },
+  ],
+  targets: [
+    { name: 'target-large', x: 8, z: 44 },
+    { name: 'target-large', x: -8, z: 30 },
+  ],
+  areaConfig: {
+    playerSpawn: { x: 0, z: 24 },
+    carSpawn: { x: 4, z: 26 },
+    puzzleTarget: { x: 0, z: 50, hitsNeeded: 3 },
+    gate: { x1: -10, z1: 60, x2: 10, z2: 60 },
+  },
+};
+
+/**
+ * Side Area: a bonus branch perpendicular on x (its street runs along x,
+ * roadAxis 'x'). Optional content only - a couple of bonus targets and its
+ * own puzzle/gate dressing at the far end. Never gates progression.
+ * @type {LevelLayout}
+ */
+export const chainSideLayout = {
+  bounds: { minX: 10, maxX: 34, minZ: 20, maxZ: 40 },
+  roadTile: 'roadStraight',
+  roadAxis: 'x',
+  props: [
+    { name: 'tree-pine', x: 18, z: 24 },
+    { name: 'bench', x: 20, z: 36 },
+    { name: 'planter', x: 26, z: 24 },
+    { name: 'tree-pine', x: 28, z: 36 },
+    { name: 'lightPostModern', x: 32, z: 24 },
+  ],
+  targets: [
+    { name: 'target-large', x: 24, z: 34 },
+    { name: 'target-large', x: 28, z: 26 },
+  ],
+  areaConfig: {
+    playerSpawn: { x: 14, z: 30 },
+    carSpawn: { x: 16, z: 26 },
+    puzzleTarget: { x: 30, z: 30, hitsNeeded: 2 },
+    gate: { x1: 30, z1: 26, x2: 30, z2: 34 },
+  },
+};
+
 /**
  * Tile a straight road along z over any bounds. Same seam rules as the
  * street module's roadTilesFor (centers mid-tile, ground-lift 0.05), but
- * parameterized so each layout brings its own bounds and tile.
+ * parameterized so each layout brings its own bounds and tile. An optional
+ * axis tiles along x instead of z (ticket #20): Side Areas branch
+ * perpendicular on x, so their street runs along x, centered in z.
  * @param {Bounds} bounds
  * @param {number} spacing meters per tile (the manifest's referenceSizeMeters)
  * @param {string} tile asset name
+ * @param {'z'|'x'} [axis] road direction (default 'z')
  * @returns {Placement[]}
  */
-export function roadTilesForBounds(bounds, spacing, tile) {
+export function roadTilesForBounds(bounds, spacing, tile, axis = 'z') {
   const tiles = [];
+  if (axis === 'x') {
+    const z = (bounds.minZ + bounds.maxZ) / 2;
+    for (let x = bounds.minX; x < bounds.maxX; x += spacing) {
+      tiles.push({ name: tile, x: x + spacing / 2, y: 0.05, z, rotY: Math.PI / 2 });
+    }
+    return tiles;
+  }
+  const x = (bounds.minX + bounds.maxX) / 2;
   for (let z = bounds.minZ; z < bounds.maxZ; z += spacing) {
-    tiles.push({ name: tile, x: 0, y: 0.05, z: z + spacing / 2, rotY: 0 });
+    tiles.push({ name: tile, x, y: 0.05, z: z + spacing / 2, rotY: 0 });
   }
   return tiles;
 }
@@ -96,7 +192,7 @@ export function roadTilesForBounds(bounds, spacing, tile) {
  * @returns {Placement[]}
  */
 export function roadTilesForLayout(layout, spacing) {
-  return roadTilesForBounds(layout.bounds, spacing, layout.roadTile);
+  return roadTilesForBounds(layout.bounds, spacing, layout.roadTile, layout.roadAxis);
 }
 
 function insideBounds(bounds, x, z) {

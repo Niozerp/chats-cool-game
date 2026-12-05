@@ -107,11 +107,12 @@ describe('validateLayout', () => {
   });
 });
 
-describe('LEVELS with two levels', () => {
-  it('has level-2 second', () => {
-    expect(LEVELS.length).toBe(2);
+describe('LEVELS', () => {
+  it('has level-2 second and the chain level-3 last', () => {
+    expect(LEVELS.length).toBe(3);
     expect(LEVELS[1].id).toBe('level-2');
     expect(typeof LEVELS[1].title).toBe('string');
+    expect(LEVELS[2].id).toBe('level-3');
   });
 
   it('level-1 wraps the street layout, level-2 the park layout', () => {
@@ -121,8 +122,8 @@ describe('LEVELS with two levels', () => {
     expect(LEVELS[1].config).toEqual(parkLayout.areaConfig);
   });
 
-  it('every level passes layout validation', () => {
-    for (const lvl of LEVELS) {
+  it('every single-Area level passes layout validation', () => {
+    for (const lvl of LEVELS.filter((l) => !l.spine)) {
       expect(validateLayout(lvl.layout)).toEqual([]);
     }
   });

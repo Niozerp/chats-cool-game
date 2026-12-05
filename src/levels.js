@@ -5,10 +5,19 @@
 
 import { validateAreaConfig } from './puzzle.js';
 import { streetLayout, parkLayout, validateLayout } from './levelLayouts.js';
+import {
+  chainStreetLayout,
+  chainParkLayout,
+  chainSideLayout,
+} from './levelLayouts.js';
+import { validateChain } from './levelChains.js';
 
 /**
  * @typedef {{ id: string, title: string, config: import('./puzzle.js').AreaConfig,
  *   layout: import('./levelLayouts.js').LevelLayout }} Level
+ * @typedef {{ config: import('./puzzle.js').AreaConfig, layout: import('./levelLayouts.js').LevelLayout }} ChainArea
+ * @typedef {{ spine: ChainArea[], sideArea: ChainArea|null }} LevelChain
+ * @typedef {Level & { spine: ChainArea[], sideArea: ChainArea|null }} ChainLevel
  * @type {Level[]}
  */
 export const LEVELS = [
@@ -24,12 +33,40 @@ export const LEVELS = [
     config: parkLayout.areaConfig,
     layout: parkLayout,
   },
+  {
+    id: 'level-3',
+    title: 'The Long Street',
+    spine: [
+      { config: chainStreetLayout.areaConfig, layout: chainStreetLayout },
+      { config: chainParkLayout.areaConfig, layout: chainParkLayout },
+    ],
+    sideArea: { config: chainSideLayout.areaConfig, layout: chainSideLayout },
+  },
 ];
+
+/**
+ * The Areas of a Level, normalized: a single-Area Level yields itself as a
+ * one-entry list; a chain Level yields its Spine Areas in order with the
+ * Side Area (if any) appended last. This is the one shape the render shell
+ * consumes - no shell code knows whether a Level was authored as a single
+ * Area or a chain (ticket #20).
+ * @param {Level} level
+ * @returns {ChainArea[]}
+ */
+export function levelAreas(level) {
+  if (level && Array.isArray(level.spine)) {
+    const areas = [...level.spine];
+    if (level.sideArea) areas.push(level.sideArea);
+    return areas;
+  }
+  return [{ config: level.config, layout: level.layout }];
+}
 
 /**
  * Validate a Level's shape and content. Returns named error strings; an
  * empty array means the level is loadable. Content follows the existing
- * area-config validation pattern.
+ * area-config validation pattern; a chain Level (a Spine plus optional
+ * Side Area, ticket #20) validates through the chain module instead.
  * @param {Level} level
  * @returns {string[]}
  */
@@ -38,6 +75,13 @@ export function validateLevel(level) {
   if (!level || typeof level !== 'object') return ['level: not an object'];
   if (typeof level.id !== 'string' || level.id === '') errors.push('id: missing');
   if (typeof level.title !== 'string' || level.title === '') errors.push('title: missing');
+  if (level.spine !== undefined || level.sideArea !== undefined) {
+    const chainErrors = validateChain({ spine: level.spine, sideArea: level.sideArea ?? null });
+    if (chainErrors.length > 0) {
+      errors.push(...chainErrors.map((e) => `chain: ${e}`));
+    }
+    return errors;
+  }
   const areaErrors = validateAreaConfig(level.config);
   if (areaErrors.length > 0) {
     errors.push(...areaErrors.map((e) => `config: ${e}`));
