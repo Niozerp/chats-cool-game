@@ -6,7 +6,7 @@
 // and reports puzzle hits back to the shell. Solved Gates never re-lock, so
 // every Area behind the player stays open for backtracking.
 
-import { createPuzzleState, registerHit, applyGate } from './puzzle.js';
+import { createPuzzleState, registerHit, applyGate, objectiveText } from './puzzle.js';
 
 /**
  * @typedef {{ areaIndex: number, puzzles: import('./puzzle.js').PuzzleState[] }} ChainState
@@ -99,6 +99,21 @@ export function registerChainHit(chain, config, target) {
  */
 export function chainFinished(chain) {
   return chain.puzzles.every((p) => p.solved);
+}
+
+/**
+ * The HUD objective for the current Spine Area. A single-Area Level reads
+ * exactly as it always has; a chain prefixes which Area the player is in,
+ * so handing through a Gate (or walking back) is visible on the HUD.
+ * @param {ChainState} chain
+ * @param {import('./levels.js').LevelConfig} config
+ * @param {boolean} [foundCar]
+ * @returns {string}
+ */
+export function chainObjectiveText(chain, config, foundCar = true) {
+  const area = config.spine[chain.areaIndex];
+  const text = objectiveText(chain.puzzles[chain.areaIndex], area.puzzleTarget, foundCar);
+  return config.spine.length > 1 ? `Area ${chain.areaIndex + 1}/${config.spine.length}: ${text}` : text;
 }
 
 /**

@@ -1,19 +1,18 @@
-// Render shell: three.js scene, GLB loading, street layout, follow camera.
-// All game rules live in the logic layer (src/); this file stays thin.
+// Render shell: three.js scene, GLB loading, follow camera, fixed-step loop.
+// All game rules live in the logic layer (src/); this file stays thin. The
+// world is built from a Level's config - a Spine of Areas plus an optional
+// Side Area (ticket #20) - through one data-driven path: every Area carries
+// its own bounds, road, props, targets, spawns, Puzzle and Gate as data, so
+// a hand-authored or generated Level needs no shell code.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadAssetIndex } from './assetIndex.js';
 import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
 import { desktopBackend } from './desktopControls.js';
-import { createPlayerState, stepPlayer, clampToBounds, HEALTH_MAX } from './player.js';
-import {
-  createCarState,
-  stepCar,
-  clampCarToBounds,
-  nearCar,
-  exitPosition,
-} from './carModel.js';
+import { createPlayerState, stepPlayer, HEALTH_MAX } from './player.js';
+import { createCarState, stepCar, nearCar, exitPosition } from './carModel.js';
 import {
   createGunState,
   stepGun,
@@ -24,27 +23,37 @@ import {
   RELOAD_TIME,
 } from './gun.js';
 import {
-  validateAreaConfig,
-  createPuzzleState,
-  registerHit,
-  objectiveText,
-  applyGate,
-} from './puzzle.js';
-import { LEVELS, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from './levels.js';
+  LEVELS,
+  validateLevel,
+  createProgress,
+  recordLevelFinished,
+  serializeProgress,
+  deserializeProgress,
+} from './levels.js';
+import {
+  createChainState,
+  resolveChainMove,
+  registerChainHit,
+  chainObjectiveText,
+  blockShots,
+} from './levelChain.js';
 import { createMenuState, play, startLevel, leaveLevel, gridEntries } from './menus.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BOUNDS, ROAD_TILE, roadTilesFor, props, targets } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
 
-// Level loading (ticket #14): the shell plays LEVELS[0] and reads its Area
-// config through the same data-driven path any Level will use. Level
-// progress lives in the pure levels module; the shell only reads and writes
-// the stored string in local storage.
-const level = LEVELS[0];
-const areaConfig = level.config;
+// Levels fail loudly with named errors if their config is bad (tickets
+// #5, #14, #20) - before anything renders.
+for (const lvl of LEVELS) {
+  const errors = validateLevel(lvl);
+  if (errors.length > 0) {
+    throw new Error(`invalid level ${lvl.id}:\n${errors.join('\n')}`);
+  }
+}
+
+// Level progress lives in the pure levels module; the shell only reads and
+// writes the stored string in local storage.
 const PROGRESS_KEY = 'chat-cool-game-progress-v1';
 let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
 
@@ -84,22 +93,12 @@ function renderMenu() {
 }
 
 function startLevelById(levelId) {
-  const level = LEVELS.find((l) => l.id === levelId);
-  if (!level) return; // grid entries are derived from LEVELS, so unknown ids never come from UI
+  const next = LEVELS.find((l) => l.id === levelId);
+  if (!next || !assets) return; // grid entries are derived from LEVELS, so unknown ids never come from UI
   menu = startLevel(menu, levelId);
-  // Fresh run of the chosen Level: bodies back to ITS config's spawns (the
-  // grid enumerates LEVELS, so this must not assume level 1's street), on foot.
-  const config = level.config;
-  player.x = config.playerSpawn.x;
-  player.z = config.playerSpawn.z;
-  player.heading = 0;
-  car.x = config.carSpawn.x;
-  car.z = config.carSpawn.z;
-  car.heading = 0;
-  car.vx = 0;
-  car.vz = 0;
-  driving = false;
-  viewYaw = 0;
+  // Fresh run of the chosen Level: chain, bodies and world all come from
+  // ITS config, so this never assumes level 1's street.
+  loadLevel(next);
   renderMenu();
 }
 
@@ -112,12 +111,6 @@ leaveEl.addEventListener('click', () => {
   renderMenu();
 });
 renderMenu();
-
-// Area config fails loudly with named errors if the data is bad (ticket #5)
-const areaErrors = validateAreaConfig(areaConfig);
-if (areaErrors.length > 0) {
-  throw new Error(`invalid area config:\n${areaErrors.join('\n')}`);
-}
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb); // daytime sky
@@ -133,8 +126,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 
 // Daytime lighting: sun + soft sky fill. Shadow budget (ticket #6): one
-// directional light, 1024px map, tight 80x80m frustum covering just the
-// street - the cheapest shadow setup that still reads at street scale.
+// directional light, 1024px map, tight 80x80m frustum - the cheapest shadow
+// setup that still reads at street scale. The frustum follows the player
+// (ticket #20) so it covers the current Area wherever the Spine leads.
 const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
 sun.position.set(30, 50, 20);
 sun.castShadow = true;
@@ -147,6 +141,7 @@ sun.shadow.camera.far = 150;
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
 scene.add(sun);
+scene.add(sun.target);
 scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0));
 
 // Environment (ticket #9): a gradient sky-to-ground equirect baked through
@@ -204,6 +199,7 @@ function repairMaterials(root) {
 // Ground detail (ticket #9): the flat grass color gave no speed/position
 // cue while driving. A small procedural noise texture keeps it cheap (one
 // 128px canvas, repeated) while breaking up the expanse.
+const GROUND_TEX_M = 5; // meters per texture repeat (the original 120m plane / 24)
 const groundTex = (() => {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -246,15 +242,21 @@ if (stickEl) touchBackend(input, stickEl);
 const desktop = desktopBackend(input, renderer.domElement);
 const AIM_SENS = 0.0025; // radians per pixel of mouse travel
 
-// Spawns come from the area config (ticket #5), not hardcoded numbers.
-const player = createPlayerState(areaConfig.playerSpawn.x, areaConfig.playerSpawn.z, 0);
+// -------------------------------------------------------------------------
+// Level runtime (tickets #5, #14, #20). loadLevel rebuilds all of this from
+// the Level's config: the chain (one PuzzleState per Spine Area plus which
+// Area the player is in), one Car per Spine Area at its carSpawn, and the
+// world geometry of every Area - Spine and Side alike.
+let assets = null;
+let level = null;
+let chain = null;
+let levelCompleted = false;
+const player = createPlayerState();
 let playerObj = null;
 let viewYaw = 0;
-
-// The car sits by the roadside; the player starts on foot (ticket #3).
-const car = createCarState(areaConfig.carSpawn.x, areaConfig.carSpawn.z, 0);
-let carObj = null;
-let driving = false;
+let cars = [];
+let carObjs = [];
+let driving = -1; // index into cars; -1 means on foot
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -283,39 +285,18 @@ const shots = [];
 const shotMeshes = new Map(); // projectile -> sphere mesh
 const shotGeo = new THREE.SphereGeometry(0.15, 8, 8);
 const shotMat = new THREE.MeshBasicMaterial({ color: 0xffdd44 });
-const targetObjs = new Map(); // layout target -> { obj, respawnAt }
+const targetObjs = new Map(); // config target placement -> { obj, respawnAt }
 
-// Gate puzzle (ticket #5): logic lives in puzzle.js, the shell only renders
-// the color-coded pieces and reports hits into the puzzle state.
-const puzzle = createPuzzleState();
-// Already-finished Levels don't re-finish after a reload (ticket #14): the
-// flag boots from the persisted record, not just from this session's hits.
-let levelCompleted = progress.completed.includes(level.id);
-const puzzleTargetMesh = new THREE.Mesh(
-  new THREE.TorusGeometry(0.9, 0.28, 12, 32),
-  new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 })
-);
-puzzleTargetMesh.position.set(areaConfig.puzzleTarget.x, 1.2, areaConfig.puzzleTarget.z);
-puzzleTargetMesh.rotation.x = Math.PI / 2; // lie flat, spinning like a ring
-scene.add(puzzleTargetMesh);
-const puzzleGlow = new THREE.PointLight(0xff4444, 15, 14);
-puzzleGlow.position.copy(puzzleTargetMesh.position);
-scene.add(puzzleGlow);
+// Shared puzzle dressing (ticket #5): every Spine Area renders the same
+// red ring + glow and the same yellow gate bar, placed from its config.
+const ringGeo = new THREE.TorusGeometry(0.9, 0.28, 12, 32);
+const ringMat = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 });
+const gateMat = new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xffbb00, emissiveIntensity: 0.8 });
 
-const gate = areaConfig.gate;
-const gateGroup = new THREE.Group();
-const gateLen = Math.hypot(gate.x2 - gate.x1, gate.z2 - gate.z1);
-const gateMesh = new THREE.Mesh(
-  new THREE.BoxGeometry(0.4, 2.6, gateLen),
-  new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xffbb00, emissiveIntensity: 0.8 })
-);
-gateMesh.position.y = 1.3;
-gateMesh.castShadow = true;
-gateGroup.add(gateMesh);
-gateGroup.position.set((gate.x1 + gate.x2) / 2, 0, (gate.z1 + gate.z2) / 2);
-gateGroup.rotation.y = Math.atan2(gate.x2 - gate.x1, gate.z2 - gate.z1);
-scene.add(gateGroup);
-let gateLift = 0; // rises to 1 as the gate opens (solved)
+let world = null; // THREE.Group holding everything built from the config
+let worldGen = 0; // guards async loads that outlive the Level they were for
+let gates = []; // per Spine Area: { group, lift }
+let rings = []; // per Spine Area: { mesh, glow }
 
 // Objective HUD (ticket #5): short text, always visible, updated per frame.
 const objectiveEl = document.getElementById('objective');
@@ -339,15 +320,7 @@ function updateHud(nowS) {
 }
 
 const loader = new GLTFLoader();
-const assets = await loadAssetIndex();
-
-// Road spacing flows from the manifest (one source of truth): the generator
-// emits its racing-kit targetMeters as referenceSizeMeters on roadStraight.
-const roadTiles = roadTilesFor(assets.resolve(ROAD_TILE).referenceSizeMeters);
-
-// Static world geometry (ticket #6): merge placements per asset and material
-// so draw calls scale with distinct assets, not with placements.
-const staticBatches = groupForMerge([...roadTiles, ...props]);
+assets = await loadAssetIndex();
 
 // Shared asset-load helper (spec #7 review fix): resolve once, load, hand
 // the caller the scene AND the manifest scale - call sites never double-
@@ -362,63 +335,221 @@ function loadScaled(name, onDone, errorLabel) {
   );
 }
 
-function loadStaticBatch({ name, placements }) {
+// -------------------------------------------------------------------------
+// Level loading: everything the Level shows is derived from its config.
+
+function currentArea() {
+  return level.config.spine[chain.areaIndex];
+}
+
+function allAreas() {
+  const { spine, sideArea } = level.config;
+  return sideArea ? [...spine, sideArea] : spine;
+}
+
+function allTargets() {
+  return allAreas().flatMap((a) => a.targets ?? []);
+}
+
+function activeBody() {
+  return driving !== -1 ? cars[driving] : player;
+}
+
+function nearestCarIndex() {
+  let best = -1;
+  let bestDist = Infinity;
+  cars.forEach((c, i) => {
+    const d = Math.hypot(player.x - c.x, player.z - c.z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
+// The car the on-foot player may enter right now, or -1.
+function carWithinReach() {
+  const i = nearestCarIndex();
+  return i !== -1 && nearCar(player, cars[i]) ? i : -1;
+}
+
+/** Fresh run of a Level: chain reset, bodies at the first Area's spawns. */
+function loadLevel(next) {
+  level = next;
+  chain = createChainState(level.config);
+  // Already-finished Levels don't re-finish after a reload (ticket #14):
+  // the flag boots from the persisted record, not just from this session's hits.
+  levelCompleted = progress.completed.includes(level.id);
+  const first = level.config.spine[0];
+  Object.assign(player, createPlayerState(first.playerSpawn.x, first.playerSpawn.z, 0));
+  cars = level.config.spine.map((a) => createCarState(a.carSpawn.x, a.carSpawn.z, 0));
+  driving = -1;
+  viewYaw = 0;
+  // A fresh run starts with a fresh gun: no ammo state and no shots carried
+  // over from the previous Level (an in-flight shot could otherwise solve
+  // the new chain's first Puzzle from nowhere).
+  Object.assign(gun, createGunState());
+  for (const mesh of shotMeshes.values()) scene.remove(mesh);
+  shotMeshes.clear();
+  shots.length = 0;
+  buildWorld(level.config);
+}
+
+/** Build (or rebuild) the whole world from a Level config, Area by Area. */
+function buildWorld(config) {
+  worldGen += 1;
+  const gen = worldGen;
+  if (world) {
+    scene.remove(world);
+    disposeWorld(world);
+  }
+  world = new THREE.Group();
+  scene.add(world);
+  targetObjs.clear();
+  gates = [];
+  rings = [];
+  const areas = config.sideArea ? [...config.spine, config.sideArea] : config.spine;
+
+  // Static world geometry (ticket #6): every Area's road tiles and props,
+  // merged per asset and material so draw calls scale with distinct assets.
+  const statics = areas.flatMap((a) => [...(a.road ?? []), ...(a.props ?? [])]);
+  for (const batch of groupForMerge(statics)) loadStaticBatch(world, gen, batch);
+
+  // Shootable fence markers (ticket #4): render each and track hit state.
+  for (const t of allTargets()) {
+    loadScaled(t.name, (gltf, scale) => {
+      if (gen !== worldGen) return;
+      const obj = gltf.scene;
+      obj.position.set(t.x, 0, t.z);
+      obj.scale.setScalar(scale);
+      repairMaterials(obj);
+      world.add(obj);
+      targetObjs.set(t, { obj, respawnAt: 0 });
+    }, `failed to load target ${t.name}:`);
+  }
+
+  // Puzzle dressing and Gate per Spine Area (ticket #5), placed from config.
+  for (const area of config.spine) {
+    const mesh = new THREE.Mesh(ringGeo, ringMat);
+    mesh.position.set(area.puzzleTarget.x, 1.2, area.puzzleTarget.z);
+    mesh.rotation.x = Math.PI / 2; // lie flat, spinning like a ring
+    world.add(mesh);
+    const glow = new THREE.PointLight(0xff4444, 15, 14);
+    glow.position.copy(mesh.position);
+    world.add(glow);
+    rings.push({ mesh, glow });
+
+    const g = area.gate;
+    const group = new THREE.Group();
+    const gateLen = Math.hypot(g.x2 - g.x1, g.z2 - g.z1);
+    const gateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.6, gateLen), gateMat);
+    gateMesh.position.y = 1.3;
+    gateMesh.castShadow = true;
+    group.add(gateMesh);
+    group.position.set((g.x1 + g.x2) / 2, 0, (g.z1 + g.z2) / 2);
+    group.rotation.y = Math.atan2(g.x2 - g.x1, g.z2 - g.z1);
+    world.add(group);
+    gates.push({ group, lift: 0 });
+  }
+
+  // One Car per Spine Area (ticket #3), parked at its carSpawn.
+  carObjs = cars.map(() => null);
+  cars.forEach((_, i) => {
+    loadScaled('vehicle-suv', (gltf, scale) => {
+      if (gen !== worldGen) return;
+      const carObj = new THREE.Group();
+      // Kenney toy-car-kit GLBs model the nose along -z; game heading 0 faces
+      // +z (ADR-0001 convention). Rotate the model inside a pivot so the mesh
+      // nose matches the physics heading - without this, W visually reverses.
+      gltf.scene.rotation.y = Math.PI;
+      carObj.add(gltf.scene);
+      carObj.scale.setScalar(scale);
+      repairMaterials(carObj);
+      world.add(carObj);
+      carObjs[i] = carObj;
+    }, 'failed to load vehicle-suv:');
+  });
+
+  fitGround(areas);
+}
+
+// Release the GPU resources of a Level's world. Shared shell geometry and
+// materials (shots, rings, gates) stay alive across Levels.
+function disposeWorld(root) {
+  const keepGeo = new Set([ringGeo]);
+  const keepMat = new Set([ringMat, gateMat]);
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (!keepGeo.has(o.geometry)) o.geometry.dispose();
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (keepMat.has(m)) continue;
+      m.map?.dispose();
+      m.dispose();
+    }
+  });
+}
+
+function loadStaticBatch(parent, gen, { name, placements }) {
   // The manifest's per-kit scale is the only scale source (spec #7): the
   // shell never multiplies scale by hand.
   loadScaled(name, (gltf, scale) => {
+    if (gen !== worldGen) return;
     // Collect the prototype's geometry/material pairs with each mesh node's
-      // world transform (GLB hierarchies are not always identity), then bake
-      // placement * nodeMatrix into cloned geometry and merge per material.
-      gltf.scene.updateMatrixWorld(true);
-      repairMaterials(gltf.scene);
-      const geoByMat = new Map(); // material -> [{geo, nodeMatrix}]
-      gltf.scene.traverse((o) => {
-        if (o.isMesh) {
-          if (!geoByMat.has(o.material)) geoByMat.set(o.material, []);
-          geoByMat.get(o.material).push({ geo: o.geometry, nodeMatrix: o.matrixWorld.clone() });
-        }
-      });
-      const group = new THREE.Group();
-      for (const [mat, protos] of geoByMat) {
-        // Pre-bake each node's transform once, then clone per placement.
-        const protosBaked = protos.map(({ geo, nodeMatrix }) => {
-          const g = geo.clone();
-          g.applyMatrix4(nodeMatrix);
-          return g;
-        });
-        const baked = [];
-        for (const p of placements) {
-          const m = new THREE.Matrix4().compose(
-            new THREE.Vector3(p.x, p.y, p.z),
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)),
-            new THREE.Vector3(p.scale * scale, p.scale * scale, p.scale * scale)
-          );
-          for (const proto of protosBaked) {
-            const g = proto.clone();
-            g.applyMatrix4(m);
-            baked.push(g);
-          }
-        }
-        const mesh = new THREE.Mesh(mergeGeometries(baked), mat);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        group.add(mesh);
+    // world transform (GLB hierarchies are not always identity), then bake
+    // placement * nodeMatrix into cloned geometry and merge per material.
+    gltf.scene.updateMatrixWorld(true);
+    repairMaterials(gltf.scene);
+    const geoByMat = new Map(); // material -> [{geo, nodeMatrix}]
+    gltf.scene.traverse((o) => {
+      if (o.isMesh) {
+        if (!geoByMat.has(o.material)) geoByMat.set(o.material, []);
+        geoByMat.get(o.material).push({ geo: o.geometry, nodeMatrix: o.matrixWorld.clone() });
       }
-      scene.add(group);
+    });
+    const group = new THREE.Group();
+    for (const [mat, protos] of geoByMat) {
+      // Pre-bake each node's transform once, then clone per placement.
+      const protosBaked = protos.map(({ geo, nodeMatrix }) => {
+        const g = geo.clone();
+        g.applyMatrix4(nodeMatrix);
+        return g;
+      });
+      const baked = [];
+      for (const p of placements) {
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(p.x, p.y, p.z),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)),
+          new THREE.Vector3(p.scale * scale, p.scale * scale, p.scale * scale)
+        );
+        for (const proto of protosBaked) {
+          const g = proto.clone();
+          g.applyMatrix4(m);
+          baked.push(g);
+        }
+      }
+      const mesh = new THREE.Mesh(mergeGeometries(baked), mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    parent.add(group);
   });
 }
-for (const batch of staticBatches) loadStaticBatch(batch);
 
-// Shootable fence markers (ticket #4): render each and track hit state.
-for (const t of targets) {
-  loadScaled(t.name, (gltf, scale) => {
-    const obj = gltf.scene;
-    obj.position.set(t.x, 0, t.z);
-    obj.scale.setScalar(scale);
-    repairMaterials(obj);
-    scene.add(obj);
-    targetObjs.set(t, { obj, respawnAt: 0 });
-  }, `failed to load target ${t.name}:`);
+// The ground plane and its texture repeat cover the Level's whole extent
+// (every Area plus a margin), at a constant texel density.
+function fitGround(areas) {
+  const minX = Math.min(...areas.map((a) => a.bounds.minX)) - 60;
+  const maxX = Math.max(...areas.map((a) => a.bounds.maxX)) + 60;
+  const minZ = Math.min(...areas.map((a) => a.bounds.minZ)) - 60;
+  const maxZ = Math.max(...areas.map((a) => a.bounds.maxZ)) + 60;
+  const w = maxX - minX;
+  const d = maxZ - minZ;
+  ground.position.set((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+  // The plane lies flat: its local Y axis is world z.
+  ground.scale.set(w / 120, d / 120, 1);
+  groundTex.repeat.set(w / GROUND_TEX_M, d / GROUND_TEX_M);
 }
 
 // Load the player character and keep the handle for the follow camera
@@ -429,21 +560,6 @@ loadScaled('character-a', (gltf, scale) => {
   repairMaterials(playerObj);
   scene.add(playerObj);
 });
-
-// Load the toy car (ticket #3)
-loadScaled('vehicle-suv', (gltf, scale) => {
-  carObj = new THREE.Group();
-  // Kenney toy-car-kit GLBs model the nose along -z; game heading 0 faces
-  // +z (ADR-0001 convention). Rotate the model inside a pivot so the mesh
-  // nose matches the physics heading - without this, W visually reverses.
-  gltf.scene.rotation.y = Math.PI;
-  carObj.add(gltf.scene);
-  // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
-  // ad-hoc setScalar(3) is gone.
-  carObj.scale.setScalar(scale);
-  repairMaterials(carObj);
-  scene.add(carObj);
-}, 'failed to load vehicle-suv:');
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -457,6 +573,9 @@ function shortestAngle(from, to) {
   while (diff < -Math.PI) diff += Math.PI * 2;
   return diff;
 }
+
+// The title screen shows the first Level's street behind the overlay.
+loadLevel(LEVELS[0]);
 
 // Fixed-timestep simulation, render at whatever rate the display gives
 let acc = 0;
@@ -474,25 +593,24 @@ function frame(now) {
   // screens freeze the world and drop any accumulated time.
   if (menu.screen !== 'playing') acc = 0;
   while (acc >= FIXED_DT) {
-    // Gate blocking (ticket #5): the closed gate stops bodies that try to
-    // cross it; once solved, it never blocks.
-    const prevX = driving ? car.x : player.x;
-    const prevZ = driving ? car.z : player.z;
-    if (driving) {
-      stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT);
-      clampCarToBounds(car, BOUNDS);
+    const prevX = activeBody().x;
+    const prevZ = activeBody().z;
+    if (driving !== -1) {
+      stepCar(cars[driving], { throttle: input.moveZ, steer: input.moveX }, FIXED_DT);
     } else {
       stepPlayer(player, input, FIXED_DT, viewYaw);
-      clampToBounds(player, BOUNDS);
     }
-    const body = driving ? car : player;
-    const gateHit = applyGate(gate, puzzle.solved, prevX, prevZ, body.x, body.z);
-    if (gateHit.blocked) {
-      body.x = gateHit.x;
-      body.z = gateHit.z;
-      if (driving) {
-        car.vx = 0;
-        car.vz = 0;
+    // Gate handoff (ticket #20): closed Gates stop the body just short of
+    // crossing, the reachable Areas' walls clamp it, and the chain's current
+    // Area follows it - forward through a solved Gate or back through one.
+    const body = activeBody();
+    const move = resolveChainMove(chain, level.config, prevX, prevZ, body.x, body.z);
+    if (move.blocked) {
+      body.x = move.x;
+      body.z = move.z;
+      if (driving !== -1) {
+        body.vx = 0;
+        body.vz = 0;
       }
     }
 
@@ -505,29 +623,37 @@ function frame(now) {
       const shot = tryFire(gun, body.x, body.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) shots.push(shot);
     }
+    // Shots die on closed Gates and at the walls of the reachable Areas,
+    // so the next Area's Puzzle can't be solved through its closed Gate.
+    const prevOf = new Map(shots.map((s) => [s, { x: s.x, z: s.z }]));
     stepProjectiles(shots, FIXED_DT);
-    const live = targets.filter((t) => !targetObjs.get(t)?.respawnAt);
-    if (!puzzle.solved) live.push(areaConfig.puzzleTarget); // shootable until solved
+    const survivors = blockShots(chain, level.config, shots, shots.map((s) => prevOf.get(s) ?? s));
+    if (survivors.length !== shots.length) {
+      shots.length = 0;
+      shots.push(...survivors);
+    }
+    // Live targets: optional fences plus every unsolved Spine puzzle target.
+    const live = allTargets().filter((t) => !targetObjs.get(t)?.respawnAt);
+    level.config.spine.forEach((area, i) => {
+      if (!chain.puzzles[i].solved) live.push(area.puzzleTarget);
+    });
     const { hits, remaining } = detectHits(shots, live);
     shots.length = 0;
     shots.push(...remaining);
     const nowS = performance.now() / 1000;
     for (const t of hits) {
-      if (t === areaConfig.puzzleTarget) {
-        // Puzzle hits accumulate in the logic layer (ticket #5)
-        if (registerHit(puzzle, areaConfig.puzzleTarget)) {
-          hudFlashUntil = nowS + 1; // gate opens
-          // Level finish condition (ticket #14): solving the Gate Puzzle
-          // ends the Level. No menus yet in this slice - completion lands
-          // in the persisted record and the console.
-          if (!levelCompleted) {
-            levelCompleted = true;
-            progress = recordLevelFinished(progress, LEVELS, level.id);
-            saveProgress();
-            console.log(`Level complete: ${level.title} (${level.id}) | progress:`, progress);
-          }
-        } else {
-          hudFlashUntil = nowS + 0.5;
+      // Puzzle hits accumulate in the logic layer (ticket #5); the chain
+      // reports which Area was hit and whether that finished the Level.
+      const hit = registerChainHit(chain, level.config, t);
+      if (hit) {
+        hudFlashUntil = nowS + (hit.solved ? 1 : 0.5); // gate opens on a solve
+        // Level finish condition (tickets #14, #20): every Spine Gate
+        // solved. Completion lands in the persisted record and the console.
+        if (hit.finished && !levelCompleted) {
+          levelCompleted = true;
+          progress = recordLevelFinished(progress, LEVELS, level.id);
+          saveProgress();
+          console.log(`Level complete: ${level.title} (${level.id}) | progress:`, progress);
         }
         continue;
       }
@@ -538,9 +664,8 @@ function frame(now) {
         hudFlashUntil = nowS + 0.5;
       }
     }
-    for (const t of targets) {
-      const rec = targetObjs.get(t);
-      if (rec?.respawnAt && nowS >= rec.respawnAt) {
+    for (const rec of targetObjs.values()) {
+      if (rec.respawnAt && nowS >= rec.respawnAt) {
         rec.respawnAt = 0;
         rec.obj.position.y = 0;
       }
@@ -549,41 +674,45 @@ function frame(now) {
     // Enter/exit (one-shot action edge)
     if (input.action) {
       input.action = false;
-      if (driving) {
-        driving = false;
+      if (driving !== -1) {
+        const car = cars[driving];
+        driving = -1;
         const spot = exitPosition(car);
-        player.x = Math.min(Math.max(spot.x, BOUNDS.minX), BOUNDS.maxX);
-        player.z = Math.min(Math.max(spot.z, BOUNDS.minZ), BOUNDS.maxZ);
+        player.x = spot.x;
+        player.z = spot.z;
         player.heading = car.heading;
-      } else if (nearCar(player, car)) {
-        driving = true;
+      } else {
+        const withinReach = carWithinReach();
+        if (withinReach !== -1) driving = withinReach;
       }
     }
     acc -= FIXED_DT;
   }
 
+  const withinReach = carWithinReach();
   // Contextual enter/exit button: visible when it can do something.
-  actionEl.style.display = driving || nearCar(player, car) ? 'block' : 'none';
-  actionEl.textContent = driving ? 'Exit' : 'Enter';
+  actionEl.style.display = driving !== -1 || withinReach !== -1 ? 'block' : 'none';
+  actionEl.textContent = driving !== -1 ? 'Exit' : 'Enter';
 
   if (playerObj) {
-    playerObj.visible = !driving;
+    playerObj.visible = driving === -1;
     playerObj.position.set(player.x, 0, player.z);
     playerObj.rotation.y = player.heading;
   }
-  if (carObj) {
-    carObj.position.set(car.x, 0, car.z);
-    carObj.rotation.y = car.heading;
-  }
+  carObjs.forEach((obj, i) => {
+    if (!obj) return;
+    obj.position.set(cars[i].x, 0, cars[i].z);
+    obj.rotation.y = cars[i].heading;
+  });
 
   // Follow camera: behind and above, looking at the active body. viewYaw
   // eases toward its heading so the camera doesn't snap on turns. While
   // pointer-locked (ticket #10) the mouse owns the camera yaw directly and
   // the on-foot character faces the crosshair.
-  const focus = driving ? car : player;
+  const focus = activeBody();
   if (pointerLocked) {
     viewYaw -= input.aimDX * AIM_SENS;
-    if (!driving) player.heading = viewYaw;
+    if (driving === -1) player.heading = viewYaw;
   } else {
     viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
   }
@@ -602,6 +731,11 @@ function frame(now) {
   );
   camera.lookAt(focus.x, 1, focus.z);
 
+  // The shadow frustum follows the player so the current Area is covered.
+  sun.target.position.set(focus.x, 0, focus.z);
+  sun.position.set(focus.x + 30, 50, focus.z + 20);
+  sun.target.updateMatrixWorld();
+
   // Projectile meshes mirror the logic-layer list (ticket #4)
   for (const [shot, mesh] of shotMeshes) {
     if (!shots.includes(shot)) {
@@ -619,32 +753,46 @@ function frame(now) {
     mesh.position.set(shot.x, 1, shot.z);
   }
 
-  // Objective text + puzzle dressing (ticket #5): the red ring spins, the
-  // gate lifts out of the way once the puzzle solves. Scaled by the frame's
-  // elapsed time so animation speed is display-refresh independent.
+  // Objective text + puzzle dressing (ticket #5): the red rings spin, each
+  // gate lifts out of the way once its puzzle solves and stays open.
+  // Scaled by the frame's elapsed time so animation speed is display-refresh
+  // independent.
   if (objectiveEl) {
-    objectiveEl.textContent = objectiveText(puzzle, areaConfig.puzzleTarget, driving || nearCar(player, car));
+    objectiveEl.textContent = chainObjectiveText(chain, level.config, driving !== -1 || withinReach !== -1);
   }
-  puzzleTargetMesh.rotation.z += elapsed * 1.2;
-  if (puzzle.solved && gateLift < 1) {
-    gateLift = Math.min(1, gateLift + elapsed * 1.2);
-    gateGroup.position.y = gateLift * 3.2;
-  }
+  rings.forEach((r, i) => {
+    r.mesh.rotation.z += elapsed * 1.2;
+    r.glow.intensity = chain.puzzles[i].solved ? 2 : 15;
+  });
+  gates.forEach((g, i) => {
+    if (chain.puzzles[i].solved && g.lift < 1) {
+      g.lift = Math.min(1, g.lift + elapsed * 1.2);
+      g.group.position.y = g.lift * 3.2;
+    }
+  });
 
   updateHud(performance.now() / 1000);
 
   renderer.render(scene, camera);
 }
 
-// Debug handle for tests / console poking; not used by game logic.
+// Debug handle for tests / console poking; not used by game logic. Live
+// getters: loadLevel swaps the chain, cars and world for the Level played.
 window.__game = {
-  player,
-  car,
+  get player() { return player; },
+  /** the Car being driven, else the nearest to the on-foot player */
+  get car() { return cars[driving !== -1 ? driving : Math.max(nearestCarIndex(), 0)]; },
+  get cars() { return cars; },
   gun,
   shots,
-  puzzle,
-  areaConfig,
+  get chain() { return chain; },
+  /** the current Spine Area's puzzle state */
+  get puzzle() { return chain.puzzles[chain.areaIndex]; },
+  /** the current Spine Area config */
+  get areaConfig() { return currentArea(); },
+  get areaIndex() { return chain.areaIndex; },
   get level() { return level; },
+  get config() { return level.config; },
   get progress() { return progress; },
   get screen() { return menu.screen; },
   get menu() { return menu; },
@@ -652,9 +800,9 @@ window.__game = {
   openLevelSelect() { menu = play(menu); renderMenu(); },
   leaveLevelToSelect() { menu = leaveLevel(menu); renderMenu(); },
   get levelCompleted() { return levelCompleted; },
-  get driving() { return driving; },
+  get driving() { return driving !== -1; },
   get pointerLocked() { return desktop.locked(); },
-  get gateOpen() { return puzzle.solved; },
+  get gateOpen() { return chain.puzzles[chain.areaIndex].solved; },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
 };

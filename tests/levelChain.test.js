@@ -5,6 +5,7 @@ import {
   resolveChainMove,
   registerChainHit,
   chainFinished,
+  chainObjectiveText,
   blockShots,
 } from '../src/levelChain.js';
 
@@ -160,6 +161,34 @@ describe('registerChainHit', () => {
     const chain = createChainState(twoBlocks);
     expect(registerChainHit(chain, twoBlocks, { x: 8, z: 17 })).toBeNull();
     expect(chain.puzzles[0].hits).toBe(0);
+  });
+});
+
+describe('chainObjectiveText', () => {
+  it('keeps a single-Area Level\'s objective text exactly as before', () => {
+    const chain = createChainState(oneBlock);
+    expect(chainObjectiveText(chain, oneBlock, true)).toBe('Hit the red target');
+    expect(chainObjectiveText(chain, oneBlock, false)).toBe('Find a car');
+    solveGate(chain, oneBlock, 0);
+    expect(chainObjectiveText(chain, oneBlock)).toBe('Reach the gate');
+  });
+
+  it('names the current Area in a chain, so advancing is visible on the HUD', () => {
+    const chain = createChainState(twoBlocks);
+    expect(chainObjectiveText(chain, twoBlocks, true)).toBe('Area 1/2: Hit the red target');
+    registerChainHit(chain, twoBlocks, first.puzzleTarget);
+    expect(chainObjectiveText(chain, twoBlocks, true)).toBe('Area 1/2: Hit the red target 1/2');
+    solveGate(chain, twoBlocks, 0);
+    resolveChainMove(chain, twoBlocks, 0, 15, 0, 21);
+    expect(chainObjectiveText(chain, twoBlocks, true)).toBe('Area 2/2: Hit the red target');
+  });
+
+  it('points back at the earlier Area after backtracking through the open Gate', () => {
+    const chain = createChainState(twoBlocks);
+    solveGate(chain, twoBlocks, 0);
+    resolveChainMove(chain, twoBlocks, 0, 15, 0, 21);
+    resolveChainMove(chain, twoBlocks, 0, 21, 0, 15);
+    expect(chainObjectiveText(chain, twoBlocks, true)).toBe('Area 1/2: Reach the gate');
   });
 });
 

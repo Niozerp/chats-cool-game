@@ -123,7 +123,9 @@ export const blockTwo = {
   bounds: blockTwoBounds,
   playerSpawn: { x: 0, z: 20 },
   carSpawn: { x: -4, z: 26 },
-  puzzleTarget: { x: 0, z: 40, hitsNeeded: 3 },
+  // Off the centreline on purpose: once Gate 1 is open the whole block is
+  // in line of sight from Area 1, and the ring should ask to be approached.
+  puzzleTarget: { x: -3, z: 40, hitsNeeded: 3 },
   gate: { x1: -10, z1: 52, x2: 10, z2: 52 },
   road: roadTilesFor(ROAD_TILE_M, blockTwoBounds),
   props: [
@@ -160,8 +162,10 @@ export const sideStreet = {
     { name: 'tree-large', x: 27, z: -6 },
     { name: 'tree-small', x: 13, z: 6 },
     { name: 'tree-large', x: 27, z: 6 },
-    { name: 'building-type-b', x: 20, z: -14 },
-    { name: 'planter', x: 20, z: 6 },
+    // city-kit vocabulary that renders with its texture (building-type-b and
+    // planter still reference the kit's external colormap)
+    { name: 'building-type-c', x: 20, z: -14 },
+    { name: 'fence', x: 20, z: 6 },
   ],
   targets: [
     { name: 'fence', x: 28, z: 2 },
