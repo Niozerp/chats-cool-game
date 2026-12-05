@@ -84,13 +84,17 @@ function renderMenu() {
 }
 
 function startLevelById(levelId) {
+  const level = LEVELS.find((l) => l.id === levelId);
+  if (!level) return; // grid entries are derived from LEVELS, so unknown ids never come from UI
   menu = startLevel(menu, levelId);
-  // Fresh run of the chosen Level: bodies back to its spawns, on foot.
-  player.x = areaConfig.playerSpawn.x;
-  player.z = areaConfig.playerSpawn.z;
+  // Fresh run of the chosen Level: bodies back to ITS config's spawns (the
+  // grid enumerates LEVELS, so this must not assume level 1's street), on foot.
+  const config = level.config;
+  player.x = config.playerSpawn.x;
+  player.z = config.playerSpawn.z;
   player.heading = 0;
-  car.x = areaConfig.carSpawn.x;
-  car.z = areaConfig.carSpawn.z;
+  car.x = config.carSpawn.x;
+  car.z = config.carSpawn.z;
   car.heading = 0;
   car.vx = 0;
   car.vz = 0;
