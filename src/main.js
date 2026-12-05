@@ -35,16 +35,20 @@ import { createMenuState, play, startLevel, leaveLevel, gridEntries } from './me
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BOUNDS, ROAD_TILE, roadTilesFor, props, targets } from './streetLayout.js';
+import { roadTilesForLayout } from './levelLayouts.js';
 
 const FIXED_DT = 1 / 60;
 
-// Level loading (ticket #14): the shell plays LEVELS[0] and reads its Area
-// config through the same data-driven path any Level will use. Level
-// progress lives in the pure levels module; the shell only reads and writes
-// the stored string in local storage.
-const level = LEVELS[0];
-const areaConfig = level.config;
+// Level loading (tickets #14/#16): every Level plays through the same
+// data-driven path - its layout carries the bounds, road, props, targets
+// and Area config; the shell rebuilds the world group when a Level starts.
+// Level progress lives in the pure levels module; the shell only reads and
+// writes the stored string in local storage.
+let level = LEVELS[0];
+let layout = level.layout;
+let areaConfig = level.config;
+let bounds = layout.bounds;
+let targets = layout.targets;
 const PROGRESS_KEY = 'chat-cool-game-progress-v1';
 let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
 
@@ -84,22 +88,11 @@ function renderMenu() {
 }
 
 function startLevelById(levelId) {
-  const level = LEVELS.find((l) => l.id === levelId);
-  if (!level) return; // grid entries are derived from LEVELS, so unknown ids never come from UI
+  const next = LEVELS.find((l) => l.id === levelId);
+  if (!next) return; // grid entries are derived from LEVELS, so unknown ids never come from UI
   menu = startLevel(menu, levelId);
-  // Fresh run of the chosen Level: bodies back to ITS config's spawns (the
-  // grid enumerates LEVELS, so this must not assume level 1's street), on foot.
-  const config = level.config;
-  player.x = config.playerSpawn.x;
-  player.z = config.playerSpawn.z;
-  player.heading = 0;
-  car.x = config.carSpawn.x;
-  car.z = config.carSpawn.z;
-  car.heading = 0;
-  car.vx = 0;
-  car.vz = 0;
-  driving = false;
-  viewYaw = 0;
+  level = next;
+  applyLevel(next);
   renderMenu();
 }
 
@@ -113,15 +106,23 @@ leaveEl.addEventListener('click', () => {
 });
 renderMenu();
 
-// Area config fails loudly with named errors if the data is bad (ticket #5)
-const areaErrors = validateAreaConfig(areaConfig);
-if (areaErrors.length > 0) {
-  throw new Error(`invalid area config:\n${areaErrors.join('\n')}`);
+// Every Level's data fails loudly with named errors if it is bad (ticket #5)
+for (const lvl of LEVELS) {
+  const areaErrors = validateAreaConfig(lvl.config);
+  if (areaErrors.length > 0) {
+    throw new Error(`invalid area config for ${lvl.id}:\n${areaErrors.join('\n')}`);
+  }
 }
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb); // daytime sky
 scene.fog = new THREE.Fog(0x87ceeb, 60, 140);
+
+// Per-Level world content (ticket #16): everything a Level defines lives in
+// this group so switching Levels clears it wholesale.
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+let levelGen = 0; // generation counter; stale async loads are dropped
 
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 300);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -287,7 +288,7 @@ const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 
 // Gate puzzle (ticket #5): logic lives in puzzle.js, the shell only renders
 // the color-coded pieces and reports hits into the puzzle state.
-const puzzle = createPuzzleState();
+let puzzle = createPuzzleState();
 // Already-finished Levels don't re-finish after a reload (ticket #14): the
 // flag boots from the persisted record, not just from this session's hits.
 let levelCompleted = progress.completed.includes(level.id);
@@ -295,26 +296,19 @@ const puzzleTargetMesh = new THREE.Mesh(
   new THREE.TorusGeometry(0.9, 0.28, 12, 32),
   new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 })
 );
-puzzleTargetMesh.position.set(areaConfig.puzzleTarget.x, 1.2, areaConfig.puzzleTarget.z);
 puzzleTargetMesh.rotation.x = Math.PI / 2; // lie flat, spinning like a ring
-scene.add(puzzleTargetMesh);
+worldGroup.add(puzzleTargetMesh);
 const puzzleGlow = new THREE.PointLight(0xff4444, 15, 14);
-puzzleGlow.position.copy(puzzleTargetMesh.position);
-scene.add(puzzleGlow);
+worldGroup.add(puzzleGlow);
 
-const gate = areaConfig.gate;
+let gate = areaConfig.gate;
 const gateGroup = new THREE.Group();
-const gateLen = Math.hypot(gate.x2 - gate.x1, gate.z2 - gate.z1);
-const gateMesh = new THREE.Mesh(
-  new THREE.BoxGeometry(0.4, 2.6, gateLen),
-  new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xffbb00, emissiveIntensity: 0.8 })
-);
+const gateMat = new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xffbb00, emissiveIntensity: 0.8 });
+let gateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.6, 1), gateMat); // geometry rebuilt per level
 gateMesh.position.y = 1.3;
 gateMesh.castShadow = true;
 gateGroup.add(gateMesh);
-gateGroup.position.set((gate.x1 + gate.x2) / 2, 0, (gate.z1 + gate.z2) / 2);
-gateGroup.rotation.y = Math.atan2(gate.x2 - gate.x1, gate.z2 - gate.z1);
-scene.add(gateGroup);
+worldGroup.add(gateGroup);
 let gateLift = 0; // rises to 1 as the gate opens (solved)
 
 // Objective HUD (ticket #5): short text, always visible, updated per frame.
@@ -341,14 +335,6 @@ function updateHud(nowS) {
 const loader = new GLTFLoader();
 const assets = await loadAssetIndex();
 
-// Road spacing flows from the manifest (one source of truth): the generator
-// emits its racing-kit targetMeters as referenceSizeMeters on roadStraight.
-const roadTiles = roadTilesFor(assets.resolve(ROAD_TILE).referenceSizeMeters);
-
-// Static world geometry (ticket #6): merge placements per asset and material
-// so draw calls scale with distinct assets, not with placements.
-const staticBatches = groupForMerge([...roadTiles, ...props]);
-
 // Shared asset-load helper (spec #7 review fix): resolve once, load, hand
 // the caller the scene AND the manifest scale - call sites never double-
 // resolve a name or apply scale by hand.
@@ -362,10 +348,11 @@ function loadScaled(name, onDone, errorLabel) {
   );
 }
 
-function loadStaticBatch({ name, placements }) {
+function loadStaticBatch({ name, placements, gen }) {
   // The manifest's per-kit scale is the only scale source (spec #7): the
   // shell never multiplies scale by hand.
   loadScaled(name, (gltf, scale) => {
+    if (gen !== levelGen) return; // a newer Level started while this loaded
     // Collect the prototype's geometry/material pairs with each mesh node's
       // world transform (GLB hierarchies are not always identity), then bake
       // placement * nodeMatrix into cloned geometry and merge per material.
@@ -389,9 +376,9 @@ function loadStaticBatch({ name, placements }) {
         const baked = [];
         for (const p of placements) {
           const m = new THREE.Matrix4().compose(
-            new THREE.Vector3(p.x, p.y, p.z),
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)),
-            new THREE.Vector3(p.scale * scale, p.scale * scale, p.scale * scale)
+            new THREE.Vector3(p.x, p.y ?? 0, p.z),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY ?? 0, 0)),
+            new THREE.Vector3((p.scale ?? 1) * scale, (p.scale ?? 1) * scale, (p.scale ?? 1) * scale)
           );
           for (const proto of protosBaked) {
             const g = proto.clone();
@@ -404,22 +391,88 @@ function loadStaticBatch({ name, placements }) {
         mesh.receiveShadow = true;
         group.add(mesh);
       }
-      scene.add(group);
+      worldGroup.add(group);
   });
 }
-for (const batch of staticBatches) loadStaticBatch(batch);
 
-// Shootable fence markers (ticket #4): render each and track hit state.
-for (const t of targets) {
-  loadScaled(t.name, (gltf, scale) => {
-    const obj = gltf.scene;
-    obj.position.set(t.x, 0, t.z);
-    obj.scale.setScalar(scale);
-    repairMaterials(obj);
-    scene.add(obj);
-    targetObjs.set(t, { obj, respawnAt: 0 });
-  }, `failed to load target ${t.name}:`);
+// Build (or rebuild) the world for a Level (ticket #16): world content comes
+// entirely from the level's layout, so every Level plays through the same
+// path. Also resets the puzzle, the completion flag and the bodies.
+function applyLevel(nextLevel) {
+  levelGen++;
+  const gen = levelGen;
+  layout = nextLevel.layout;
+  areaConfig = nextLevel.config;
+  bounds = layout.bounds;
+  targets = layout.targets;
+
+  // Clear the previous Level's meshes (geometry disposed; the ground, sky
+  // and shared kit prototypes are level-independent and stay).
+  worldGroup.traverse((o) => {
+    if (o.isMesh && o.geometry) o.geometry.dispose();
+  });
+  worldGroup.clear();
+  targetObjs.clear();
+
+  // Fresh run: puzzle unsolved, gate closed, completion booting from the
+  // persisted record (a replayed Level doesn't re-finish).
+  puzzle = createPuzzleState();
+  gateLift = 0;
+  gateGroup.position.y = 0;
+  levelCompleted = progress.completed.includes(nextLevel.id);
+
+  // Bodies back to this Level's spawns, on foot (the grid enumerates
+  // LEVELS, so this must not assume level 1's street).
+  player.x = areaConfig.playerSpawn.x;
+  player.z = areaConfig.playerSpawn.z;
+  player.heading = 0;
+  car.x = areaConfig.carSpawn.x;
+  car.z = areaConfig.carSpawn.z;
+  car.heading = 0;
+  car.vx = 0;
+  car.vz = 0;
+  driving = false;
+  viewYaw = 0;
+
+  // Puzzle target dressing: the red ring sits at the config's position.
+  puzzleTargetMesh.position.set(areaConfig.puzzleTarget.x, 1.2, areaConfig.puzzleTarget.z);
+  puzzleGlow.position.copy(puzzleTargetMesh.position);
+
+  // Gate dressing: geometry rebuilt to span this level's gate segment.
+  gate = areaConfig.gate;
+  gateMesh.geometry.dispose();
+  const gateLen = Math.hypot(gate.x2 - gate.x1, gate.z2 - gate.z1);
+  gateMesh.geometry = new THREE.BoxGeometry(0.4, 2.6, gateLen);
+  gateGroup.position.set((gate.x1 + gate.x2) / 2, 0, (gate.z1 + gate.z2) / 2);
+  gateGroup.rotation.y = Math.atan2(gate.x2 - gate.x1, gate.z2 - gate.z1);
+
+  // Road spacing flows from the manifest (one source of truth): the
+  // generator emits its racing-kit targetMeters as referenceSizeMeters on
+  // roadStraight; the layout's own bounds are tiled with it.
+  const roadTiles = roadTilesForLayout(layout, assets.resolve(layout.roadTile).referenceSizeMeters);
+
+  // Static world geometry (ticket #6): merge placements per asset and
+  // material so draw calls scale with distinct assets, not with placements.
+  const staticBatches = groupForMerge([...roadTiles, ...layout.props]);
+  for (const batch of staticBatches) loadStaticBatch({ ...batch, gen });
+
+  // Shootable markers: render each and track hit state.
+  for (const t of targets) {
+    loadScaled(t.name, (gltf, scale) => {
+      if (gen !== levelGen) return; // a newer Level started while this loaded
+      const obj = gltf.scene;
+      obj.position.set(t.x, 0, t.z);
+      obj.scale.setScalar(scale);
+      repairMaterials(obj);
+      worldGroup.add(obj);
+      targetObjs.set(t, { obj, respawnAt: 0 });
+    }, `failed to load target ${t.name}:`);
+  }
 }
+
+// Boot into the first Level's world. If a Level was already selected from
+// the grid while assets loaded, that choice wins.
+applyLevel(level);
 
 // Load the player character and keep the handle for the follow camera
 loadScaled('character-a', (gltf, scale) => {
@@ -480,10 +533,10 @@ function frame(now) {
     const prevZ = driving ? car.z : player.z;
     if (driving) {
       stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT);
-      clampCarToBounds(car, BOUNDS);
+      clampCarToBounds(car, bounds);
     } else {
       stepPlayer(player, input, FIXED_DT, viewYaw);
-      clampToBounds(player, BOUNDS);
+      clampToBounds(player, bounds);
     }
     const body = driving ? car : player;
     const gateHit = applyGate(gate, puzzle.solved, prevX, prevZ, body.x, body.z);
@@ -552,8 +605,8 @@ function frame(now) {
       if (driving) {
         driving = false;
         const spot = exitPosition(car);
-        player.x = Math.min(Math.max(spot.x, BOUNDS.minX), BOUNDS.maxX);
-        player.z = Math.min(Math.max(spot.z, BOUNDS.minZ), BOUNDS.maxZ);
+        player.x = Math.min(Math.max(spot.x, bounds.minX), bounds.maxX);
+        player.z = Math.min(Math.max(spot.z, bounds.minZ), bounds.maxZ);
         player.heading = car.heading;
       } else if (nearCar(player, car)) {
         driving = true;
@@ -642,8 +695,10 @@ window.__game = {
   car,
   gun,
   shots,
-  puzzle,
-  areaConfig,
+  get puzzle() { return puzzle; },
+  get areaConfig() { return areaConfig; },
+  get layout() { return layout; },
+  get bounds() { return bounds; },
   get level() { return level; },
   get progress() { return progress; },
   get screen() { return menu.screen; },

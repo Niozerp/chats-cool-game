@@ -4,17 +4,25 @@
 // the Slice street's Area config.
 
 import { validateAreaConfig } from './puzzle.js';
-import { areaConfig } from './streetLayout.js';
+import { streetLayout, parkLayout, validateLayout } from './levelLayouts.js';
 
 /**
- * @typedef {{ id: string, title: string, config: import('./puzzle.js').AreaConfig }} Level
+ * @typedef {{ id: string, title: string, config: import('./puzzle.js').AreaConfig,
+ *   layout: import('./levelLayouts.js').LevelLayout }} Level
  * @type {Level[]}
  */
 export const LEVELS = [
   {
     id: 'level-1',
     title: 'The Street',
-    config: areaConfig,
+    config: streetLayout.areaConfig,
+    layout: streetLayout,
+  },
+  {
+    id: 'level-2',
+    title: 'The Park',
+    config: parkLayout.areaConfig,
+    layout: parkLayout,
   },
 ];
 
@@ -33,6 +41,10 @@ export function validateLevel(level) {
   const areaErrors = validateAreaConfig(level.config);
   if (areaErrors.length > 0) {
     errors.push(...areaErrors.map((e) => `config: ${e}`));
+  }
+  const layoutErrors = validateLayout(level.layout);
+  if (layoutErrors.length > 0) {
+    errors.push(...layoutErrors.map((e) => `layout: ${e}`));
   }
   return errors;
 }

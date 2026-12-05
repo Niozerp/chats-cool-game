@@ -32,8 +32,8 @@ describe('progress', () => {
     let p = createProgress(LEVELS);
     p = recordLevelFinished(p, LEVELS, 'level-1');
     expect(p.completed).toEqual(['level-1']);
-    // With only one level there is no next to unlock; unlocked stays.
-    expect(p.unlocked).toEqual(['level-1']);
+    // Finishing level 1 unlocks level 2 (ticket #16).
+    expect(p.unlocked).toEqual(['level-1', 'level-2']);
   });
 
   it('finishing the last level does not invent unlocks', () => {

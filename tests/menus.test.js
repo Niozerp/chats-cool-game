@@ -79,9 +79,10 @@ describe('gridEntries', () => {
     });
   });
 
-  it('the shipped level list shows level 1 playable on a fresh record', () => {
+  it('the shipped level list shows level 1 playable, level 2 locked on a fresh record', () => {
     expect(gridEntries(LEVELS, createProgress(LEVELS))).toEqual([
       { id: 'level-1', title: LEVELS[0].title, status: 'unlocked', startable: true },
+      { id: 'level-2', title: LEVELS[1].title, status: 'locked', startable: false },
     ]);
   });
 });
