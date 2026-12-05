@@ -29,6 +29,9 @@ import {
   objectiveText,
   applyGate,
 } from './puzzle.js';
+import { computePixelRatio, isPortrait } from './mobile.js';
+import { groupForMerge } from './staticBatch.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BOUNDS, roadTiles, props, targets, areaConfig } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
@@ -46,7 +49,7 @@ scene.fog = new THREE.Fog(0x87ceeb, 60, 140);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 300);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(computePixelRatio(devicePixelRatio));
 document.body.appendChild(renderer.domElement);
 
 // Daytime lighting: sun + soft sky fill
@@ -167,30 +170,53 @@ function updateHud(nowS) {
 const loader = new GLTFLoader();
 const assets = await loadAssetIndex();
 
-function place({ name, x, z, y = 0, rotY = 0, scale = 1 }) {
+// Static world geometry (ticket #6): merge placements per asset and material
+// so draw calls scale with distinct assets, not with placements.
+const staticBatches = groupForMerge([...roadTiles, ...props]);
+
+function loadStaticBatch({ name, placements }) {
   loader.load(
     assets.resolve(name),
     (gltf) => {
-      const obj = gltf.scene;
-      obj.position.set(x, y, z);
-      obj.rotation.y = rotY;
-      obj.scale.setScalar(scale);
-      obj.traverse((o) => {
+      // Collect the prototype's geometry/material pairs with each mesh node's
+      // world transform (GLB hierarchies are not always identity), then bake
+      // placement * nodeMatrix into cloned geometry and merge per material.
+      gltf.scene.updateMatrixWorld(true);
+      const geoByMat = new Map(); // material -> [{geo, nodeMatrix}]
+      gltf.scene.traverse((o) => {
         if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
+          if (!geoByMat.has(o.material)) geoByMat.set(o.material, []);
+          geoByMat.get(o.material).push({ geo: o.geometry, nodeMatrix: o.matrixWorld.clone() });
         }
       });
-      scene.add(obj);
+      const group = new THREE.Group();
+      for (const [mat, protos] of geoByMat) {
+        const baked = [];
+        for (const p of placements) {
+          const m = new THREE.Matrix4().compose(
+            new THREE.Vector3(p.x, p.y, p.z),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)),
+            new THREE.Vector3(p.scale, p.scale, p.scale)
+          );
+          for (const { geo, nodeMatrix } of protos) {
+            const g = geo.clone();
+            g.applyMatrix4(nodeMatrix);
+            g.applyMatrix4(m);
+            baked.push(g);
+          }
+        }
+        const mesh = new THREE.Mesh(mergeGeometries(baked), mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      }
+      scene.add(group);
     },
     undefined,
     (err) => console.error(`failed to load ${name}:`, err)
   );
 }
-
-// Street from the data-driven layout
-for (const tile of roadTiles) place(tile);
-for (const prop of props) place(prop);
+for (const batch of staticBatches) loadStaticBatch(batch);
 
 // Shootable fence markers (ticket #4): render each and track hit state.
 for (const t of targets) {
@@ -247,11 +273,20 @@ loader.load(
   (err) => console.error('failed to load vehicle-suv:', err)
 );
 
+// Rotate prompt (ticket #6): portrait phones see an overlay telling the
+// player to rotate; landscape plays normally.
+const rotateEl = document.getElementById('rotate');
+function updateOrientation() {
+  if (rotateEl) rotateEl.style.display = isPortrait(innerWidth, innerHeight) ? 'flex' : 'none';
+}
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  updateOrientation();
 });
+updateOrientation();
 
 function shortestAngle(from, to) {
   let diff = to - from;
