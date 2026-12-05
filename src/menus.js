@@ -15,11 +15,24 @@ export function createMenuState() {
 }
 
 /**
- * The title screen's Play button: opens the Level Select grid.
+ * The title screen's one Play action (ticket #25): starts the continuation
+ * level directly - no menu fiddling. The shell computes the continuation
+ * level id from the persisted world (continuationLevelId in levels.js).
+ * @param {MenuState} state
+ * @param {string} levelId
+ * @returns {MenuState}
+ */
+export function play(state, levelId) {
+  return { screen: 'playing', levelId };
+}
+
+/**
+ * Opening the Level Select grid (its own button): lists previously
+ * generated Levels for replay.
  * @param {MenuState} state
  * @returns {MenuState}
  */
-export function play(state) {
+export function openLevelSelect(state) {
   return { screen: 'select', levelId: null };
 }
 

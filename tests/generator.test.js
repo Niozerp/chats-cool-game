@@ -9,7 +9,7 @@ import {
 } from '../src/generator.js';
 import { checkLevel, requiredSpineScore, spineDifficulty, LEVEL_RAMP } from '../src/generationRules.js';
 import { validateChain } from '../src/levelChains.js';
-import { LEVELS } from '../src/levels.js';
+import { HAND_LEVELS, createWorldState, generatedLevel, nextWorldLevelIndex, advanceWorld, knownLevels } from '../src/levels.js';
 
 // ---- determinism ----
 
@@ -140,23 +140,30 @@ describe('no unseeded nondeterminism', () => {
 
 describe('game flow levels', () => {
   it('Level 1 stays hand-authored', () => {
-    expect(LEVELS[0].id).toBe('level-1');
-    expect(LEVELS[0].spine).toBeUndefined(); // single hand-authored Area
+    expect(HAND_LEVELS[0].id).toBe('level-1');
+    expect(HAND_LEVELS[0].spine).toBeUndefined(); // single hand-authored Area
   });
 
-  it('Level 2 onward is generated content', () => {
-    expect(LEVELS.length).toBeGreaterThan(1);
-    for (let i = 1; i < LEVELS.length; i++) {
-      expect(LEVELS[i].id).toBe(`level-${i + 1}`);
-      expect(Array.isArray(LEVELS[i].spine)).toBe(true);
-      expect(LEVELS[i].spine.length).toBeGreaterThan(0);
-      expect(validateChain(LEVELS[i])).toEqual([]);
+  it('Level 2 onward is generated content on demand (ticket #25)', () => {
+    let world = createWorldState();
+    for (let i = 0; i < 8; i++) {
+      const idx = nextWorldLevelIndex(world);
+      const level = generatedLevel(world, idx);
+      expect(level.id).toBe(`level-${idx + 1}`);
+      expect(Array.isArray(level.spine)).toBe(true);
+      expect(level.spine.length).toBeGreaterThan(0);
+      expect(validateChain(level)).toEqual([]);
       expect(
-        checkLevel(LEVELS[i], {
-          ownedCars: 3,
-          previousTotal: requiredSpineScore(i - 1),
+        checkLevel(level, {
+          ownedCars: world.ownedCars,
+          previousTotal: requiredSpineScore(idx - 1),
         })
       ).toEqual([]);
+      world = advanceWorld(world, idx, level);
     }
+    // The known list grows with the chain - nothing is built eagerly.
+    expect(knownLevels(world).map((l) => l.id)).toEqual(
+      ['level-1', ...Array.from({ length: 8 }, (_, i) => `level-${i + 2}`)]
+    );
   });
 });

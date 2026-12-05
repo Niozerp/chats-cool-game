@@ -11,7 +11,7 @@ import {
   isGateOpen,
   nextGateIndex,
 } from '../src/levelChains.js';
-import { LEVELS, validateLevel, levelAreas } from '../src/levels.js';
+import { HAND_LEVELS, createWorldState, generatedLevel, nextWorldLevelIndex, advanceWorld, validateLevel, levelAreas } from '../src/levels.js';
 import { validateLayout } from '../src/levelLayouts.js';
 import { streetLayout, parkLayout, chainStreetLayout, chainParkLayout, chainSideLayout } from '../src/levelLayouts.js';
 
@@ -129,14 +129,14 @@ describe('chain gate handoff', () => {
 });
 
 describe('multi-Area Level data and validation', () => {
-  it('the hand-authored chain level passes Level validation', () => {
-    const chainLevel = LEVELS.find((l) => Array.isArray(l.spine));
+  const chainLevel = generatedLevel(createWorldState(), nextWorldLevelIndex(createWorldState()));
+
+  it('a generated chain level passes Level validation', () => {
     expect(chainLevel).toBeDefined();
     expect(validateLevel(chainLevel)).toEqual([]);
   });
 
   it('the chain level\u2019s areas pass layout validation', () => {
-    const chainLevel = LEVELS.find((l) => Array.isArray(l.spine));
     for (const a of chainLevel.spine) {
       expect(validateLayout(a.layout)).toEqual([]);
     }
@@ -150,12 +150,11 @@ describe('multi-Area Level data and validation', () => {
   });
 
   it('levelAreas normalizes single-Area and chain levels to the same shape', () => {
-    const single = levelAreas(LEVELS[0]);
+    const single = levelAreas(HAND_LEVELS[0]);
     expect(single).toHaveLength(1);
-    expect(single[0].config).toBe(LEVELS[0].config);
-    expect(single[0].layout).toBe(LEVELS[0].layout);
+    expect(single[0].config).toBe(HAND_LEVELS[0].config);
+    expect(single[0].layout).toBe(HAND_LEVELS[0].layout);
 
-    const chainLevel = LEVELS.find((l) => Array.isArray(l.spine));
     const areas = levelAreas(chainLevel);
     expect(areas).toHaveLength(chainLevel.spine.length + (chainLevel.sideArea ? 1 : 0));
     expect(areas.map((a) => a.layout)).toContain(chainLevel.spine[0].layout);
