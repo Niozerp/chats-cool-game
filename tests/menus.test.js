@@ -7,9 +7,19 @@ import {
   completeLevel,
   nextLevelId,
   levelEntryStatus,
+  openLevelSelect,
   gridEntries,
 } from '../src/menus.js';
-import { LEVELS, createProgress, recordLevelFinished } from '../src/levels.js';
+import {
+  HAND_LEVELS,
+  createWorldState,
+  generatedLevel,
+  advanceWorld,
+  nextWorldLevelIndex,
+  knownLevels,
+  createProgress,
+  recordLevelFinished,
+} from '../src/levels.js';
 import { areaConfig } from '../src/streetLayout.js';
 
 const TWO_LEVELS = [
@@ -22,24 +32,28 @@ describe('menu screen state', () => {
     expect(createMenuState()).toEqual({ screen: 'title', levelId: null });
   });
 
-  it('Play opens the Level Select grid', () => {
-    expect(play(createMenuState())).toEqual({ screen: 'select', levelId: null });
+  it('Play starts the continuation level - no menu fiddling (ticket #25)', () => {
+    expect(play(createMenuState(), 'level-2')).toEqual({ screen: 'playing', levelId: 'level-2' });
+  });
+
+  it('openLevelSelect shows the Level Select grid', () => {
+    expect(openLevelSelect(createMenuState())).toEqual({ screen: 'select', levelId: null });
   });
 
   it('selecting a level starts it', () => {
-    expect(startLevel(play(createMenuState()), 'a')).toEqual({ screen: 'playing', levelId: 'a' });
+    expect(startLevel(openLevelSelect(createMenuState()), 'a')).toEqual({ screen: 'playing', levelId: 'a' });
   });
 
   it('leaving a level returns to the grid with no level held', () => {
-    const playing = startLevel(play(createMenuState()), 'a');
+    const playing = startLevel(openLevelSelect(createMenuState()), 'a');
     expect(leaveLevel(playing)).toEqual({ screen: 'select', levelId: null });
   });
 
   it('state transitions are pure - inputs are untouched', () => {
     const s = createMenuState();
-    play(s);
+    play(s, 'level-2');
     expect(s.screen).toBe('title');
-    const sel = play(s);
+    const sel = openLevelSelect(s);
     startLevel(sel, 'a');
     expect(sel.screen).toBe('select');
   });
@@ -78,7 +92,6 @@ describe('nextLevelId (ticket #17)', () => {
 
 describe('completeLevel (ticket #17)', () => {
   it('a mid-chain level shows the complete screen with the next level held', () => {
-    const playing = startLevel(play(createMenuState()), 'a');
     expect(completeLevel(TWO_LEVELS, 'a')).toEqual({
       screen: 'complete',
       levelId: 'a',
@@ -87,7 +100,6 @@ describe('completeLevel (ticket #17)', () => {
   });
 
   it('the last level completes straight back to the grid', () => {
-    const playing = startLevel(play(createMenuState()), 'b');
     expect(completeLevel(TWO_LEVELS, 'b')).toEqual({
       screen: 'select',
       levelId: null,
@@ -114,23 +126,40 @@ describe('gridEntries', () => {
     });
   });
 
-  it('the shipped level list shows level 1 playable, later levels locked on a fresh record', () => {
-    expect(LEVELS.length).toBeGreaterThan(1);
-    const entries = gridEntries(LEVELS, createProgress(LEVELS));
-    expect(entries).toHaveLength(LEVELS.length);
+  it('the world level list shows level 1 playable, later generated levels locked on a fresh record', () => {
+    let world = createWorldState();
+    for (let i = 0; i < 3; i++) {
+      const idx = nextWorldLevelIndex(world);
+      world = advanceWorld(world, idx, generatedLevel(world, idx));
+    }
+    const levels = knownLevels(world);
+    expect(levels.length).toBeGreaterThan(1);
+    const entries = gridEntries(levels, createProgress(levels));
+    expect(entries).toHaveLength(levels.length);
     expect(entries[0]).toEqual({
       id: 'level-1',
-      title: LEVELS[0].title,
+      title: levels[0].title,
       status: 'unlocked',
       startable: true,
     });
     for (let i = 1; i < entries.length; i++) {
       expect(entries[i]).toEqual({
-        id: LEVELS[i].id,
-        title: LEVELS[i].title,
+        id: levels[i].id,
+        title: levels[i].title,
         status: 'locked',
         startable: false,
       });
     }
+  });
+
+  it('Level Select lists previously generated levels for replay (ticket #25)', () => {
+    const w0 = createWorldState();
+    expect(knownLevels(w0)).toEqual(HAND_LEVELS);
+    const w1 = advanceWorld(w0, 1, generatedLevel(w0, 1));
+    const w2 = advanceWorld(w1, 2, generatedLevel(w1, 2));
+    const entries = gridEntries(knownLevels(w2), createProgress(knownLevels(w2)));
+    expect(entries.map((e) => e.id)).toEqual(['level-1', 'level-2', 'level-3']);
+    expect(entries[0].startable).toBe(true);
+    expect(entries[1].startable).toBe(false); // locked until its predecessor finishes
   });
 });

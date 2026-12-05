@@ -20,7 +20,7 @@ import {
   checkEscalatingMovement,
   checkLevel,
 } from '../src/generationRules.js';
-import { LEVELS, levelAreas } from '../src/levels.js';
+import { HAND_LEVELS, createWorldState, generatedLevel, nextWorldLevelIndex, advanceWorld, levelAreas } from '../src/levels.js';
 
 // ---- constant sanity per docs/procedural-rules.md ----
 
@@ -267,9 +267,20 @@ describe('hand-authored Levels', () => {
   };
 
   it('every hand-authored Level passes all four checks', () => {
-    for (const level of LEVELS) {
+    for (const level of HAND_LEVELS) {
       const errors = checkLevel(toChain(level), { ownedCars: 2, previousTotal: 0 });
       expect(errors, `${level.id}`).toEqual([]);
+    }
+  });
+
+  it('the first generated Levels of the default world pass all four checks', () => {
+    let world = createWorldState();
+    for (let i = 0; i < 3; i++) {
+      const idx = nextWorldLevelIndex(world);
+      const level = generatedLevel(world, idx);
+      const errors = checkLevel(toChain(level), { ownedCars: world.ownedCars, previousTotal: 0 });
+      expect(errors, `${level.id}`).toEqual([]);
+      world = advanceWorld(world, idx, level);
     }
   });
 });

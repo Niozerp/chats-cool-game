@@ -6,7 +6,7 @@ import {
   roadTilesForLayout,
   validateLayout,
 } from '../src/levelLayouts.js';
-import { LEVELS, createProgress, recordLevelFinished } from '../src/levels.js';
+import { HAND_LEVELS, createWorldState, generatedLevel, nextWorldLevelIndex, advanceWorld, knownLevels, createProgress, recordLevelFinished } from '../src/levels.js';
 import { BOUNDS, ROAD_TILE, props, targets, areaConfig } from '../src/streetLayout.js';
 
 describe('streetLayout (level 1 wraps the street)', () => {
@@ -108,35 +108,38 @@ describe('validateLayout', () => {
 });
 
 describe('LEVELS', () => {
+  const world1 = advanceWorld(createWorldState(), 1, generatedLevel(createWorldState(), 1));
+  const levels1 = knownLevels(world1);
+
   it('level-1 is first and hand-authored; generation starts at level-2 (ticket #22)', () => {
-    expect(LEVELS.length).toBeGreaterThan(1);
-    expect(LEVELS[0].id).toBe('level-1');
-    expect(typeof LEVELS[0].title).toBe('string');
-    expect(LEVELS[1].id).toBe('level-2');
-    expect(LEVELS[1].spine).toBeDefined(); // generated chain
+    expect(levels1.length).toBeGreaterThan(1);
+    expect(levels1[0].id).toBe('level-1');
+    expect(typeof levels1[0].title).toBe('string');
+    expect(levels1[1].id).toBe('level-2');
+    expect(levels1[1].spine).toBeDefined(); // generated chain
   });
 
   it('level-1 wraps the street layout', () => {
-    expect(LEVELS[0].layout).toEqual(streetLayout);
-    expect(LEVELS[0].config).toEqual(streetLayout.areaConfig);
+    expect(HAND_LEVELS[0].layout).toEqual(streetLayout);
+    expect(HAND_LEVELS[0].config).toEqual(streetLayout.areaConfig);
   });
 
   it('every single-Area level passes layout validation', () => {
-    for (const lvl of LEVELS.filter((l) => !l.spine)) {
+    for (const lvl of levels1.filter((l) => !l.spine)) {
       expect(validateLayout(lvl.layout)).toEqual([]);
     }
   });
 
   it('finishing level-1 unlocks level-2 through the existing progress logic', () => {
-    const p = recordLevelFinished(createProgress(LEVELS), LEVELS, 'level-1');
+    const p = recordLevelFinished(createProgress(levels1), levels1, 'level-1');
     expect(p.unlocked).toContain('level-2');
     expect(p.completed).toContain('level-1');
   });
 
   it('level-2 stays locked until level-1 is finished', () => {
-    const p = createProgress(LEVELS);
+    const p = createProgress(levels1);
     expect(p.unlocked).toEqual(['level-1']);
-    const skipped = recordLevelFinished(p, LEVELS, 'level-2');
+    const skipped = recordLevelFinished(p, levels1, 'level-2');
     expect(skipped.unlocked).toEqual(['level-1']);
     expect(skipped.completed).toEqual([]);
   });

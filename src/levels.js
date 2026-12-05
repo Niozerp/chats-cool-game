@@ -23,17 +23,15 @@ import { generateLevel, DEFAULT_WORLD_SEED } from './generator.js';
  */
 
 /**
- * How many Levels the shipped game flow serves: the hand-authored tutorial
- * plus a deterministic chain of generated Levels from the world seed.
- * (Infinite generation and seed persistence are later tickets; this many
- * generated Levels are built eagerly at load, all passing the four checks.)
+ * How many Levels the shipped game flow serves: replaced in ticket #25 by
+ * on-demand generation - the chain grows one Level at a time from the
+ * persisted world seed instead of an eager build.
  */
-const GENERATED_LEVEL_COUNT = 8;
 
 /** The hand-authored Levels. Level 1 (the tutorial Slice) is never
  * generated; generation starts at Level 2 (spec #19). The hand-authored
  * park and chain layouts stay in levelLayouts.js as reference content. */
-const HAND_AUTHORED_LEVELS = [
+export const HAND_LEVELS = [
   {
     id: 'level-1',
     title: 'The Street',
@@ -43,26 +41,197 @@ const HAND_AUTHORED_LEVELS = [
 ];
 
 /**
- * The generated chain: Level index i is generated from the world seed with
- * the Cars the player owns entering it - ownership grows as earlier Levels'
- * reward Gates are solved, so Ceiling-raising rewards appear exactly where
- * the ramp demands them.
- * @param {string|number} seed
- * @param {number} count
+ * The generated chain is built on demand (ticket #25) - levelById /
+ * generatedLevel produce each Level from the persisted world seed when the
+ * player reaches it, so no eager list exists.
+ */
+
+/**
+ * World state (ticket #25): Seed plus owned Cars plus solved Gates - the
+ * whole world persists across sessions and reloads exactly where the player
+ * left off. `completedGenerated` is the continuation position: how many
+ * generated Levels (chain indexes 1..n) the player has solved; the next one
+ * is generated on demand from the seed with the grown car set, so the same
+ * world always replays identically.
+ * @typedef {{ seed: string|number, ownedCars: number, completedGenerated: number }} WorldState
+ */
+
+/**
+ * A fresh world: the default seed, no Cars, no generated Levels solved.
+ * @param {string|number} [seed]
+ * @returns {WorldState}
+ */
+export function createWorldState(seed = DEFAULT_WORLD_SEED) {
+  return { seed, ownedCars: 0, completedGenerated: 0 };
+}
+
+/** Generation cache: one Level per (seed, chain index, car set) so replayed
+ * Levels and the grid share the same generated object. Bounded by play. */
+const generatedCache = new Map();
+
+/**
+ * The Cars owned entering a chain Level: the gate-reward Cars earned by all
+ * earlier chain Levels. Deriving it from the chain keeps replays stable -
+ * a previously generated Level always regenerates with the same car set,
+ * no matter how many Cars the player owns now.
+ * @param {WorldState} world
+ * @param {number} levelIndex
+ * @returns {number}
+ */
+function ownedCarsEntering(world, levelIndex) {
+  let cars = 0;
+  for (let i = 1; i < levelIndex; i++) {
+    cars += generatedLevel(world, i).spine.filter((area) => area.gateReward).length;
+  }
+  return cars;
+}
+
+/**
+ * The generated Level at a chain index, built on demand from the world's
+ * seed with the Cars owned entering it. Cached; deterministic.
+ * @param {WorldState} world
+ * @param {number} levelIndex chain index (>= 1; Level 1 stays hand-authored)
+ * @returns {ChainLevel}
+ */
+export function generatedLevel(world, levelIndex) {
+  if (!Number.isInteger(levelIndex) || levelIndex < 1) {
+    throw new RangeError(`generatedLevel: chain index must be >= 1, got ${levelIndex}`);
+  }
+  const key = `${world.seed}|${levelIndex}|${ownedCarsEntering(world, levelIndex)}`;
+  if (!generatedCache.has(key)) {
+    generatedCache.set(key, generateLevel(world.seed, levelIndex, ownedCarsEntering(world, levelIndex)));
+  }
+  return generatedCache.get(key);
+}
+
+/**
+ * The next chain index to play: one past everything solved.
+ * @param {WorldState} world
+ * @returns {number}
+ */
+export function nextWorldLevelIndex(world) {
+  return world.completedGenerated + 1;
+}
+
+/**
+ * Record a solved generated Level (its final Gate solved): the continuation
+ * position moves forward and the Level's gate-reward Cars join the world.
+ * Pure: returns a new world (the input is untouched).
+ * @param {WorldState} world
+ * @param {number} levelIndex
+ * @param {ChainLevel} level the solved level (its gateRewards are counted)
+ * @returns {WorldState}
+ */
+export function advanceWorld(world, levelIndex, level) {
+  const rewards = Array.isArray(level?.spine)
+    ? level.spine.filter((area) => area.gateReward).length
+    : 0;
+  return {
+    seed: world.seed,
+    ownedCars: world.ownedCars + rewards,
+    completedGenerated: Math.max(world.completedGenerated, levelIndex),
+  };
+}
+
+/**
+ * Soft failure (spec #19): respawning at the Area spawn costs nothing -
+ * all owned Cars stay, the continuation position stays, and the chain
+ * state's solved Gates stay open forever. Returns fresh copies so callers
+ * can't mutate the persisted state by accident.
+ * @param {WorldState} world
+ * @param {import('./levelChains.js').ChainState} chainState
+ * @returns {{ world: WorldState, chainState: import('./levelChains.js').ChainState }}
+ */
+export function respawnAfterFailure(world, chainState) {
+  return {
+    world: { ...world },
+    chainState: { current: chainState.current, solved: [...chainState.solved] },
+  };
+}
+
+/**
+ * Every Level known so far: the hand-authored tutorial plus the previously
+ * generated Levels (for Level Select replay). The next, unsolved Level is
+ * NOT here - it is reached through the one Play action and generated on
+ * demand via levelById.
+ * @param {WorldState} world
  * @returns {Level[]}
  */
-function generatedLevels(seed, count) {
-  const levels = [];
-  let ownedCars = 0;
-  for (let levelIndex = 1; levelIndex <= count; levelIndex++) {
-    const level = generateLevel(seed, levelIndex, ownedCars);
-    ownedCars += level.spine.filter((area) => area.gateReward).length;
-    levels.push(level);
+export function knownLevels(world) {
+  const levels = [...HAND_LEVELS];
+  for (let i = 1; i <= world.completedGenerated; i++) {
+    levels.push(generatedLevel(world, i));
   }
   return levels;
 }
 
-export const LEVELS = [...HAND_AUTHORED_LEVELS, ...generatedLevels(DEFAULT_WORLD_SEED, GENERATED_LEVEL_COUNT)];
+/**
+ * Look a Level up by id, generating it on demand when it is the next chain
+ * step. Returns null for unknown ids.
+ * @param {WorldState} world
+ * @param {string} id
+ * @returns {Level|null}
+ */
+export function levelById(world, id) {
+  const hand = HAND_LEVELS.find((lvl) => lvl.id === id);
+  if (hand) return hand;
+  // Generated ids are `level-${index + 1}` for chain indexes 1..n+1.
+  for (let i = 1; i <= world.completedGenerated + 1; i++) {
+    if (`level-${i + 1}` === id) return generatedLevel(world, i);
+  }
+  return null;
+}
+
+/**
+ * The one Play action's target: the tutorial until it is finished, then the
+ * next generated Level in the infinite chain.
+ * @param {WorldState} world
+ * @param {ProgressRecord} progress
+ * @returns {string} a level id
+ */
+export function continuationLevelId(world, progress) {
+  if (!progress.completed.includes('level-1')) return 'level-1';
+  return `level-${world.completedGenerated + 2}`;
+}
+
+/**
+ * Serialize the world state to the string stored in local storage.
+ * @param {WorldState} world
+ * @returns {string}
+ */
+export function serializeWorld(world) {
+  return JSON.stringify(world);
+}
+
+/**
+ * Parse a stored string back into a world state. Any malformed or
+ * shape-wrong input falls back to a fresh world so a corrupt save never
+ * bricks the game.
+ * @param {string} stored
+ * @returns {WorldState}
+ */
+export function deserializeWorld(stored) {
+  try {
+    const parsed = JSON.parse(stored);
+    const seedOk =
+      (typeof parsed.seed === 'string' && parsed.seed !== '') ||
+      typeof parsed.seed === 'number';
+    if (
+      seedOk &&
+      Number.isInteger(parsed.ownedCars) && parsed.ownedCars >= 0 &&
+      Number.isInteger(parsed.completedGenerated) && parsed.completedGenerated >= 0
+    ) {
+      return {
+        seed: parsed.seed,
+        ownedCars: parsed.ownedCars,
+        completedGenerated: parsed.completedGenerated,
+      };
+    }
+  } catch {
+    // fall through to a fresh world
+  }
+  return createWorldState();
+}
 
 /**
  * The Areas of a Level, normalized: a single-Area Level yields itself as a
@@ -183,5 +352,5 @@ export function deserializeProgress(stored) {
   } catch {
     // fall through to fresh record
   }
-  return createProgress(LEVELS);
+  return createProgress(HAND_LEVELS);
 }

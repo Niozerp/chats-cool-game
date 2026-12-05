@@ -30,9 +30,24 @@ import {
   objectiveText,
   applyGate,
 } from './puzzle.js';
-import { LEVELS, levelAreas, validateLevel, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from './levels.js';
+import {
+  HAND_LEVELS,
+  levelAreas,
+  validateLevel,
+  createProgress,
+  recordLevelFinished,
+  serializeProgress,
+  deserializeProgress,
+  createWorldState,
+  serializeWorld,
+  deserializeWorld,
+  advanceWorld,
+  knownLevels,
+  levelById,
+  continuationLevelId,
+} from './levels.js';
 import { createChainState, solveGate, isGateOpen, nextGateIndex } from './levelChains.js';
-import { createMenuState, play, startLevel, leaveLevel, completeLevel, gridEntries } from './menus.js';
+import { createMenuState, startLevel, leaveLevel, completeLevel, openLevelSelect, gridEntries } from './menus.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -47,7 +62,7 @@ const FIXED_DT = 1 / 60;
 // never knows whether a Level was authored as a single Area or a chain.
 // Level progress lives in the pure levels module; the shell only reads and
 // writes the stored string in local storage.
-let level = LEVELS[0];
+let level = HAND_LEVELS[0];
 let areas = levelAreas(level);
 let areaConfig = areas[0].config; // boot spawns come from the first Area
 let bounds = areas[0].layout.bounds;
@@ -55,6 +70,31 @@ let boundsList = [bounds]; // per-Area playable bounds, same order as `areas`
 let targetsList = [areas[0].layout.targets]; // per-Area shootable targets
 const PROGRESS_KEY = 'chat-cool-game-progress-v1';
 let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
+
+// World persistence (ticket #25): Seed plus owned Cars plus solved Gates -
+// the whole world (seed + continuation position) survives a reload and
+// replays deterministically. The chain is generated on demand from the
+// persisted seed; no eager level list exists.
+const WORLD_KEY = 'chat-cool-game-world-v1';
+let world = deserializeWorld(localStorage.getItem(WORLD_KEY) ?? '');
+
+function saveWorld() {
+  localStorage.setItem(WORLD_KEY, serializeWorld(world));
+}
+
+// The chain index of the level currently being played (0 = hand tutorial,
+// >= 1 = generated), so completion can advance the world position.
+let currentLevelIndex = 0;
+
+function levelsList() {
+  // The record/list functions need the current level present even when the
+  // world has not advanced past it yet - plus the next chain step so the
+  // complete screen's Next button resolves after the world advances.
+  const known = knownLevels(world);
+  const next = levelById(world, continuationLevelId(world, progress));
+  const list = next && !known.some((l) => l.id === next.id) ? [...known, next] : known;
+  return list.some((l) => l.id === level.id) ? list : [...list, level];
+}
 
 function saveProgress() {
   localStorage.setItem(PROGRESS_KEY, serializeProgress(progress));
@@ -79,8 +119,9 @@ function renderMenu() {
   if (menu.screen === 'select') {
     gridEl.textContent = '';
     // Grid entries come from the levels module's progress record (persisted
-    // in local storage), so locked/completed states survive a reload.
-    for (const entry of gridEntries(LEVELS, progress)) {
+    // in local storage), so locked/completed states survive a reload. The
+    // grid lists the previously generated levels (ticket #25).
+    for (const entry of gridEntries(knownLevels(world), progress)) {
       const btn = document.createElement('button');
       btn.textContent =
         entry.status === 'locked' ? `${entry.title} (Locked)`
@@ -94,16 +135,30 @@ function renderMenu() {
 }
 
 function startLevelById(levelId) {
-  const next = LEVELS.find((l) => l.id === levelId);
-  if (!next) return; // grid entries are derived from LEVELS, so unknown ids never come from UI
+  // Generated levels are looked up (and generated) on demand from the
+  // persisted world seed (ticket #25); hand levels come from HAND_LEVELS.
+  const next = levelById(world, levelId);
+  if (!next) return; // grid entries are derived from the world, so unknown ids never come from UI
   menu = startLevel(menu, levelId);
   level = next;
+  currentLevelIndex = levelId === 'level-1' ? 0 : Number(levelId.slice('level-'.length)) - 1;
   applyLevel(next);
   renderMenu();
 }
 
+// The one Play action (ticket #25): continues the infinite chain exactly
+// where the persisted world left off - no menu fiddling.
+function playContinuation() {
+  startLevelById(continuationLevelId(world, progress));
+}
+
 document.getElementById('play').addEventListener('click', () => {
-  menu = play(menu);
+  playContinuation();
+});
+// The grid stays reachable from the title: replay any previously generated
+// Level on demand (ticket #25).
+document.getElementById('open-level-select').addEventListener('click', () => {
+  menu = openLevelSelect(menu);
   renderMenu();
 });
 leaveEl.addEventListener('click', () => {
@@ -117,14 +172,15 @@ document.getElementById('next-level').addEventListener('click', () => {
   if (menu.screen === 'complete' && menu.nextLevelId) startLevelById(menu.nextLevelId);
 });
 document.getElementById('to-level-select').addEventListener('click', () => {
-  menu = play(menu);
+  menu = openLevelSelect(menu);
   renderMenu();
 });
 renderMenu();
 
 // Every Level's data fails loudly with named errors if it is bad (tickets
-// #5/#16/#20): full Level validation (chain Levels included), at boot.
-for (const lvl of LEVELS) {
+// #5/#16/#20/#25): full Level validation (chain Levels included) at boot,
+// for the known levels plus the continuation level the Play action serves.
+for (const lvl of [...knownLevels(world), levelById(world, continuationLevelId(world, progress))]) {
   const levelErrors = validateLevel(lvl);
   if (levelErrors.length > 0) {
     throw new Error(`invalid level ${lvl.id}:\n${levelErrors.join('\n')}`);
@@ -469,7 +525,7 @@ function applyLevel(nextLevel) {
   levelCompleted = progress.completed.includes(nextLevel.id);
 
   // Bodies back to the first Area's spawns, on foot (the grid enumerates
-  // LEVELS, so this must not assume level 1's street).
+  // the world's known levels, so this must not assume level 1's street).
   player.x = areaConfig.playerSpawn.x;
   player.z = areaConfig.playerSpawn.z;
   player.heading = 0;
@@ -720,11 +776,18 @@ function frame(now) {
               carToastUntil = nowS + 3;
             }
             levelCompleted = true;
-            progress = recordLevelFinished(progress, LEVELS, level.id);
+            // World advancement (ticket #25): solving a generated Level's
+            // final Gate moves the persisted world forward - the next Play
+            // continues one step further, with the gate-reward Cars earned.
+            progress = recordLevelFinished(progress, levelsList(), level.id);
+            if (currentLevelIndex >= 1) {
+              world = advanceWorld(world, currentLevelIndex, level);
+              saveWorld();
+            }
             saveProgress();
             // Level-complete screen (ticket #17): mid-chain levels show it
             // with a Next button; the last level lands back on the grid.
-            menu = completeLevel(LEVELS, level.id);
+            menu = completeLevel(levelsList(), level.id);
             renderMenu();
           }
         } else {
