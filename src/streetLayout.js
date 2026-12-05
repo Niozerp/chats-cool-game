@@ -43,3 +43,13 @@ export const targets = [
   { name: 'fence', x: 8, z: 17 },
   { name: 'fence', x: -8, z: -17 },
 ];
+
+// Area config (ticket #5): the whole demo loop as data. The shell validates
+// this through the logic layer and interprets it - spawns, the red puzzle
+// target and the gate segment are declared here, not hand-coded there.
+export const areaConfig = {
+  playerSpawn: { x: 0, z: 0 },
+  carSpawn: { x: 4, z: -8 },
+  puzzleTarget: { x: 0, z: 14, hitsNeeded: 3 },
+  gate: { x1: -8, z1: 17, x2: 8, z2: 17 },
+};

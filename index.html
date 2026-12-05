@@ -60,6 +60,20 @@
       user-select: none;
       pointer-events: none;
     }
+    /* Objective text (ticket #5), top center, short and always visible. */
+    #objective {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 16px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.45);
+      color: #fff;
+      font: bold 15px sans-serif;
+      user-select: none;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
@@ -67,6 +81,7 @@
   <div id="fire"></div>
   <button id="action"></button>
   <div id="hud"></div>
+  <div id="objective"></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

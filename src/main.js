@@ -22,9 +22,22 @@ import {
   AMMO_MAX,
   RELOAD_TIME,
 } from './gun.js';
-import { BOUNDS, roadTiles, props, targets } from './streetLayout.js';
+import {
+  validateAreaConfig,
+  createPuzzleState,
+  registerHit,
+  objectiveText,
+  applyGate,
+} from './puzzle.js';
+import { BOUNDS, roadTiles, props, targets, areaConfig } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
+
+// Area config fails loudly with named errors if the data is bad (ticket #5)
+const areaErrors = validateAreaConfig(areaConfig);
+if (areaErrors.length > 0) {
+  throw new Error(`invalid area config:\n${areaErrors.join('\n')}`);
+}
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb); // daytime sky
@@ -62,12 +75,13 @@ keyboardBackend(input);
 const stickEl = document.getElementById('stick');
 if (stickEl) touchBackend(input, stickEl);
 
-const player = createPlayerState(0, 0, 0);
+// Spawns come from the area config (ticket #5), not hardcoded numbers.
+const player = createPlayerState(areaConfig.playerSpawn.x, areaConfig.playerSpawn.z, 0);
 let playerObj = null;
 let viewYaw = 0;
 
 // The car sits by the roadside; the player starts on foot (ticket #3).
-const car = createCarState(4, -8, 0);
+const car = createCarState(areaConfig.carSpawn.x, areaConfig.carSpawn.z, 0);
 let carObj = null;
 let driving = false;
 const actionEl = document.getElementById('action');
@@ -99,6 +113,38 @@ const shotMeshes = new Map(); // projectile -> sphere mesh
 const shotGeo = new THREE.SphereGeometry(0.15, 8, 8);
 const shotMat = new THREE.MeshBasicMaterial({ color: 0xffdd44 });
 const targetObjs = new Map(); // layout target -> { obj, respawnAt }
+
+// Gate puzzle (ticket #5): logic lives in puzzle.js, the shell only renders
+// the color-coded pieces and reports hits into the puzzle state.
+const puzzle = createPuzzleState();
+const puzzleTargetMesh = new THREE.Mesh(
+  new THREE.TorusGeometry(0.9, 0.28, 12, 32),
+  new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 })
+);
+puzzleTargetMesh.position.set(areaConfig.puzzleTarget.x, 1.2, areaConfig.puzzleTarget.z);
+puzzleTargetMesh.rotation.x = Math.PI / 2; // lie flat, spinning like a ring
+scene.add(puzzleTargetMesh);
+const puzzleGlow = new THREE.PointLight(0xff4444, 15, 14);
+puzzleGlow.position.copy(puzzleTargetMesh.position);
+scene.add(puzzleGlow);
+
+const gate = areaConfig.gate;
+const gateGroup = new THREE.Group();
+const gateLen = Math.hypot(gate.x2 - gate.x1, gate.z2 - gate.z1);
+const gateMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(0.4, 2.6, gateLen),
+  new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xffbb00, emissiveIntensity: 0.8 })
+);
+gateMesh.position.y = 1.3;
+gateMesh.castShadow = true;
+gateGroup.add(gateMesh);
+gateGroup.position.set((gate.x1 + gate.x2) / 2, 0, (gate.z1 + gate.z2) / 2);
+gateGroup.rotation.y = Math.atan2(gate.x2 - gate.x1, gate.z2 - gate.z1);
+scene.add(gateGroup);
+let gateLift = 0; // rises to 1 as the gate opens (solved)
+
+// Objective HUD (ticket #5): short text, always visible, updated per frame.
+const objectiveEl = document.getElementById('objective');
 
 // Ammo/cooldown HUD (ticket #4)
 const hudEl = document.getElementById('hud');
@@ -224,6 +270,10 @@ function frame(now) {
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
   while (acc >= FIXED_DT) {
+    // Gate blocking (ticket #5): the closed gate stops bodies that try to
+    // cross it; once solved, it never blocks.
+    const prevX = driving ? car.x : player.x;
+    const prevZ = driving ? car.z : player.z;
     if (driving) {
       stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT);
       clampCarToBounds(car, BOUNDS);
@@ -231,22 +281,41 @@ function frame(now) {
       stepPlayer(player, input, FIXED_DT, viewYaw);
       clampToBounds(player, BOUNDS);
     }
+    const body = driving ? car : player;
+    const gateHit = applyGate(gate, puzzle.solved, prevX, prevZ, body.x, body.z);
+    if (gateHit.blocked) {
+      body.x = gateHit.x;
+      body.z = gateHit.z;
+      if (driving) {
+        car.vx = 0;
+        car.vz = 0;
+      }
+    }
 
     // Gun: fire from the active body's pose (ticket #4). From the car the
     // heading includes the drift angle, so a slide shapes where shots go.
     stepGun(gun, FIXED_DT);
     if (input.fire) {
-      const body = driving ? car : player;
       const shot = tryFire(gun, body.x, body.z, Math.sin(body.heading), Math.cos(body.heading));
       if (shot) shots.push(shot);
     }
     stepProjectiles(shots, FIXED_DT);
     const live = targets.filter((t) => !targetObjs.get(t)?.respawnAt);
+    live.push(areaConfig.puzzleTarget); // the red ring is always shootable
     const { hits, remaining } = detectHits(shots, live);
     shots.length = 0;
     shots.push(...remaining);
     const nowS = performance.now() / 1000;
     for (const t of hits) {
+      if (t === areaConfig.puzzleTarget) {
+        // Puzzle hits accumulate in the logic layer (ticket #5)
+        if (registerHit(puzzle, areaConfig.puzzleTarget)) {
+          hudFlashUntil = nowS + 1; // gate opens
+        } else {
+          hudFlashUntil = nowS + 0.5;
+        }
+        continue;
+      }
       const rec = targetObjs.get(t);
       if (rec && !rec.respawnAt) {
         rec.respawnAt = nowS + 1.5;
@@ -322,6 +391,17 @@ function frame(now) {
     mesh.position.set(shot.x, 1, shot.z);
   }
 
+  // Objective text + puzzle dressing (ticket #5): the red ring spins, the
+  // gate lifts out of the way once the puzzle solves.
+  if (objectiveEl) {
+    objectiveEl.textContent = objectiveText(puzzle, areaConfig.puzzleTarget, driving || nearCar(player, car));
+  }
+  puzzleTargetMesh.rotation.z += 0.02;
+  if (puzzle.solved && gateLift < 1) {
+    gateLift = Math.min(1, gateLift + 0.02);
+    gateGroup.position.y = gateLift * 3.2;
+  }
+
   updateHud(performance.now() / 1000);
 
   renderer.render(scene, camera);
@@ -333,7 +413,10 @@ window.__game = {
   car,
   gun,
   shots,
+  puzzle,
+  areaConfig,
   get driving() { return driving; },
+  get gateOpen() { return puzzle.solved; },
   scene,
 };
 requestAnimationFrame(frame);
