@@ -22,13 +22,18 @@ export const BOUNDS = {
 // never hardcodes the number.
 export const ROAD_TILE = 'roadStraight';
 
-export function roadTilesFor(spacing) {
+export function roadTilesFor(spacing, bounds = BOUNDS) {
   const tiles = [];
-  for (let z = BOUNDS.minZ; z < BOUNDS.maxZ; z += spacing) {
+  for (let z = bounds.minZ; z < bounds.maxZ; z += spacing) {
     tiles.push({ name: ROAD_TILE, x: 0, y: 0.05, z: z + spacing / 2, rotY: 0 });
   }
   return tiles;
 }
+
+// Road tile span in meters. This mirrors the manifest's referenceSizeMeters
+// for roadStraight (tests pin the two together) so Area configs can carry
+// their road as plain data; the Generator uses it the same way.
+export const ROAD_TILE_M = 12;
 
 export const props = [
   // trees alternating on both sides
@@ -63,4 +68,108 @@ export const areaConfig = {
   carSpawn: { x: 4, z: -8 },
   puzzleTarget: { x: 0, z: 14, hitsNeeded: 3 },
   gate: { x1: -8, z1: 17, x2: 8, z2: 17 },
+  // Ticket #20: the layout the shell used to hard-code for this street now
+  // rides on the Area as data, so any Level's Areas are rendered the same
+  // way. Values are unchanged from the Slice.
+  bounds: BOUNDS,
+  road: roadTilesFor(ROAD_TILE_M),
+  props,
+  targets,
+};
+
+// Level 2, "Two Blocks" (ticket #20): the hand-authored proof that a Level
+// is a chain. Two Spine Areas joined along z at z = 16 - Area 1's Gate is
+// the seam, so the reward for solving it (the next block) is visible through
+// the opening - plus one Side Area branching east off Area 1 with bonus
+// targets only. Pure data: #22 replaces this Level with generated content
+// without touching the shell.
+//
+// Chunks are 20 m wide (x -10..10) and three road tiles (36 m) deep, so
+// tiling is seamless across the seam.
+const BLOCK_X = { minX: -10, maxX: 10 };
+const blockOneBounds = { ...BLOCK_X, minZ: -20, maxZ: 16 };
+const blockTwoBounds = { ...BLOCK_X, minZ: 16, maxZ: 52 };
+const sideStreetBounds = { minX: 10, maxX: 30, minZ: -8, maxZ: 8 };
+
+export const blockOne = {
+  bounds: blockOneBounds,
+  playerSpawn: { x: 0, z: -14 },
+  carSpawn: { x: 4, z: -8 },
+  puzzleTarget: { x: 0, z: 8, hitsNeeded: 2 },
+  gate: { x1: -10, z1: 16, x2: 10, z2: 16 },
+  road: roadTilesFor(ROAD_TILE_M, blockOneBounds),
+  props: [
+    // trees along both sides, leaving the side street's mouth (z -8..8) clear
+    { name: 'tree-large', x: -8, z: -10 },
+    { name: 'tree-small', x: 8, z: -10 },
+    { name: 'tree-large', x: -8, z: 2 },
+    { name: 'tree-small', x: 8, z: 10 },
+    // houses down each side, beyond the clamp
+    { name: 'building-type-a', x: -16, z: -14 },
+    { name: 'building-type-a', x: 16, z: -14 },
+    { name: 'building-type-c', x: -16, z: 2 },
+    // the back wall of the Level, dressed
+    { name: 'fence', x: -5, z: -19 },
+    { name: 'fence', x: 0, z: -19 },
+    { name: 'fence', x: 5, z: -19 },
+  ],
+  targets: [
+    { name: 'fence', x: 8, z: -16 },
+    { name: 'fence', x: -8, z: -4 },
+  ],
+};
+
+export const blockTwo = {
+  bounds: blockTwoBounds,
+  playerSpawn: { x: 0, z: 20 },
+  carSpawn: { x: -4, z: 26 },
+  puzzleTarget: { x: 0, z: 40, hitsNeeded: 3 },
+  gate: { x1: -10, z1: 52, x2: 10, z2: 52 },
+  road: roadTilesFor(ROAD_TILE_M, blockTwoBounds),
+  props: [
+    { name: 'tree-large', x: -8, z: 22 },
+    { name: 'tree-small', x: 8, z: 22 },
+    { name: 'tree-large', x: -8, z: 34 },
+    { name: 'tree-small', x: 8, z: 34 },
+    { name: 'tree-large', x: -8, z: 46 },
+    { name: 'tree-small', x: 8, z: 46 },
+    { name: 'building-type-c', x: -16, z: 20 },
+    { name: 'building-type-a', x: 16, z: 20 },
+    { name: 'building-type-a', x: -16, z: 32 },
+    { name: 'building-type-c', x: 16, z: 32 },
+    { name: 'building-type-c', x: -16, z: 44 },
+    { name: 'building-type-a', x: 16, z: 44 },
+    // beyond the final Gate: the street ends at a fenced yard
+    { name: 'fence', x: -5, z: 51 },
+    { name: 'fence', x: 0, z: 51 },
+    { name: 'fence', x: 5, z: 51 },
+  ],
+  targets: [
+    { name: 'fence', x: 8, z: 28 },
+    { name: 'fence', x: -8, z: 46 },
+  ],
+};
+
+// The Side Area: a short street running east, bonus targets and nothing
+// required. No spawns, Puzzle or Gate.
+export const sideStreet = {
+  bounds: sideStreetBounds,
+  road: [{ name: ROAD_TILE, x: 20, y: 0.05, z: 2, rotY: Math.PI / 2 }],
+  props: [
+    { name: 'tree-small', x: 13, z: -6 },
+    { name: 'tree-large', x: 27, z: -6 },
+    { name: 'tree-small', x: 13, z: 6 },
+    { name: 'tree-large', x: 27, z: 6 },
+    { name: 'building-type-b', x: 20, z: -14 },
+    { name: 'planter', x: 20, z: 6 },
+  ],
+  targets: [
+    { name: 'fence', x: 28, z: 2 },
+    { name: 'fence', x: 14, z: -6 },
+  ],
+};
+
+export const twoBlocksConfig = {
+  spine: [blockOne, blockTwo],
+  sideArea: sideStreet,
 };

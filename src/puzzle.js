@@ -8,7 +8,18 @@
  * @typedef {{ x: number, z: number }} Spawn
  * @typedef {{ x: number, z: number, hitsNeeded: number }} PuzzleTarget
  * @typedef {{ x1: number, z1: number, x2: number, z2: number }} GateSegment
- * @typedef {{ playerSpawn: Spawn, carSpawn: Spawn, puzzleTarget: PuzzleTarget, gate: GateSegment }} AreaConfig
+ * @typedef {{ minX: number, maxX: number, minZ: number, maxZ: number }} Bounds
+ * @typedef {{ name: string, x: number, z: number, y?: number, rotY?: number, scale?: number }} Placement
+ * @typedef {{
+ *   playerSpawn: Spawn, carSpawn: Spawn, puzzleTarget: PuzzleTarget, gate: GateSegment,
+ *   bounds: Bounds, road?: Placement[], props?: Placement[], targets?: Placement[],
+ * }} AreaConfig
+ *   One Area of a Level: the Puzzle that opens its Gate, where the player and
+ *   Car start, the box the shell clamps bodies to, and the static dressing
+ *   (road tiles, props) plus optional shootable targets placed in that box.
+ * @typedef {{ bounds: Bounds, road?: Placement[], props?: Placement[], targets?: Placement[] }} SideAreaConfig
+ *   The optional bonus branch: dressing and targets only - no spawns, Puzzle
+ *   or Gate, so it can never be required to finish the Spine.
  * @typedef {{ hits: number, solved: boolean }} PuzzleState
  */
 
@@ -44,7 +55,68 @@ export function validateAreaConfig(config) {
       errors.push('gate: segment endpoints must differ');
     }
   }
+
+  errors.push(...checkLayout(config));
   return errors;
+}
+
+/**
+ * Validate a Side Area config: the Level's optional bonus branch. Same
+ * layout rules as a Spine Area, but it has no spawns, Puzzle or Gate - a
+ * Gate here would make an optional branch able to block progress.
+ * @param {SideAreaConfig} config
+ * @returns {string[]}
+ */
+export function validateSideAreaConfig(config) {
+  if (!config || typeof config !== 'object') return ['side area: config is not an object'];
+  const errors = [];
+  if (config.gate !== undefined && config.gate !== null) errors.push('gate: a side area must not contain a gate');
+  errors.push(...checkLayout(config));
+  return errors;
+}
+
+// Shared layout checks: the bounds box is mandatory (the shell clamps bodies
+// to it) and the three placement lists are optional arrays.
+function checkLayout(config) {
+  const errors = [];
+  const b = config.bounds;
+  let validBounds = false;
+  if (b === undefined || b === null) {
+    errors.push('bounds: missing');
+  } else if (typeof b.minX !== 'number' || typeof b.maxX !== 'number' || typeof b.minZ !== 'number' || typeof b.maxZ !== 'number') {
+    errors.push('bounds: minX, maxX, minZ and maxZ must be numbers');
+  } else if (b.minX >= b.maxX || b.minZ >= b.maxZ) {
+    errors.push('bounds: minX must be below maxX and minZ below maxZ');
+  } else {
+    validBounds = true;
+  }
+  // Props may dress the walls from outside (houses line the street beyond
+  // the clamp); shootable targets must be reachable inside the box.
+  for (const list of ['road', 'props', 'targets']) {
+    const entries = config[list];
+    if (entries === undefined) continue;
+    if (!Array.isArray(entries)) {
+      errors.push(`${list}: must be an array`);
+      continue;
+    }
+    entries.forEach((p, i) => {
+      const where = `${list}[${i}]`;
+      if (!p || typeof p !== 'object') { errors.push(`${where}: must be an object`); return; }
+      if (typeof p.name !== 'string' || p.name === '') errors.push(`${where}: name must be a non-empty string`);
+      if (typeof p.x !== 'number' || typeof p.z !== 'number') errors.push(`${where}: x and z must be numbers`);
+      else if (list === 'targets' && validBounds && !inside(b, p.x, p.z)) errors.push(`${where}: must lie inside bounds`);
+    });
+  }
+  return errors;
+}
+
+function inside(b, x, z) {
+  return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+}
+
+/** Do the two boxes share at least an edge? (the Side Area must touch the Spine) */
+export function boundsTouch(a, b) {
+  return a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
 }
 
 function checkSpawn(name, spawn) {
