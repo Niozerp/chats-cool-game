@@ -1,0 +1,162 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  generateLevel,
+  GenerationError,
+  MAX_GENERATION_ATTEMPTS,
+  DEFAULT_WORLD_SEED,
+} from '../src/generator.js';
+import { checkLevel, requiredSpineScore, spineDifficulty, LEVEL_RAMP } from '../src/generationRules.js';
+import { validateChain } from '../src/levelChains.js';
+import { LEVELS } from '../src/levels.js';
+
+// ---- determinism ----
+
+describe('determinism', () => {
+  it('the same seed twice produces deeply equal Levels', () => {
+    const a = generateLevel('world-42', 3, 1);
+    const b = generateLevel('world-42', 3, 1);
+    expect(a).toEqual(b);
+  });
+
+  it('the same seed twice is deeply equal across many levels and car counts', () => {
+    for (const levelIndex of [1, 2, 5, 9]) {
+      for (const ownedCars of [0, 1, 2, 3]) {
+        expect(generateLevel(DEFAULT_WORLD_SEED, levelIndex, ownedCars)).toEqual(
+          generateLevel(DEFAULT_WORLD_SEED, levelIndex, ownedCars)
+        );
+      }
+    }
+  });
+
+  it('a different seed produces a different Level', () => {
+    const a = generateLevel('seed-a', 4, 1);
+    const b = generateLevel('seed-b', 4, 1);
+    expect(a).not.toEqual(b);
+  });
+});
+
+// ---- the four guarantees ----
+
+describe('generated Levels pass all four checks', () => {
+  it('every emitted Level passes checkLevel across seeds, levels and car counts', () => {
+    for (const seed of ['seed-a', DEFAULT_WORLD_SEED, 'zzz-longer-seed']) {
+      for (let levelIndex = 1; levelIndex <= 10; levelIndex++) {
+        for (const ownedCars of [0, 1, 2, 3]) {
+          const level = generateLevel(seed, levelIndex, ownedCars);
+          const errors = checkLevel(level, {
+            ownedCars,
+            previousTotal: requiredSpineScore(levelIndex - 1),
+          });
+          expect(errors, `${seed} level ${levelIndex} owned ${ownedCars}`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('generated Levels are structurally valid chains the shell can load', () => {
+    for (let levelIndex = 1; levelIndex <= 10; levelIndex++) {
+      const level = generateLevel(DEFAULT_WORLD_SEED, levelIndex, 0);
+      expect(validateChain(level)).toEqual([]);
+    }
+  });
+
+  it('the Spine total exactly meets the Level ramp requirement', () => {
+    for (let levelIndex = 1; levelIndex <= 10; levelIndex++) {
+      const level = generateLevel(DEFAULT_WORLD_SEED, levelIndex, 0);
+      expect(spineDifficulty(level)).toBe(requiredSpineScore(levelIndex));
+    }
+  });
+
+  it('each next Level exceeds the last by the ramp constant', () => {
+    let previousTotal = 0;
+    for (let levelIndex = 1; levelIndex <= 10; levelIndex++) {
+      const level = generateLevel(DEFAULT_WORLD_SEED, levelIndex, 0);
+      const total = spineDifficulty(level);
+      expect(total).toBeGreaterThanOrEqual(previousTotal + LEVEL_RAMP);
+      previousTotal = total;
+    }
+  });
+
+  it('a ceiling-raising Level rewards a Car archetype on its final Gate', () => {
+    // requiredSpineScore(4) exceeds CEILING_ON_FOOT, so the Level 3 chain
+    // (entered on foot) must grant a Car on its last Spine Gate.
+    const level = generateLevel(DEFAULT_WORLD_SEED, 3, 0);
+    if (requiredSpineScore(4) > 3) {
+      expect(level.spine[level.spine.length - 1].gateReward).toBeDefined();
+    }
+    // With all three archetypes owned there is no ceiling, so no reward.
+    const maxed = generateLevel(DEFAULT_WORLD_SEED, 3, 3);
+    expect(maxed.spine[maxed.spine.length - 1].gateReward).toBeUndefined();
+  });
+});
+
+// ---- bounded retries, loud failure ----
+
+describe('forced-fail exhausts retries with a loud error', () => {
+  const alwaysFails = () => ['forced: failure probe'];
+
+  it('throws a named GenerationError after the bounded attempts', () => {
+    expect(() => generateLevel('seed-a', 1, 0, { failureProbe: alwaysFails })).toThrow(GenerationError);
+  });
+
+  it('the error names the seed, level, attempt count and last check errors', () => {
+    try {
+      generateLevel('seed-a', 2, 0, { failureProbe: alwaysFails });
+      expect.unreachable('generation should have thrown');
+    } catch (err) {
+      expect(err).toBeInstanceOf(GenerationError);
+      expect(err.message).toContain('seed-a');
+      expect(err.message).toContain('2');
+      expect(err.message).toContain(String(MAX_GENERATION_ATTEMPTS));
+      expect(err.message).toContain('forced: failure probe');
+    }
+  });
+
+  it('a probe failing only sometimes still emits a passing Level', () => {
+    let calls = 0;
+    const probe = (level) => {
+      calls += 1;
+      return calls % 2 === 1 ? ['forced: odd attempt'] : checkLevel(level, { ownedCars: 0 });
+    };
+    const level = generateLevel('seed-a', 1, 0, { failureProbe: probe });
+    expect(checkLevel(level, { ownedCars: 0 })).toEqual([]);
+    expect(calls).toBe(2); // first candidate rejected, second accepted
+  });
+});
+
+// ---- no unseeded nondeterminism in the generation path ----
+
+describe('no unseeded nondeterminism', () => {
+  it('generator.js never calls Math.random', () => {
+    const source = readFileSync(fileURLToPath(new URL('../src/generator.js', import.meta.url)), 'utf8');
+    expect(source).not.toContain('Math.random');
+    expect(source).not.toContain('Date.now');
+  });
+});
+
+// ---- game flow: Level 1 hand-authored, Level 2+ generated ----
+
+describe('game flow levels', () => {
+  it('Level 1 stays hand-authored', () => {
+    expect(LEVELS[0].id).toBe('level-1');
+    expect(LEVELS[0].spine).toBeUndefined(); // single hand-authored Area
+  });
+
+  it('Level 2 onward is generated content', () => {
+    expect(LEVELS.length).toBeGreaterThan(1);
+    for (let i = 1; i < LEVELS.length; i++) {
+      expect(LEVELS[i].id).toBe(`level-${i + 1}`);
+      expect(Array.isArray(LEVELS[i].spine)).toBe(true);
+      expect(LEVELS[i].spine.length).toBeGreaterThan(0);
+      expect(validateChain(LEVELS[i])).toEqual([]);
+      expect(
+        checkLevel(LEVELS[i], {
+          ownedCars: 3,
+          previousTotal: requiredSpineScore(i - 1),
+        })
+      ).toEqual([]);
+    }
+  });
+});

@@ -115,10 +115,22 @@ describe('gridEntries', () => {
   });
 
   it('the shipped level list shows level 1 playable, later levels locked on a fresh record', () => {
-    expect(gridEntries(LEVELS, createProgress(LEVELS))).toEqual([
-      { id: 'level-1', title: LEVELS[0].title, status: 'unlocked', startable: true },
-      { id: 'level-2', title: LEVELS[1].title, status: 'locked', startable: false },
-      { id: 'level-3', title: LEVELS[2].title, status: 'locked', startable: false },
-    ]);
+    expect(LEVELS.length).toBeGreaterThan(1);
+    const entries = gridEntries(LEVELS, createProgress(LEVELS));
+    expect(entries).toHaveLength(LEVELS.length);
+    expect(entries[0]).toEqual({
+      id: 'level-1',
+      title: LEVELS[0].title,
+      status: 'unlocked',
+      startable: true,
+    });
+    for (let i = 1; i < entries.length; i++) {
+      expect(entries[i]).toEqual({
+        id: LEVELS[i].id,
+        title: LEVELS[i].title,
+        status: 'locked',
+        startable: false,
+      });
+    }
   });
 });

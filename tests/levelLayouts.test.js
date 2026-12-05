@@ -108,18 +108,17 @@ describe('validateLayout', () => {
 });
 
 describe('LEVELS', () => {
-  it('has level-2 second and the chain level-3 last', () => {
-    expect(LEVELS.length).toBe(3);
+  it('level-1 is first and hand-authored; generation starts at level-2 (ticket #22)', () => {
+    expect(LEVELS.length).toBeGreaterThan(1);
+    expect(LEVELS[0].id).toBe('level-1');
+    expect(typeof LEVELS[0].title).toBe('string');
     expect(LEVELS[1].id).toBe('level-2');
-    expect(typeof LEVELS[1].title).toBe('string');
-    expect(LEVELS[2].id).toBe('level-3');
+    expect(LEVELS[1].spine).toBeDefined(); // generated chain
   });
 
-  it('level-1 wraps the street layout, level-2 the park layout', () => {
+  it('level-1 wraps the street layout', () => {
     expect(LEVELS[0].layout).toEqual(streetLayout);
-    expect(LEVELS[1].layout).toEqual(parkLayout);
     expect(LEVELS[0].config).toEqual(streetLayout.areaConfig);
-    expect(LEVELS[1].config).toEqual(parkLayout.areaConfig);
   });
 
   it('every single-Area level passes layout validation', () => {
