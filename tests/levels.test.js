@@ -98,6 +98,12 @@ describe('LEVELS', () => {
     expect(validateAreaConfig(LEVELS[0].config)).toEqual([]);
   });
 
+  it('every level in the list passes content validation', () => {
+    for (const lvl of LEVELS) {
+      expect(validateLevel(lvl)).toEqual([]);
+    }
+  });
+
   it('level 1 wraps the current street config', () => {
     expect(LEVELS[0].config).toEqual(areaConfig);
   });

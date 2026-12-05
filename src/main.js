@@ -226,7 +226,9 @@ const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 // Gate puzzle (ticket #5): logic lives in puzzle.js, the shell only renders
 // the color-coded pieces and reports hits into the puzzle state.
 const puzzle = createPuzzleState();
-let levelCompleted = false; // set once the gate puzzle solves (ticket #14)
+// Already-finished Levels don't re-finish after a reload (ticket #14): the
+// flag boots from the persisted record, not just from this session's hits.
+let levelCompleted = progress.completed.includes(level.id);
 const puzzleTargetMesh = new THREE.Mesh(
   new THREE.TorusGeometry(0.9, 0.28, 12, 32),
   new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 })

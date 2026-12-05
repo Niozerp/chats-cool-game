@@ -65,7 +65,7 @@ export function createProgress(levels) {
  * @returns {ProgressRecord}
  */
 export function recordLevelFinished(record, levels, levelId) {
-  const index = levels.findIndex((l) => l.id === levelId);
+  const index = levels.findIndex((lvl) => lvl.id === levelId);
   if (index === -1) return record;
   if (!record.unlocked.includes(levelId)) return record;
   if (record.completed.includes(levelId)) return record;
