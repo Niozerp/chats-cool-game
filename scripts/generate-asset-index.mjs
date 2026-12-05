@@ -162,6 +162,24 @@ function scan() {
 
 const manifest = scan();
 writeFileSync(OUT_FILE, JSON.stringify(manifest, null, 2) + '\n');
+// Derived data module for the logic layer (ticket #21): the kit vocabulary
+// and the reference-size footprints, as plain JSON under src/ so it bundles
+// (vite refuses to import from public/). Same single source - this run -
+// and tests/kitVocabulary.test.js pins it to the manifest above.
+const entries = Object.values(manifest).flat();
+writeFileSync(
+  join(process.cwd(), 'src', 'kitVocabulary.json'),
+  JSON.stringify(
+    {
+      names: [...new Set(entries.map((e) => e.name))].sort(),
+      footprints: Object.fromEntries(
+        entries.filter((e) => typeof e.referenceSizeMeters === 'number').map((e) => [e.name, e.referenceSizeMeters])
+      ),
+    },
+    null,
+    2
+  ) + '\n'
+);
 const kits = Object.keys(manifest).length;
 const total = Object.values(manifest).reduce((n, e) => n + e.length, 0);
 const factors = Object.fromEntries(

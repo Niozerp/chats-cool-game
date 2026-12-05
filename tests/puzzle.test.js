@@ -102,6 +102,34 @@ describe('validateAreaConfig layout fields', () => {
   });
 });
 
+describe('validateAreaConfig requirement fields', () => {
+  // The Difficulty Score (docs/procedural-rules.md) is driven by the Area's
+  // movement requirement type and its target count, so both ride on the Area
+  // as data. They are optional: an Area that declares neither is the
+  // standing-shot puzzle the game has always had (one target).
+  it('accepts each requirement type and a positive integer target count', () => {
+    for (const requirementType of ['standing-shot', 'timing', 'drift-precision']) {
+      expect(validateAreaConfig({ ...goodConfig, requirementType, targetCount: 3 })).toEqual([]);
+    }
+    expect(validateAreaConfig({ ...goodConfig, requirementType: undefined, targetCount: undefined })).toEqual([]);
+  });
+
+  it('rejects a requirement type outside the vocabulary with a named error', () => {
+    expect(validateAreaConfig({ ...goodConfig, requirementType: 'breakables' })).toEqual([
+      'requirementType: must be one of standing-shot, timing, drift-precision',
+    ]);
+    expect(validateAreaConfig({ ...goodConfig, requirementType: 3 })).toEqual([
+      'requirementType: must be one of standing-shot, timing, drift-precision',
+    ]);
+  });
+
+  it('rejects a target count that is not a positive integer', () => {
+    for (const targetCount of [0, -1, 1.5, 'two']) {
+      expect(validateAreaConfig({ ...goodConfig, targetCount })).toEqual(['targetCount: must be a positive integer']);
+    }
+  });
+});
+
 describe('validateSideAreaConfig', () => {
   const side = {
     bounds: { minX: 10, maxX: 30, minZ: -4, maxZ: 8 },

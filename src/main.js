@@ -40,17 +40,27 @@ import {
 import { createMenuState, play, startLevel, leaveLevel, gridEntries } from './menus.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
+import { validateLevelGuarantees } from './guarantees.js';
+import { spineTotalScore } from './proceduralRules.js';
 
 const FIXED_DT = 1 / 60;
 
 // Levels fail loudly with named errors if their config is bad (tickets
-// #5, #14, #20) - before anything renders.
-for (const lvl of LEVELS) {
-  const errors = validateLevel(lvl);
+// #5, #14, #20) or breaks a generation guarantee (#21) - before anything
+// renders. The shipped Levels are played on foot (no Car archetype is owned
+// yet) and each must clear the ramp from the previous Level's Spine total.
+LEVELS.forEach((lvl, i) => {
+  const errors = [
+    ...validateLevel(lvl),
+    ...validateLevelGuarantees(lvl.config, {
+      ownedArchetypes: [],
+      previousTotal: i === 0 ? null : spineTotalScore(LEVELS[i - 1].config),
+    }),
+  ];
   if (errors.length > 0) {
     throw new Error(`invalid level ${lvl.id}:\n${errors.join('\n')}`);
   }
-}
+});
 
 // Level progress lives in the pure levels module; the shell only reads and
 // writes the stored string in local storage.

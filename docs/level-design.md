@@ -60,7 +60,7 @@ Rules of thumb:
 ## Process
 
 1. Write each Area as data (bounds, spawns, road/props/targets, puzzleTarget with hitsNeeded, gate segment) and join the Areas into a Spine along z (Area N's `bounds.minZ` equals Area N-1's `maxZ`); hang the optional Side Area off the side.
-2. Run it through validateLevelConfig (every Level in `LEVELS` is checked at boot); fix every named error before opening a PR.
+2. Run it through validateLevelConfig and validateLevelGuarantees (every Level in `LEVELS` is checked against both at boot); fix every named error before opening a PR.
 3. Play it on foot first, then with the Car, then on a phone-sized viewport (landscape). All three must work.
 4. Ask for each Area: can a player see the solution before understanding it? Is the Car required here doing real work? Does the Gate reward show through the opening?
 5. Add targets/dressing last; logic first, paint after.
