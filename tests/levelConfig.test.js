@@ -37,6 +37,7 @@ describe('validateLevelConfig', () => {
 
   it('rejects a non-object with a named error', () => {
     expect(validateLevelConfig(null)).toEqual(['level config: config is not an object']);
+    expect(validateLevelConfig({ spine: [block], sideArea: 'east' })).toEqual(['side area: config is not an object']);
   });
 
   it('rejects a missing or empty Spine', () => {

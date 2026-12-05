@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { LEVELS, validateLevel, validateLevelConfig, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from '../src/levels.js';
-import { validateAreaConfig } from '../src/puzzle.js';
 import { BOUNDS, props, targets, ROAD_TILE, areaConfig } from '../src/streetLayout.js';
 
 describe('validateLevel', () => {

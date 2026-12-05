@@ -10,7 +10,7 @@ A Level is a self-contained chunk loaded from data and picked from Level Select.
 
 ## Ground rules
 
-1. Data only. A Level is an Area config (see `src/streetLayout.js`), never shell code. The render shell interprets the config; the logic layer (`src/puzzle.js`) validates it and fails loudly with named errors on bad data.
+1. Data only. A Level is a config - a Spine of Area configs joined by Gates, plus at most one optional Side Area (`LevelConfig` in `src/levels.js`; Areas as in `src/streetLayout.js`) - never shell code. The render shell interprets the config; the logic layer (`src/puzzle.js`, `src/levels.js`) validates it and fails loudly with named errors on bad data.
 2. Mobile-first. The whole Level must be playable and readable on a phone in landscape. If a sightline, gate, or puzzle only works on a desktop monitor, it is wrong.
 3. Pillar check. Every Area should exercise at least one pillar: shoot anywhere, drifting is aiming, toy-box readability. An Area that exercises none of them is filler.
 4. Cars gate puzzles. A new Car is both the tool and the reward. A well-placed Gate hands the player a Car that makes the previous Area's "impossible" target trivial.
@@ -59,8 +59,8 @@ Rules of thumb:
 
 ## Process
 
-1. Write the Area config as data (spawns, puzzleTarget with hitsNeeded, gate segment).
-2. Run it through validateAreaConfig; fix every named error before opening a PR.
+1. Write each Area as data (bounds, spawns, road/props/targets, puzzleTarget with hitsNeeded, gate segment) and join the Areas into a Spine along z (Area N's `bounds.minZ` equals Area N-1's `maxZ`); hang the optional Side Area off the side.
+2. Run it through validateLevelConfig (every Level in `LEVELS` is checked at boot); fix every named error before opening a PR.
 3. Play it on foot first, then with the Car, then on a phone-sized viewport (landscape). All three must work.
 4. Ask for each Area: can a player see the solution before understanding it? Is the Car required here doing real work? Does the Gate reward show through the opening?
 5. Add targets/dressing last; logic first, paint after.

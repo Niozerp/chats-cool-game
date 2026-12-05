@@ -80,10 +80,12 @@ export function validateLevelConfig(config) {
   });
   const side = config.sideArea;
   if (side !== undefined && side !== null) {
-    if (typeof side !== 'object') return ['side area: config is not an object'];
-    for (const e of validateSideAreaConfig(side)) errors.push(`side area: ${e}`);
-    if (side.bounds && !config.spine.some((a) => a?.bounds && boundsTouch(side.bounds, a.bounds))) {
-      errors.push('side area: bounds must connect to a spine area');
+    if (side === null || typeof side !== 'object') errors.push('side area: config is not an object');
+    else {
+      for (const e of validateSideAreaConfig(side)) errors.push(`side area: ${e}`);
+      if (side.bounds && !config.spine.some((a) => a?.bounds && boundsTouch(side.bounds, a.bounds))) {
+        errors.push('side area: bounds must connect to a spine area');
+      }
     }
   }
   return errors;
