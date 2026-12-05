@@ -1,17 +1,17 @@
 // Single-file standalone build (user-set requirement 2026-12-05: opening
-// index.html directly from disk must work). Browsers block module scripts
-// and fetch() on file:// pages, so this script:
-//   1. runs `vite build` normally,
-//   2. inlines the built JS + CSS into dist/index.html,
-//   3. embeds every asset the game actually references as a base64 data URI
-//      on window.__STANDALONE_ASSETS__ (src/assetIndex.js prefers it).
-// The result is one self-contained dist/index.html, double-clickable.
+// index.html directly from disk must work, in ANY browser, with no server).
+// The dev template lives at dev.html (vite dev: http://localhost:5173/dev.html).
+// This script runs `vite build`, inlines the built JS + CSS, embeds every
+// asset the game references as base64 data URIs on
+// window.__STANDALONE_ASSETS__ (src/assetIndex.js prefers it), and writes
+// the result to the ROOT index.html (and dist/index.html).
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.cwd();
 const DIST = join(root, 'dist');
+const TEMPLATE = 'dev.html'; // built dist entry produced from dev.html
 
 // 1. Vite build (prebuild regenerates the asset index)
 execSync('npx vite build', { stdio: 'inherit', cwd: root });
@@ -42,8 +42,8 @@ for (const name of used) {
   embedded[name] = `data:application/octet-stream;base64,${buf.toString('base64')}`;
 }
 
-// 4. Inline JS + CSS into dist/index.html
-let html = readFileSync(join(DIST, 'index.html'), 'utf8');
+// 4. Inline JS + CSS into the built template, write to ROOT index.html
+let html = readFileSync(join(DIST, TEMPLATE), 'utf8');
 const cssMatch = html.match(/<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/);
 if (cssMatch) {
   const cssPath = join(DIST, cssMatch[1].replace(/^\/?/, '').replace(/\//g, sep()));
@@ -52,7 +52,7 @@ if (cssMatch) {
   html = html.replace(cssMatch[0], () => `<style>${css}</style>`);
 }
 const jsMatch = html.match(/<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/);
-if (!jsMatch) throw new Error('built module script tag not found in dist/index.html');
+if (!jsMatch) throw new Error(`built module script tag not found in dist/${TEMPLATE}`);
 const jsPath = join(DIST, jsMatch[1].replace(/^\/?/, '').replace(/\//g, sep()));
 let js = readFileSync(jsPath, 'utf8');
 // A literal </script> inside the bundle would end the inline tag early.
@@ -64,7 +64,8 @@ html = html.replace(jsMatch[0], () => `${assetScript}\n${moduleScript}`);
 html = html.replace(/<link rel="modulepreload"[^>]*>\s*/g, '');
 
 writeFileSync(join(DIST, 'index.html'), html);
-console.log(`standalone dist/index.html written: ${used.size} assets embedded (${(bytes / 1e6).toFixed(1)} MB raw), html ${(html.length / 1e6).toFixed(1)} MB`);
+writeFileSync(join(root, 'index.html'), html);
+console.log(`standalone index.html written (root + dist/): ${used.size} assets embedded (${(bytes / 1e6).toFixed(1)} MB raw), html ${(html.length / 1e6).toFixed(1)} MB`);
 
 function sep() {
   return process.platform === 'win32' ? '\\' : '/';

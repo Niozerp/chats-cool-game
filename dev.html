@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Blink and It's Over</title>
+  <style>
+    body { margin: 0; overflow: hidden; touch-action: none; }
+    /* Virtual stick: bottom-left thumb zone. Fire button placement is
+       reserved per ticket #2 but not wired until shooting (#4). */
+    #stick {
+      position: fixed;
+      left: 24px;
+      bottom: 24px;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      touch-action: none;
+    }
+    /* Fire button (ticket #4): held to shoot, on foot or from the car. */
+    #fire {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      touch-action: none;
+    }
+    /* Enter/exit car button (ticket #3), stacked above fire. */
+    #action {
+      position: fixed;
+      right: 24px;
+      bottom: 124px;
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      font: bold 16px sans-serif;
+      display: none;
+      touch-action: none;
+      user-select: none;
+    }
+    /* Ammo/cooldown readout (ticket #4), above the action button. */
+    #hud {
+      position: fixed;
+      right: 24px;
+      bottom: 224px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.45);
+      color: #fff;
+      font: bold 14px sans-serif;
+      user-select: none;
+      pointer-events: none;
+    }
+    /* Objective text (ticket #5), top center, short and always visible. */
+    #objective {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 16px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.45);
+      color: #fff;
+      font: bold 15px sans-serif;
+      user-select: none;
+      pointer-events: none;
+    }
+    /* Rotate prompt removed (user-set 2026-12-05): the game plays in both
+       portrait and landscape; no rotation required. */
+  </style>
+</head>
+<body>
+  <div id="stick"></div>
+  <div id="fire"></div>
+  <button id="action"></button>
+  <div id="hud"></div>
+  <div id="objective"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
