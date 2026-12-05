@@ -301,7 +301,7 @@ function frame(now) {
     }
     stepProjectiles(shots, FIXED_DT);
     const live = targets.filter((t) => !targetObjs.get(t)?.respawnAt);
-    live.push(areaConfig.puzzleTarget); // the red ring is always shootable
+    if (!puzzle.solved) live.push(areaConfig.puzzleTarget); // shootable until solved
     const { hits, remaining } = detectHits(shots, live);
     shots.length = 0;
     shots.push(...remaining);
@@ -392,13 +392,14 @@ function frame(now) {
   }
 
   // Objective text + puzzle dressing (ticket #5): the red ring spins, the
-  // gate lifts out of the way once the puzzle solves.
+  // gate lifts out of the way once the puzzle solves. Scaled by the frame's
+  // elapsed time so animation speed is display-refresh independent.
   if (objectiveEl) {
     objectiveEl.textContent = objectiveText(puzzle, areaConfig.puzzleTarget, driving || nearCar(player, car));
   }
-  puzzleTargetMesh.rotation.z += 0.02;
+  puzzleTargetMesh.rotation.z += elapsed * 1.2;
   if (puzzle.solved && gateLift < 1) {
-    gateLift = Math.min(1, gateLift + 0.02);
+    gateLift = Math.min(1, gateLift + elapsed * 1.2);
     gateGroup.position.y = gateLift * 3.2;
   }
 
