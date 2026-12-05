@@ -512,7 +512,8 @@ loadScaled('character-a', (gltf, scale) => {
 // on-foot character, oriented with the player heading (it follows the
 // character's rotation because it is parented). Firing logic is untouched -
 // this only adds a visible muzzle flash and a small recoil kick on shots
-// fired on foot. One extra draw call while on foot, well inside budget.
+// fired on foot. A handful of extra draw calls while on foot (the GLB's
+// meshes plus one reused flash sphere), well inside the mobile budget.
 let muzzleFlash = null;
 let muzzleTimer = 0; // seconds the flash stays visible
 let recoilT = 0; // 1 -> 0 recoil kick decay
@@ -521,9 +522,10 @@ const RECOIL_TIME = 0.12;
 let blasterBaseZ = 0;
 loadScaled('blaster-a', (gltf, scale) => {
   blasterPivot = new THREE.Group();
-  // Kenney blaster GLBs aim along -z (same convention the toy car ships
-  // with); game heading 0 faces +z (ADR-0001), so rotate inside the pivot.
-  gltf.scene.rotation.y = Math.PI;
+  // Measured bounds (GLB accessor walk): 0.18 x 0.42 x 0.8m at scale 1,
+  // barrel tip at +z 0.43, stock at -z 0.37 - the blaster aims along +z,
+  // matching the game heading convention (ADR-0001), so no pivot flip
+  // (unlike the toy car, whose nose ships along -z).
   blasterPivot.add(gltf.scene);
   blasterPivot.scale.setScalar(scale);
   repairMaterials(blasterPivot);
@@ -536,7 +538,7 @@ loadScaled('blaster-a', (gltf, scale) => {
     new THREE.SphereGeometry(0.14, 6, 6),
     new THREE.MeshBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.9 })
   );
-  muzzleFlash.position.set(0, 0, 0.45); // pivot +z is forward after the flip
+  muzzleFlash.position.set(0, 0, 0.45); // just past the measured +z barrel tip
   muzzleFlash.visible = false;
   blasterPivot.add(muzzleFlash);
   if (playerObj) playerObj.add(blasterPivot);
@@ -698,7 +700,8 @@ function frame(now) {
   if (recoilT > 0) recoilT = Math.max(0, recoilT - elapsed / RECOIL_TIME);
   if (muzzleFlash) {
     muzzleFlash.visible = muzzleTimer > 0;
-    muzzleFlash.scale.setScalar(1 + recoilT * 0.6);
+    // Shrink as the flash dies out (fraction of flash time remaining).
+    muzzleFlash.scale.setScalar(0.5 + (muzzleTimer / MUZZLE_TIME) * 0.8);
   }
   if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
   if (carObj) {
