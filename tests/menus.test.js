@@ -79,7 +79,7 @@ describe('nextLevelId (ticket #17)', () => {
 describe('completeLevel (ticket #17)', () => {
   it('a mid-chain level shows the complete screen with the next level held', () => {
     const playing = startLevel(play(createMenuState()), 'a');
-    expect(completeLevel(playing, TWO_LEVELS, 'a')).toEqual({
+    expect(completeLevel(TWO_LEVELS, 'a')).toEqual({
       screen: 'complete',
       levelId: 'a',
       nextLevelId: 'b',
@@ -88,7 +88,7 @@ describe('completeLevel (ticket #17)', () => {
 
   it('the last level completes straight back to the grid', () => {
     const playing = startLevel(play(createMenuState()), 'b');
-    expect(completeLevel(playing, TWO_LEVELS, 'b')).toEqual({
+    expect(completeLevel(TWO_LEVELS, 'b')).toEqual({
       screen: 'select',
       levelId: null,
     });

@@ -60,12 +60,11 @@ export function nextLevelId(levels, levelId) {
  * the complete screen with the next level's id held for the Next button;
  * finishing the last level returns straight to the Level Select grid,
  * which now shows the completed marker from the persisted record.
- * @param {MenuState} state
  * @param {import('./levels.js').Level[]} levels
  * @param {string} levelId
- * @returns {MenuState & { nextLevelId?: string|null }}
+ * @returns {MenuState}
  */
-export function completeLevel(state, levels, levelId) {
+export function completeLevel(levels, levelId) {
   const next = nextLevelId(levels, levelId);
   if (!next) return { screen: 'select', levelId: null };
   return { screen: 'complete', levelId, nextLevelId: next };

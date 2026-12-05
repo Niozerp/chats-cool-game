@@ -600,7 +600,7 @@ function frame(now) {
             saveProgress();
             // Level-complete screen (ticket #17): mid-chain levels show it
             // with a Next button; the last level lands back on the grid.
-            menu = completeLevel(menu, LEVELS, level.id);
+            menu = completeLevel(LEVELS, level.id);
             renderMenu();
           }
         } else {
