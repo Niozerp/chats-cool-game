@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
 import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
+import { desktopBackend } from './desktopControls.js';
 import { createPlayerState, stepPlayer, clampToBounds, HEALTH_MAX } from './player.js';
 import {
   createCarState,
@@ -32,7 +33,7 @@ import {
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BOUNDS, roadTiles, props, targets, areaConfig } from './streetLayout.js';
+import { BOUNDS, ROAD_TILE, roadTilesFor, props, targets, areaConfig } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
 
@@ -50,6 +51,9 @@ const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 30
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(computePixelRatio(devicePixelRatio));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 
 // Daytime lighting: sun + soft sky fill. Shadow budget (ticket #6): one
@@ -59,16 +63,96 @@ const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
 sun.position.set(30, 50, 20);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -40;
-sun.shadow.camera.right = 40;
-sun.shadow.camera.top = 40;
-sun.shadow.camera.bottom = -40;
+sun.shadow.camera.left = -45;
+sun.shadow.camera.right = 45;
+sun.shadow.camera.top = 45;
+sun.shadow.camera.bottom = -45;
+sun.shadow.camera.far = 150;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
 scene.add(sun);
 scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0));
 
+// Environment (ticket #9): a gradient sky-to-ground equirect baked through
+// PMREM gives every standard material real ambient/sky response, so lit vs
+// shaded sides differ even where the sun misses. This is an ambient source
+// only - the visible background stays the flat sky color below.
+{
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, '#87ceeb'); // zenith - matches the sky color
+  grad.addColorStop(0.5, '#e8f2f8'); // horizon haze
+  grad.addColorStop(0.55, '#6f8f56'); // ground bounce
+  grad.addColorStop(1, '#4c6b3d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 16, 128);
+  const envTex = new THREE.CanvasTexture(c);
+  envTex.mapping = THREE.EquirectangularReflectionMapping;
+  envTex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(envTex).texture;
+  envTex.dispose();
+  pmrem.dispose();
+}
+
+// Kenney kits ship flat colormap materials; the character kit in particular
+// is marked unlit (KHR_materials_unlit), which GLTFLoader renders as
+// MeshBasicMaterial - it ignored the sun entirely and read as flat (ticket
+// #9). Convert those to standard materials sharing the same colormap, and
+// clamp the PBR ones to matte so the style stays consistent.
+function repairMaterials(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    const m = o.material;
+    if (m.isMeshBasicMaterial || m.isMeshUnlitMaterial) {
+      o.material = new THREE.MeshStandardMaterial({
+        map: m.map ?? null,
+        color: m.color.clone(),
+        roughness: 1,
+        metalness: 0,
+        side: m.side,
+      });
+    } else {
+      m.roughness = 1;
+      m.metalness = 0;
+      m.needsUpdate = true;
+    }
+  });
+}
+
+// Ground detail (ticket #9): the flat grass color gave no speed/position
+// cue while driving. A small procedural noise texture keeps it cheap (one
+// 128px canvas, repeated) while breaking up the expanse.
+const groundTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7aa35c';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 2600; i++) {
+    const shade = 92 + Math.floor(Math.random() * 40);
+    ctx.fillStyle = `rgba(${shade}, ${shade + 28}, ${shade - 10}, 0.25)`;
+    const r = 1 + Math.random() * 2.5;
+    ctx.beginPath();
+    ctx.arc(Math.random() * 128, Math.random() * 128, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(24, 24);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(120, 120),
-  new THREE.MeshLambertMaterial({ color: 0x7aa35c }) // grass
+  new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, metalness: 0 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -79,6 +163,12 @@ const input = createInputState();
 keyboardBackend(input);
 const stickEl = document.getElementById('stick');
 if (stickEl) touchBackend(input, stickEl);
+
+// Desktop pointer-lock backend (ticket #10): writes aim deltas and mouse
+// fire into the same shared state. Click the canvas to lock, Esc releases;
+// WASD/Space come from the keyboard backend above.
+const desktop = desktopBackend(input, renderer.domElement);
+const AIM_SENS = 0.0025; // radians per pixel of mouse travel
 
 // Spawns come from the area config (ticket #5), not hardcoded numbers.
 const player = createPlayerState(areaConfig.playerSpawn.x, areaConfig.playerSpawn.z, 0);
@@ -172,18 +262,36 @@ function updateHud(nowS) {
 const loader = new GLTFLoader();
 const assets = await loadAssetIndex();
 
+// Road spacing flows from the manifest (one source of truth): the generator
+// emits its racing-kit targetMeters as referenceSizeMeters on roadStraight.
+const roadTiles = roadTilesFor(assets.resolve(ROAD_TILE).referenceSizeMeters);
+
 // Static world geometry (ticket #6): merge placements per asset and material
 // so draw calls scale with distinct assets, not with placements.
 const staticBatches = groupForMerge([...roadTiles, ...props]);
 
-function loadStaticBatch({ name, placements }) {
+// Shared asset-load helper (spec #7 review fix): resolve once, load, hand
+// the caller the scene AND the manifest scale - call sites never double-
+// resolve a name or apply scale by hand.
+function loadScaled(name, onDone, errorLabel) {
+  const { path, scale } = assets.resolve(name);
   loader.load(
-    assets.resolve(name),
-    (gltf) => {
-      // Collect the prototype's geometry/material pairs with each mesh node's
+    path,
+    (gltf) => onDone(gltf, scale),
+    undefined,
+    (err) => console.error(errorLabel ?? `failed to load ${name}:`, err)
+  );
+}
+
+function loadStaticBatch({ name, placements }) {
+  // The manifest's per-kit scale is the only scale source (spec #7): the
+  // shell never multiplies scale by hand.
+  loadScaled(name, (gltf, scale) => {
+    // Collect the prototype's geometry/material pairs with each mesh node's
       // world transform (GLB hierarchies are not always identity), then bake
       // placement * nodeMatrix into cloned geometry and merge per material.
       gltf.scene.updateMatrixWorld(true);
+      repairMaterials(gltf.scene);
       const geoByMat = new Map(); // material -> [{geo, nodeMatrix}]
       gltf.scene.traverse((o) => {
         if (o.isMesh) {
@@ -204,7 +312,7 @@ function loadStaticBatch({ name, placements }) {
           const m = new THREE.Matrix4().compose(
             new THREE.Vector3(p.x, p.y, p.z),
             new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)),
-            new THREE.Vector3(p.scale, p.scale, p.scale)
+            new THREE.Vector3(p.scale * scale, p.scale * scale, p.scale * scale)
           );
           for (const proto of protosBaked) {
             const g = proto.clone();
@@ -218,67 +326,40 @@ function loadStaticBatch({ name, placements }) {
         group.add(mesh);
       }
       scene.add(group);
-    },
-    undefined,
-    (err) => console.error(`failed to load ${name}:`, err)
-  );
+  });
 }
 for (const batch of staticBatches) loadStaticBatch(batch);
 
 // Shootable fence markers (ticket #4): render each and track hit state.
 for (const t of targets) {
-  loader.load(
-    assets.resolve(t.name),
-    (gltf) => {
-      const obj = gltf.scene;
-      obj.position.set(t.x, 0, t.z);
-      obj.traverse((o) => {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-        }
-      });
-      scene.add(obj);
-      targetObjs.set(t, { obj, respawnAt: 0 });
-    },
-    undefined,
-    (err) => console.error(`failed to load target ${t.name}:`, err)
-  );
+  loadScaled(t.name, (gltf, scale) => {
+    const obj = gltf.scene;
+    obj.position.set(t.x, 0, t.z);
+    obj.scale.setScalar(scale);
+    repairMaterials(obj);
+    scene.add(obj);
+    targetObjs.set(t, { obj, respawnAt: 0 });
+  }, `failed to load target ${t.name}:`);
 }
 
 // Load the player character and keep the handle for the follow camera
-loader.load(
-  assets.resolve('character-a'),
-  (gltf) => {
-    playerObj = gltf.scene;
-    playerObj.traverse((o) => {
-      if (o.isMesh) o.castShadow = true;
-    });
-    scene.add(playerObj);
-  },
-  undefined,
-  (err) => console.error('failed to load character-a:', err)
-);
+loadScaled('character-a', (gltf, scale) => {
+  playerObj = gltf.scene;
+  // 1.8m human reference comes from the manifest (blocky-characters kit).
+  playerObj.scale.setScalar(scale);
+  repairMaterials(playerObj);
+  scene.add(playerObj);
+});
 
 // Load the toy car (ticket #3)
-loader.load(
-  assets.resolve('vehicle-suv'),
-  (gltf) => {
-    carObj = gltf.scene;
-    // Kenney toy-car-kit vehicles are true toy scale (~0.9m); size up to
-    // human-scale proportions so it reads next to the character and road.
-    carObj.scale.setScalar(3);
-    carObj.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-    scene.add(carObj);
-  },
-  undefined,
-  (err) => console.error('failed to load vehicle-suv:', err)
-);
+loadScaled('vehicle-suv', (gltf, scale) => {
+  carObj = gltf.scene;
+  // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
+  // ad-hoc setScalar(3) is gone.
+  carObj.scale.setScalar(scale);
+  repairMaterials(carObj);
+  scene.add(carObj);
+}, 'failed to load vehicle-suv:');
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -302,6 +383,9 @@ function frame(now) {
   last = now;
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
+  // Pointer lock state is read once per frame (ticket #10). NOTE: despite
+  // the name history, this is pointer-lock state, not aiming.
+  const pointerLocked = desktop.locked();
   while (acc >= FIXED_DT) {
     // Gate blocking (ticket #5): the closed gate stops bodies that try to
     // cross it; once solved, it never blocks.
@@ -327,9 +411,11 @@ function frame(now) {
 
     // Gun: fire from the active body's pose (ticket #4). From the car the
     // heading includes the drift angle, so a slide shapes where shots go.
+    // While pointer-locked (ticket #10) shots go where the crosshair points.
     stepGun(gun, FIXED_DT);
+    const fireYaw = pointerLocked ? viewYaw : body.heading;
     if (input.fire) {
-      const shot = tryFire(gun, body.x, body.z, Math.sin(body.heading), Math.cos(body.heading));
+      const shot = tryFire(gun, body.x, body.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) shots.push(shot);
     }
     stepProjectiles(shots, FIXED_DT);
@@ -395,9 +481,22 @@ function frame(now) {
   }
 
   // Follow camera: behind and above, looking at the active body. viewYaw
-  // eases toward its heading so the camera doesn't snap on turns.
+  // eases toward its heading so the camera doesn't snap on turns. While
+  // pointer-locked (ticket #10) the mouse owns the camera yaw directly and
+  // the on-foot character faces the crosshair.
   const focus = driving ? car : player;
-  viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
+  if (pointerLocked) {
+    viewYaw -= input.aimDX * AIM_SENS;
+    if (!driving) player.heading = viewYaw;
+  } else {
+    viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
+  }
+  // aimDX/aimDY are the shared-state contract (InputState; tests depend on
+  // both). Aim is yaw-only here because the follow camera has no pitch;
+  // aimDX drives yaw and aimDY is reserved for when pitch exists. Both
+  // deltas are consumed each frame.
+  input.aimDX = 0;
+  input.aimDY = 0;
   const camDist = 8;
   const camHeight = 5;
   camera.position.set(
@@ -450,6 +549,7 @@ window.__game = {
   puzzle,
   areaConfig,
   get driving() { return driving; },
+  get pointerLocked() { return desktop.locked(); },
   get gateOpen() { return puzzle.solved; },
   get drawCalls() { return renderer.info.render.calls; },
   scene,

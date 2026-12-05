@@ -10,14 +10,25 @@ export const BOUNDS = {
 };
 
 // Road: a strip of racing-kit straight road GLBs end to end along z.
-export const roadTiles = (() => {
+// No per-entry scale: the racing-kit factor in the generated manifest
+// sizes the tiles; the tile span equals the manifest's referenceSizeMeters
+// so the strip is seamless.
+//
+// ONE source of truth for the tile span: the generator
+// (scripts/generate-asset-index.mjs) measures roadStraight against its
+// targetMeters and emits that target as referenceSizeMeters on the
+// roadStraight manifest entry; the shell passes
+// assets.resolve('roadStraight').referenceSizeMeters in here. This module
+// never hardcodes the number.
+export const ROAD_TILE = 'roadStraight';
+
+export function roadTilesFor(spacing) {
   const tiles = [];
-  const spacing = 12; // roadStraight is a 1x1m piece scaled up
   for (let z = BOUNDS.minZ; z < BOUNDS.maxZ; z += spacing) {
-    tiles.push({ name: 'roadStraight', x: 0, y: 0.05, z: z + spacing / 2, rotY: 0, scale: spacing });
+    tiles.push({ name: ROAD_TILE, x: 0, y: 0.05, z: z + spacing / 2, rotY: 0 });
   }
   return tiles;
-})();
+}
 
 export const props = [
   // trees alternating on both sides
