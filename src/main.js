@@ -177,8 +177,11 @@ const assets = await loadAssetIndex();
 const staticBatches = groupForMerge([...roadTiles, ...props]);
 
 function loadStaticBatch({ name, placements }) {
+  // The manifest's per-kit scale is the only scale source (spec #7): the
+  // shell never multiplies scale by hand.
+  const { path, scale } = assets.resolve(name);
   loader.load(
-    assets.resolve(name),
+    path,
     (gltf) => {
       // Collect the prototype's geometry/material pairs with each mesh node's
       // world transform (GLB hierarchies are not always identity), then bake
@@ -204,7 +207,7 @@ function loadStaticBatch({ name, placements }) {
           const m = new THREE.Matrix4().compose(
             new THREE.Vector3(p.x, p.y, p.z),
             new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)),
-            new THREE.Vector3(p.scale, p.scale, p.scale)
+            new THREE.Vector3(p.scale * scale, p.scale * scale, p.scale * scale)
           );
           for (const proto of protosBaked) {
             const g = proto.clone();
@@ -227,11 +230,13 @@ for (const batch of staticBatches) loadStaticBatch(batch);
 
 // Shootable fence markers (ticket #4): render each and track hit state.
 for (const t of targets) {
+  const { path, scale } = assets.resolve(t.name);
   loader.load(
-    assets.resolve(t.name),
+    path,
     (gltf) => {
       const obj = gltf.scene;
       obj.position.set(t.x, 0, t.z);
+      obj.scale.setScalar(scale);
       obj.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
@@ -248,9 +253,11 @@ for (const t of targets) {
 
 // Load the player character and keep the handle for the follow camera
 loader.load(
-  assets.resolve('character-a'),
+  assets.resolve('character-a').path,
   (gltf) => {
     playerObj = gltf.scene;
+    // 1.8m human reference comes from the manifest (blocky-characters kit).
+    playerObj.scale.setScalar(assets.resolve('character-a').scale);
     playerObj.traverse((o) => {
       if (o.isMesh) o.castShadow = true;
     });
@@ -262,12 +269,12 @@ loader.load(
 
 // Load the toy car (ticket #3)
 loader.load(
-  assets.resolve('vehicle-suv'),
+  assets.resolve('vehicle-suv').path,
   (gltf) => {
     carObj = gltf.scene;
-    // Kenney toy-car-kit vehicles are true toy scale (~0.9m); size up to
-    // human-scale proportions so it reads next to the character and road.
-    carObj.scale.setScalar(3);
+    // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
+    // ad-hoc setScalar(3) is gone.
+    carObj.scale.setScalar(assets.resolve('vehicle-suv').scale);
     carObj.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
