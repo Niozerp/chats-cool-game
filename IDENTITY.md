@@ -36,8 +36,14 @@ Loop repeats: explore -> shoot/puzzle on foot or by car -> acquire new car -> ne
 | [Toy Car Kit](https://kenney.nl/assets/toy-car-kit) (100 assets, v1.2) | Player cars, ramps, loops, track pieces, gates, item pickups. The shooter/drifter vehicles and stunt geometry. |
 | [City Kit (Suburban)](https://kenney.nl/assets/city-kit-suburban) (40 assets, v2.0) | The world: buildings A-U, fences, driveways, paths, trees, planters. Puzzle props get built from these. |
 | [Blocky Characters](https://kenney.nl/assets/blocky-characters) | Player character (on foot), NPCs, and any animated characters. |
+| [Racing Kit](https://kenney.nl/assets/racing-kit) (110 assets, v1.0) | Track tiles, racing vehicles, stunt/track props. Extra car types and driving-focused puzzle geometry. |
+| [Food Kit](https://kenney.nl/assets/food-kit) (200 assets, v2.0) | Food and kitchen props. Chunky pickup items, puzzle props, scene dressing. |
+| [Holiday Kit](https://kenney.nl/assets/holiday-kit) (100 assets, v2.0, some animated) | Seasonal dressing and props: cabins, trees, lights, candy canes, train. Holiday-themed areas and decorations. |
+| [3D Road Tiles](https://kenney.nl/assets/3d-road-tiles) | Modular road tiles. Street and road layouts connecting the neighborhood and track pieces. |
 
 Formats: GLB preferred for three.js (load with GLTFLoader). FBX/OBJ fallbacks exist but GLB is the pipeline.
+
+Download all kits and store their GLB assets in the repo under `public/assets/<kit-name>/` (CC0, no attribution required). Every ticket can assume the kits are already present locally.
 
 ## Platform
 

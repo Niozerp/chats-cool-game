@@ -1,0 +1,3728 @@
+{
+  "3d-road-tiles": [
+    {
+      "name": "roadTile_001",
+      "path": "assets/3d-road-tiles/roadTile_001.gltf"
+    },
+    {
+      "name": "roadTile_002",
+      "path": "assets/3d-road-tiles/roadTile_002.gltf"
+    },
+    {
+      "name": "roadTile_003",
+      "path": "assets/3d-road-tiles/roadTile_003.gltf"
+    },
+    {
+      "name": "roadTile_004",
+      "path": "assets/3d-road-tiles/roadTile_004.gltf"
+    },
+    {
+      "name": "roadTile_005",
+      "path": "assets/3d-road-tiles/roadTile_005.gltf"
+    },
+    {
+      "name": "roadTile_006",
+      "path": "assets/3d-road-tiles/roadTile_006.gltf"
+    },
+    {
+      "name": "roadTile_007",
+      "path": "assets/3d-road-tiles/roadTile_007.gltf"
+    },
+    {
+      "name": "roadTile_008",
+      "path": "assets/3d-road-tiles/roadTile_008.gltf"
+    },
+    {
+      "name": "roadTile_009",
+      "path": "assets/3d-road-tiles/roadTile_009.gltf"
+    },
+    {
+      "name": "roadTile_010",
+      "path": "assets/3d-road-tiles/roadTile_010.gltf"
+    },
+    {
+      "name": "roadTile_011",
+      "path": "assets/3d-road-tiles/roadTile_011.gltf"
+    },
+    {
+      "name": "roadTile_012",
+      "path": "assets/3d-road-tiles/roadTile_012.gltf"
+    },
+    {
+      "name": "roadTile_013",
+      "path": "assets/3d-road-tiles/roadTile_013.gltf"
+    },
+    {
+      "name": "roadTile_014",
+      "path": "assets/3d-road-tiles/roadTile_014.gltf"
+    },
+    {
+      "name": "roadTile_015",
+      "path": "assets/3d-road-tiles/roadTile_015.gltf"
+    },
+    {
+      "name": "roadTile_016",
+      "path": "assets/3d-road-tiles/roadTile_016.gltf"
+    },
+    {
+      "name": "roadTile_017",
+      "path": "assets/3d-road-tiles/roadTile_017.gltf"
+    },
+    {
+      "name": "roadTile_018",
+      "path": "assets/3d-road-tiles/roadTile_018.gltf"
+    },
+    {
+      "name": "roadTile_019",
+      "path": "assets/3d-road-tiles/roadTile_019.gltf"
+    },
+    {
+      "name": "roadTile_020",
+      "path": "assets/3d-road-tiles/roadTile_020.gltf"
+    },
+    {
+      "name": "roadTile_021",
+      "path": "assets/3d-road-tiles/roadTile_021.gltf"
+    },
+    {
+      "name": "roadTile_022",
+      "path": "assets/3d-road-tiles/roadTile_022.gltf"
+    },
+    {
+      "name": "roadTile_023",
+      "path": "assets/3d-road-tiles/roadTile_023.gltf"
+    },
+    {
+      "name": "roadTile_024",
+      "path": "assets/3d-road-tiles/roadTile_024.gltf"
+    },
+    {
+      "name": "roadTile_025",
+      "path": "assets/3d-road-tiles/roadTile_025.gltf"
+    },
+    {
+      "name": "roadTile_026",
+      "path": "assets/3d-road-tiles/roadTile_026.gltf"
+    },
+    {
+      "name": "roadTile_027",
+      "path": "assets/3d-road-tiles/roadTile_027.gltf"
+    },
+    {
+      "name": "roadTile_028",
+      "path": "assets/3d-road-tiles/roadTile_028.gltf"
+    },
+    {
+      "name": "roadTile_029",
+      "path": "assets/3d-road-tiles/roadTile_029.gltf"
+    },
+    {
+      "name": "roadTile_030",
+      "path": "assets/3d-road-tiles/roadTile_030.gltf"
+    },
+    {
+      "name": "roadTile_031",
+      "path": "assets/3d-road-tiles/roadTile_031.gltf"
+    },
+    {
+      "name": "roadTile_032",
+      "path": "assets/3d-road-tiles/roadTile_032.gltf"
+    },
+    {
+      "name": "roadTile_033",
+      "path": "assets/3d-road-tiles/roadTile_033.gltf"
+    },
+    {
+      "name": "roadTile_034",
+      "path": "assets/3d-road-tiles/roadTile_034.gltf"
+    },
+    {
+      "name": "roadTile_035",
+      "path": "assets/3d-road-tiles/roadTile_035.gltf"
+    },
+    {
+      "name": "roadTile_036",
+      "path": "assets/3d-road-tiles/roadTile_036.gltf"
+    },
+    {
+      "name": "roadTile_037",
+      "path": "assets/3d-road-tiles/roadTile_037.gltf"
+    },
+    {
+      "name": "roadTile_038",
+      "path": "assets/3d-road-tiles/roadTile_038.gltf"
+    },
+    {
+      "name": "roadTile_039",
+      "path": "assets/3d-road-tiles/roadTile_039.gltf"
+    },
+    {
+      "name": "roadTile_040",
+      "path": "assets/3d-road-tiles/roadTile_040.gltf"
+    },
+    {
+      "name": "roadTile_041",
+      "path": "assets/3d-road-tiles/roadTile_041.gltf"
+    },
+    {
+      "name": "roadTile_042",
+      "path": "assets/3d-road-tiles/roadTile_042.gltf"
+    },
+    {
+      "name": "roadTile_043",
+      "path": "assets/3d-road-tiles/roadTile_043.gltf"
+    },
+    {
+      "name": "roadTile_044",
+      "path": "assets/3d-road-tiles/roadTile_044.gltf"
+    },
+    {
+      "name": "roadTile_045",
+      "path": "assets/3d-road-tiles/roadTile_045.gltf"
+    },
+    {
+      "name": "roadTile_046",
+      "path": "assets/3d-road-tiles/roadTile_046.gltf"
+    },
+    {
+      "name": "roadTile_047",
+      "path": "assets/3d-road-tiles/roadTile_047.gltf"
+    },
+    {
+      "name": "roadTile_048",
+      "path": "assets/3d-road-tiles/roadTile_048.gltf"
+    },
+    {
+      "name": "roadTile_049",
+      "path": "assets/3d-road-tiles/roadTile_049.gltf"
+    },
+    {
+      "name": "roadTile_050",
+      "path": "assets/3d-road-tiles/roadTile_050.gltf"
+    },
+    {
+      "name": "roadTile_051",
+      "path": "assets/3d-road-tiles/roadTile_051.gltf"
+    },
+    {
+      "name": "roadTile_052",
+      "path": "assets/3d-road-tiles/roadTile_052.gltf"
+    },
+    {
+      "name": "roadTile_053",
+      "path": "assets/3d-road-tiles/roadTile_053.gltf"
+    },
+    {
+      "name": "roadTile_054",
+      "path": "assets/3d-road-tiles/roadTile_054.gltf"
+    },
+    {
+      "name": "roadTile_055",
+      "path": "assets/3d-road-tiles/roadTile_055.gltf"
+    },
+    {
+      "name": "roadTile_056",
+      "path": "assets/3d-road-tiles/roadTile_056.gltf"
+    },
+    {
+      "name": "roadTile_057",
+      "path": "assets/3d-road-tiles/roadTile_057.gltf"
+    },
+    {
+      "name": "roadTile_058",
+      "path": "assets/3d-road-tiles/roadTile_058.gltf"
+    },
+    {
+      "name": "roadTile_059",
+      "path": "assets/3d-road-tiles/roadTile_059.gltf"
+    },
+    {
+      "name": "roadTile_060",
+      "path": "assets/3d-road-tiles/roadTile_060.gltf"
+    },
+    {
+      "name": "roadTile_061",
+      "path": "assets/3d-road-tiles/roadTile_061.gltf"
+    },
+    {
+      "name": "roadTile_062",
+      "path": "assets/3d-road-tiles/roadTile_062.gltf"
+    },
+    {
+      "name": "roadTile_063",
+      "path": "assets/3d-road-tiles/roadTile_063.gltf"
+    },
+    {
+      "name": "roadTile_064",
+      "path": "assets/3d-road-tiles/roadTile_064.gltf"
+    },
+    {
+      "name": "roadTile_065",
+      "path": "assets/3d-road-tiles/roadTile_065.gltf"
+    },
+    {
+      "name": "roadTile_066",
+      "path": "assets/3d-road-tiles/roadTile_066.gltf"
+    },
+    {
+      "name": "roadTile_067",
+      "path": "assets/3d-road-tiles/roadTile_067.gltf"
+    },
+    {
+      "name": "roadTile_068",
+      "path": "assets/3d-road-tiles/roadTile_068.gltf"
+    },
+    {
+      "name": "roadTile_069",
+      "path": "assets/3d-road-tiles/roadTile_069.gltf"
+    },
+    {
+      "name": "roadTile_070",
+      "path": "assets/3d-road-tiles/roadTile_070.gltf"
+    },
+    {
+      "name": "roadTile_071",
+      "path": "assets/3d-road-tiles/roadTile_071.gltf"
+    },
+    {
+      "name": "roadTile_072",
+      "path": "assets/3d-road-tiles/roadTile_072.gltf"
+    },
+    {
+      "name": "roadTile_073",
+      "path": "assets/3d-road-tiles/roadTile_073.gltf"
+    },
+    {
+      "name": "roadTile_074",
+      "path": "assets/3d-road-tiles/roadTile_074.gltf"
+    },
+    {
+      "name": "roadTile_075",
+      "path": "assets/3d-road-tiles/roadTile_075.gltf"
+    },
+    {
+      "name": "roadTile_076",
+      "path": "assets/3d-road-tiles/roadTile_076.gltf"
+    },
+    {
+      "name": "roadTile_077",
+      "path": "assets/3d-road-tiles/roadTile_077.gltf"
+    },
+    {
+      "name": "roadTile_078",
+      "path": "assets/3d-road-tiles/roadTile_078.gltf"
+    },
+    {
+      "name": "roadTile_079",
+      "path": "assets/3d-road-tiles/roadTile_079.gltf"
+    },
+    {
+      "name": "roadTile_080",
+      "path": "assets/3d-road-tiles/roadTile_080.gltf"
+    },
+    {
+      "name": "roadTile_081",
+      "path": "assets/3d-road-tiles/roadTile_081.gltf"
+    },
+    {
+      "name": "roadTile_082",
+      "path": "assets/3d-road-tiles/roadTile_082.gltf"
+    },
+    {
+      "name": "roadTile_083",
+      "path": "assets/3d-road-tiles/roadTile_083.gltf"
+    },
+    {
+      "name": "roadTile_084",
+      "path": "assets/3d-road-tiles/roadTile_084.gltf"
+    },
+    {
+      "name": "roadTile_085",
+      "path": "assets/3d-road-tiles/roadTile_085.gltf"
+    },
+    {
+      "name": "roadTile_086",
+      "path": "assets/3d-road-tiles/roadTile_086.gltf"
+    },
+    {
+      "name": "roadTile_087",
+      "path": "assets/3d-road-tiles/roadTile_087.gltf"
+    },
+    {
+      "name": "roadTile_088",
+      "path": "assets/3d-road-tiles/roadTile_088.gltf"
+    },
+    {
+      "name": "roadTile_089",
+      "path": "assets/3d-road-tiles/roadTile_089.gltf"
+    },
+    {
+      "name": "roadTile_090",
+      "path": "assets/3d-road-tiles/roadTile_090.gltf"
+    },
+    {
+      "name": "roadTile_091",
+      "path": "assets/3d-road-tiles/roadTile_091.gltf"
+    },
+    {
+      "name": "roadTile_092",
+      "path": "assets/3d-road-tiles/roadTile_092.gltf"
+    },
+    {
+      "name": "roadTile_093",
+      "path": "assets/3d-road-tiles/roadTile_093.gltf"
+    },
+    {
+      "name": "roadTile_094",
+      "path": "assets/3d-road-tiles/roadTile_094.gltf"
+    },
+    {
+      "name": "roadTile_095",
+      "path": "assets/3d-road-tiles/roadTile_095.gltf"
+    },
+    {
+      "name": "roadTile_096",
+      "path": "assets/3d-road-tiles/roadTile_096.gltf"
+    },
+    {
+      "name": "roadTile_097",
+      "path": "assets/3d-road-tiles/roadTile_097.gltf"
+    },
+    {
+      "name": "roadTile_098",
+      "path": "assets/3d-road-tiles/roadTile_098.gltf"
+    },
+    {
+      "name": "roadTile_099",
+      "path": "assets/3d-road-tiles/roadTile_099.gltf"
+    },
+    {
+      "name": "roadTile_100",
+      "path": "assets/3d-road-tiles/roadTile_100.gltf"
+    },
+    {
+      "name": "roadTile_101",
+      "path": "assets/3d-road-tiles/roadTile_101.gltf"
+    },
+    {
+      "name": "roadTile_102",
+      "path": "assets/3d-road-tiles/roadTile_102.gltf"
+    },
+    {
+      "name": "roadTile_103",
+      "path": "assets/3d-road-tiles/roadTile_103.gltf"
+    },
+    {
+      "name": "roadTile_104",
+      "path": "assets/3d-road-tiles/roadTile_104.gltf"
+    },
+    {
+      "name": "roadTile_105",
+      "path": "assets/3d-road-tiles/roadTile_105.gltf"
+    },
+    {
+      "name": "roadTile_106",
+      "path": "assets/3d-road-tiles/roadTile_106.gltf"
+    },
+    {
+      "name": "roadTile_107",
+      "path": "assets/3d-road-tiles/roadTile_107.gltf"
+    },
+    {
+      "name": "roadTile_108",
+      "path": "assets/3d-road-tiles/roadTile_108.gltf"
+    },
+    {
+      "name": "roadTile_109",
+      "path": "assets/3d-road-tiles/roadTile_109.gltf"
+    },
+    {
+      "name": "roadTile_110",
+      "path": "assets/3d-road-tiles/roadTile_110.gltf"
+    },
+    {
+      "name": "roadTile_111",
+      "path": "assets/3d-road-tiles/roadTile_111.gltf"
+    },
+    {
+      "name": "roadTile_112",
+      "path": "assets/3d-road-tiles/roadTile_112.gltf"
+    },
+    {
+      "name": "roadTile_113",
+      "path": "assets/3d-road-tiles/roadTile_113.gltf"
+    },
+    {
+      "name": "roadTile_114",
+      "path": "assets/3d-road-tiles/roadTile_114.gltf"
+    },
+    {
+      "name": "roadTile_115",
+      "path": "assets/3d-road-tiles/roadTile_115.gltf"
+    },
+    {
+      "name": "roadTile_116",
+      "path": "assets/3d-road-tiles/roadTile_116.gltf"
+    },
+    {
+      "name": "roadTile_117",
+      "path": "assets/3d-road-tiles/roadTile_117.gltf"
+    },
+    {
+      "name": "roadTile_118",
+      "path": "assets/3d-road-tiles/roadTile_118.gltf"
+    },
+    {
+      "name": "roadTile_119",
+      "path": "assets/3d-road-tiles/roadTile_119.gltf"
+    },
+    {
+      "name": "roadTile_120",
+      "path": "assets/3d-road-tiles/roadTile_120.gltf"
+    },
+    {
+      "name": "roadTile_121",
+      "path": "assets/3d-road-tiles/roadTile_121.gltf"
+    },
+    {
+      "name": "roadTile_122",
+      "path": "assets/3d-road-tiles/roadTile_122.gltf"
+    },
+    {
+      "name": "roadTile_123",
+      "path": "assets/3d-road-tiles/roadTile_123.gltf"
+    },
+    {
+      "name": "roadTile_124",
+      "path": "assets/3d-road-tiles/roadTile_124.gltf"
+    },
+    {
+      "name": "roadTile_125",
+      "path": "assets/3d-road-tiles/roadTile_125.gltf"
+    },
+    {
+      "name": "roadTile_126",
+      "path": "assets/3d-road-tiles/roadTile_126.gltf"
+    },
+    {
+      "name": "roadTile_127",
+      "path": "assets/3d-road-tiles/roadTile_127.gltf"
+    },
+    {
+      "name": "roadTile_128",
+      "path": "assets/3d-road-tiles/roadTile_128.gltf"
+    },
+    {
+      "name": "roadTile_129",
+      "path": "assets/3d-road-tiles/roadTile_129.gltf"
+    },
+    {
+      "name": "roadTile_130",
+      "path": "assets/3d-road-tiles/roadTile_130.gltf"
+    },
+    {
+      "name": "roadTile_131",
+      "path": "assets/3d-road-tiles/roadTile_131.gltf"
+    },
+    {
+      "name": "roadTile_132",
+      "path": "assets/3d-road-tiles/roadTile_132.gltf"
+    },
+    {
+      "name": "roadTile_133",
+      "path": "assets/3d-road-tiles/roadTile_133.gltf"
+    },
+    {
+      "name": "roadTile_134",
+      "path": "assets/3d-road-tiles/roadTile_134.gltf"
+    },
+    {
+      "name": "roadTile_135",
+      "path": "assets/3d-road-tiles/roadTile_135.gltf"
+    },
+    {
+      "name": "roadTile_136",
+      "path": "assets/3d-road-tiles/roadTile_136.gltf"
+    },
+    {
+      "name": "roadTile_137",
+      "path": "assets/3d-road-tiles/roadTile_137.gltf"
+    },
+    {
+      "name": "roadTile_138",
+      "path": "assets/3d-road-tiles/roadTile_138.gltf"
+    },
+    {
+      "name": "roadTile_139",
+      "path": "assets/3d-road-tiles/roadTile_139.gltf"
+    },
+    {
+      "name": "roadTile_140",
+      "path": "assets/3d-road-tiles/roadTile_140.gltf"
+    },
+    {
+      "name": "roadTile_141",
+      "path": "assets/3d-road-tiles/roadTile_141.gltf"
+    },
+    {
+      "name": "roadTile_142",
+      "path": "assets/3d-road-tiles/roadTile_142.gltf"
+    },
+    {
+      "name": "roadTile_143",
+      "path": "assets/3d-road-tiles/roadTile_143.gltf"
+    },
+    {
+      "name": "roadTile_144",
+      "path": "assets/3d-road-tiles/roadTile_144.gltf"
+    },
+    {
+      "name": "roadTile_145",
+      "path": "assets/3d-road-tiles/roadTile_145.gltf"
+    },
+    {
+      "name": "roadTile_146",
+      "path": "assets/3d-road-tiles/roadTile_146.gltf"
+    },
+    {
+      "name": "roadTile_147",
+      "path": "assets/3d-road-tiles/roadTile_147.gltf"
+    },
+    {
+      "name": "roadTile_148",
+      "path": "assets/3d-road-tiles/roadTile_148.gltf"
+    },
+    {
+      "name": "roadTile_149",
+      "path": "assets/3d-road-tiles/roadTile_149.gltf"
+    },
+    {
+      "name": "roadTile_150",
+      "path": "assets/3d-road-tiles/roadTile_150.gltf"
+    },
+    {
+      "name": "roadTile_151",
+      "path": "assets/3d-road-tiles/roadTile_151.gltf"
+    },
+    {
+      "name": "roadTile_152",
+      "path": "assets/3d-road-tiles/roadTile_152.gltf"
+    },
+    {
+      "name": "roadTile_153",
+      "path": "assets/3d-road-tiles/roadTile_153.gltf"
+    },
+    {
+      "name": "roadTile_154",
+      "path": "assets/3d-road-tiles/roadTile_154.gltf"
+    },
+    {
+      "name": "roadTile_155",
+      "path": "assets/3d-road-tiles/roadTile_155.gltf"
+    },
+    {
+      "name": "roadTile_156",
+      "path": "assets/3d-road-tiles/roadTile_156.gltf"
+    },
+    {
+      "name": "roadTile_157",
+      "path": "assets/3d-road-tiles/roadTile_157.gltf"
+    },
+    {
+      "name": "roadTile_158",
+      "path": "assets/3d-road-tiles/roadTile_158.gltf"
+    },
+    {
+      "name": "roadTile_159",
+      "path": "assets/3d-road-tiles/roadTile_159.gltf"
+    },
+    {
+      "name": "roadTile_160",
+      "path": "assets/3d-road-tiles/roadTile_160.gltf"
+    },
+    {
+      "name": "roadTile_161",
+      "path": "assets/3d-road-tiles/roadTile_161.gltf"
+    },
+    {
+      "name": "roadTile_162",
+      "path": "assets/3d-road-tiles/roadTile_162.gltf"
+    },
+    {
+      "name": "roadTile_163",
+      "path": "assets/3d-road-tiles/roadTile_163.gltf"
+    },
+    {
+      "name": "roadTile_164",
+      "path": "assets/3d-road-tiles/roadTile_164.gltf"
+    },
+    {
+      "name": "roadTile_165",
+      "path": "assets/3d-road-tiles/roadTile_165.gltf"
+    },
+    {
+      "name": "roadTile_166",
+      "path": "assets/3d-road-tiles/roadTile_166.gltf"
+    },
+    {
+      "name": "roadTile_167",
+      "path": "assets/3d-road-tiles/roadTile_167.gltf"
+    },
+    {
+      "name": "roadTile_168",
+      "path": "assets/3d-road-tiles/roadTile_168.gltf"
+    },
+    {
+      "name": "roadTile_169",
+      "path": "assets/3d-road-tiles/roadTile_169.gltf"
+    },
+    {
+      "name": "roadTile_170",
+      "path": "assets/3d-road-tiles/roadTile_170.gltf"
+    },
+    {
+      "name": "roadTile_171",
+      "path": "assets/3d-road-tiles/roadTile_171.gltf"
+    },
+    {
+      "name": "roadTile_172",
+      "path": "assets/3d-road-tiles/roadTile_172.gltf"
+    },
+    {
+      "name": "roadTile_173",
+      "path": "assets/3d-road-tiles/roadTile_173.gltf"
+    },
+    {
+      "name": "roadTile_174",
+      "path": "assets/3d-road-tiles/roadTile_174.gltf"
+    },
+    {
+      "name": "roadTile_175",
+      "path": "assets/3d-road-tiles/roadTile_175.gltf"
+    },
+    {
+      "name": "roadTile_176",
+      "path": "assets/3d-road-tiles/roadTile_176.gltf"
+    },
+    {
+      "name": "roadTile_177",
+      "path": "assets/3d-road-tiles/roadTile_177.gltf"
+    },
+    {
+      "name": "roadTile_178",
+      "path": "assets/3d-road-tiles/roadTile_178.gltf"
+    },
+    {
+      "name": "roadTile_179",
+      "path": "assets/3d-road-tiles/roadTile_179.gltf"
+    },
+    {
+      "name": "roadTile_180",
+      "path": "assets/3d-road-tiles/roadTile_180.gltf"
+    },
+    {
+      "name": "roadTile_181",
+      "path": "assets/3d-road-tiles/roadTile_181.gltf"
+    },
+    {
+      "name": "roadTile_182",
+      "path": "assets/3d-road-tiles/roadTile_182.gltf"
+    },
+    {
+      "name": "roadTile_183",
+      "path": "assets/3d-road-tiles/roadTile_183.gltf"
+    },
+    {
+      "name": "roadTile_184",
+      "path": "assets/3d-road-tiles/roadTile_184.gltf"
+    },
+    {
+      "name": "roadTile_185",
+      "path": "assets/3d-road-tiles/roadTile_185.gltf"
+    },
+    {
+      "name": "roadTile_186",
+      "path": "assets/3d-road-tiles/roadTile_186.gltf"
+    },
+    {
+      "name": "roadTile_187",
+      "path": "assets/3d-road-tiles/roadTile_187.gltf"
+    },
+    {
+      "name": "roadTile_188",
+      "path": "assets/3d-road-tiles/roadTile_188.gltf"
+    },
+    {
+      "name": "roadTile_189",
+      "path": "assets/3d-road-tiles/roadTile_189.gltf"
+    },
+    {
+      "name": "roadTile_190",
+      "path": "assets/3d-road-tiles/roadTile_190.gltf"
+    },
+    {
+      "name": "roadTile_191",
+      "path": "assets/3d-road-tiles/roadTile_191.gltf"
+    },
+    {
+      "name": "roadTile_192",
+      "path": "assets/3d-road-tiles/roadTile_192.gltf"
+    },
+    {
+      "name": "roadTile_193",
+      "path": "assets/3d-road-tiles/roadTile_193.gltf"
+    },
+    {
+      "name": "roadTile_194",
+      "path": "assets/3d-road-tiles/roadTile_194.gltf"
+    },
+    {
+      "name": "roadTile_195",
+      "path": "assets/3d-road-tiles/roadTile_195.gltf"
+    },
+    {
+      "name": "roadTile_196",
+      "path": "assets/3d-road-tiles/roadTile_196.gltf"
+    },
+    {
+      "name": "roadTile_197",
+      "path": "assets/3d-road-tiles/roadTile_197.gltf"
+    },
+    {
+      "name": "roadTile_198",
+      "path": "assets/3d-road-tiles/roadTile_198.gltf"
+    },
+    {
+      "name": "roadTile_199",
+      "path": "assets/3d-road-tiles/roadTile_199.gltf"
+    },
+    {
+      "name": "roadTile_200",
+      "path": "assets/3d-road-tiles/roadTile_200.gltf"
+    },
+    {
+      "name": "roadTile_201",
+      "path": "assets/3d-road-tiles/roadTile_201.gltf"
+    },
+    {
+      "name": "roadTile_202",
+      "path": "assets/3d-road-tiles/roadTile_202.gltf"
+    },
+    {
+      "name": "roadTile_203",
+      "path": "assets/3d-road-tiles/roadTile_203.gltf"
+    },
+    {
+      "name": "roadTile_204",
+      "path": "assets/3d-road-tiles/roadTile_204.gltf"
+    },
+    {
+      "name": "roadTile_205",
+      "path": "assets/3d-road-tiles/roadTile_205.gltf"
+    },
+    {
+      "name": "roadTile_206",
+      "path": "assets/3d-road-tiles/roadTile_206.gltf"
+    },
+    {
+      "name": "roadTile_207",
+      "path": "assets/3d-road-tiles/roadTile_207.gltf"
+    },
+    {
+      "name": "roadTile_208",
+      "path": "assets/3d-road-tiles/roadTile_208.gltf"
+    },
+    {
+      "name": "roadTile_209",
+      "path": "assets/3d-road-tiles/roadTile_209.gltf"
+    },
+    {
+      "name": "roadTile_210",
+      "path": "assets/3d-road-tiles/roadTile_210.gltf"
+    },
+    {
+      "name": "roadTile_211",
+      "path": "assets/3d-road-tiles/roadTile_211.gltf"
+    },
+    {
+      "name": "roadTile_212",
+      "path": "assets/3d-road-tiles/roadTile_212.gltf"
+    },
+    {
+      "name": "roadTile_213",
+      "path": "assets/3d-road-tiles/roadTile_213.gltf"
+    },
+    {
+      "name": "roadTile_214",
+      "path": "assets/3d-road-tiles/roadTile_214.gltf"
+    },
+    {
+      "name": "roadTile_215",
+      "path": "assets/3d-road-tiles/roadTile_215.gltf"
+    },
+    {
+      "name": "roadTile_216",
+      "path": "assets/3d-road-tiles/roadTile_216.gltf"
+    },
+    {
+      "name": "roadTile_217",
+      "path": "assets/3d-road-tiles/roadTile_217.gltf"
+    },
+    {
+      "name": "roadTile_218",
+      "path": "assets/3d-road-tiles/roadTile_218.gltf"
+    },
+    {
+      "name": "roadTile_219",
+      "path": "assets/3d-road-tiles/roadTile_219.gltf"
+    },
+    {
+      "name": "roadTile_220",
+      "path": "assets/3d-road-tiles/roadTile_220.gltf"
+    },
+    {
+      "name": "roadTile_221",
+      "path": "assets/3d-road-tiles/roadTile_221.gltf"
+    },
+    {
+      "name": "roadTile_222",
+      "path": "assets/3d-road-tiles/roadTile_222.gltf"
+    },
+    {
+      "name": "roadTile_223",
+      "path": "assets/3d-road-tiles/roadTile_223.gltf"
+    },
+    {
+      "name": "roadTile_224",
+      "path": "assets/3d-road-tiles/roadTile_224.gltf"
+    },
+    {
+      "name": "roadTile_225",
+      "path": "assets/3d-road-tiles/roadTile_225.gltf"
+    },
+    {
+      "name": "roadTile_226",
+      "path": "assets/3d-road-tiles/roadTile_226.gltf"
+    },
+    {
+      "name": "roadTile_227",
+      "path": "assets/3d-road-tiles/roadTile_227.gltf"
+    },
+    {
+      "name": "roadTile_228",
+      "path": "assets/3d-road-tiles/roadTile_228.gltf"
+    },
+    {
+      "name": "roadTile_229",
+      "path": "assets/3d-road-tiles/roadTile_229.gltf"
+    },
+    {
+      "name": "roadTile_230",
+      "path": "assets/3d-road-tiles/roadTile_230.gltf"
+    },
+    {
+      "name": "roadTile_231",
+      "path": "assets/3d-road-tiles/roadTile_231.gltf"
+    },
+    {
+      "name": "roadTile_232",
+      "path": "assets/3d-road-tiles/roadTile_232.gltf"
+    },
+    {
+      "name": "roadTile_233",
+      "path": "assets/3d-road-tiles/roadTile_233.gltf"
+    },
+    {
+      "name": "roadTile_234",
+      "path": "assets/3d-road-tiles/roadTile_234.gltf"
+    },
+    {
+      "name": "roadTile_235",
+      "path": "assets/3d-road-tiles/roadTile_235.gltf"
+    },
+    {
+      "name": "roadTile_236",
+      "path": "assets/3d-road-tiles/roadTile_236.gltf"
+    },
+    {
+      "name": "roadTile_237",
+      "path": "assets/3d-road-tiles/roadTile_237.gltf"
+    },
+    {
+      "name": "roadTile_238",
+      "path": "assets/3d-road-tiles/roadTile_238.gltf"
+    },
+    {
+      "name": "roadTile_239",
+      "path": "assets/3d-road-tiles/roadTile_239.gltf"
+    },
+    {
+      "name": "roadTile_240",
+      "path": "assets/3d-road-tiles/roadTile_240.gltf"
+    },
+    {
+      "name": "roadTile_241",
+      "path": "assets/3d-road-tiles/roadTile_241.gltf"
+    },
+    {
+      "name": "roadTile_242",
+      "path": "assets/3d-road-tiles/roadTile_242.gltf"
+    },
+    {
+      "name": "roadTile_243",
+      "path": "assets/3d-road-tiles/roadTile_243.gltf"
+    },
+    {
+      "name": "roadTile_244",
+      "path": "assets/3d-road-tiles/roadTile_244.gltf"
+    },
+    {
+      "name": "roadTile_245",
+      "path": "assets/3d-road-tiles/roadTile_245.gltf"
+    },
+    {
+      "name": "roadTile_246",
+      "path": "assets/3d-road-tiles/roadTile_246.gltf"
+    },
+    {
+      "name": "roadTile_247",
+      "path": "assets/3d-road-tiles/roadTile_247.gltf"
+    },
+    {
+      "name": "roadTile_248",
+      "path": "assets/3d-road-tiles/roadTile_248.gltf"
+    },
+    {
+      "name": "roadTile_249",
+      "path": "assets/3d-road-tiles/roadTile_249.gltf"
+    },
+    {
+      "name": "roadTile_250",
+      "path": "assets/3d-road-tiles/roadTile_250.gltf"
+    },
+    {
+      "name": "roadTile_251",
+      "path": "assets/3d-road-tiles/roadTile_251.gltf"
+    },
+    {
+      "name": "roadTile_252",
+      "path": "assets/3d-road-tiles/roadTile_252.gltf"
+    },
+    {
+      "name": "roadTile_253",
+      "path": "assets/3d-road-tiles/roadTile_253.gltf"
+    },
+    {
+      "name": "roadTile_254",
+      "path": "assets/3d-road-tiles/roadTile_254.gltf"
+    },
+    {
+      "name": "roadTile_255",
+      "path": "assets/3d-road-tiles/roadTile_255.gltf"
+    },
+    {
+      "name": "roadTile_256",
+      "path": "assets/3d-road-tiles/roadTile_256.gltf"
+    },
+    {
+      "name": "roadTile_257",
+      "path": "assets/3d-road-tiles/roadTile_257.gltf"
+    },
+    {
+      "name": "roadTile_258",
+      "path": "assets/3d-road-tiles/roadTile_258.gltf"
+    },
+    {
+      "name": "roadTile_259",
+      "path": "assets/3d-road-tiles/roadTile_259.gltf"
+    },
+    {
+      "name": "roadTile_260",
+      "path": "assets/3d-road-tiles/roadTile_260.gltf"
+    },
+    {
+      "name": "roadTile_261",
+      "path": "assets/3d-road-tiles/roadTile_261.gltf"
+    },
+    {
+      "name": "roadTile_262",
+      "path": "assets/3d-road-tiles/roadTile_262.gltf"
+    },
+    {
+      "name": "roadTile_263",
+      "path": "assets/3d-road-tiles/roadTile_263.gltf"
+    },
+    {
+      "name": "roadTile_264",
+      "path": "assets/3d-road-tiles/roadTile_264.gltf"
+    },
+    {
+      "name": "roadTile_265",
+      "path": "assets/3d-road-tiles/roadTile_265.gltf"
+    },
+    {
+      "name": "roadTile_266",
+      "path": "assets/3d-road-tiles/roadTile_266.gltf"
+    },
+    {
+      "name": "roadTile_267",
+      "path": "assets/3d-road-tiles/roadTile_267.gltf"
+    },
+    {
+      "name": "roadTile_268",
+      "path": "assets/3d-road-tiles/roadTile_268.gltf"
+    },
+    {
+      "name": "roadTile_269",
+      "path": "assets/3d-road-tiles/roadTile_269.gltf"
+    },
+    {
+      "name": "roadTile_270",
+      "path": "assets/3d-road-tiles/roadTile_270.gltf"
+    },
+    {
+      "name": "roadTile_271",
+      "path": "assets/3d-road-tiles/roadTile_271.gltf"
+    },
+    {
+      "name": "roadTile_272",
+      "path": "assets/3d-road-tiles/roadTile_272.gltf"
+    },
+    {
+      "name": "roadTile_273",
+      "path": "assets/3d-road-tiles/roadTile_273.gltf"
+    },
+    {
+      "name": "roadTile_274",
+      "path": "assets/3d-road-tiles/roadTile_274.gltf"
+    },
+    {
+      "name": "roadTile_275",
+      "path": "assets/3d-road-tiles/roadTile_275.gltf"
+    },
+    {
+      "name": "roadTile_276",
+      "path": "assets/3d-road-tiles/roadTile_276.gltf"
+    },
+    {
+      "name": "roadTile_277",
+      "path": "assets/3d-road-tiles/roadTile_277.gltf"
+    },
+    {
+      "name": "roadTile_278",
+      "path": "assets/3d-road-tiles/roadTile_278.gltf"
+    },
+    {
+      "name": "roadTile_279",
+      "path": "assets/3d-road-tiles/roadTile_279.gltf"
+    },
+    {
+      "name": "roadTile_280",
+      "path": "assets/3d-road-tiles/roadTile_280.gltf"
+    },
+    {
+      "name": "roadTile_281",
+      "path": "assets/3d-road-tiles/roadTile_281.gltf"
+    },
+    {
+      "name": "roadTile_282",
+      "path": "assets/3d-road-tiles/roadTile_282.gltf"
+    },
+    {
+      "name": "roadTile_283",
+      "path": "assets/3d-road-tiles/roadTile_283.gltf"
+    },
+    {
+      "name": "roadTile_284",
+      "path": "assets/3d-road-tiles/roadTile_284.gltf"
+    },
+    {
+      "name": "roadTile_285",
+      "path": "assets/3d-road-tiles/roadTile_285.gltf"
+    },
+    {
+      "name": "roadTile_286",
+      "path": "assets/3d-road-tiles/roadTile_286.gltf"
+    },
+    {
+      "name": "roadTile_287",
+      "path": "assets/3d-road-tiles/roadTile_287.gltf"
+    },
+    {
+      "name": "roadTile_288",
+      "path": "assets/3d-road-tiles/roadTile_288.gltf"
+    },
+    {
+      "name": "roadTile_289",
+      "path": "assets/3d-road-tiles/roadTile_289.gltf"
+    },
+    {
+      "name": "roadTile_290",
+      "path": "assets/3d-road-tiles/roadTile_290.gltf"
+    },
+    {
+      "name": "roadTile_291",
+      "path": "assets/3d-road-tiles/roadTile_291.gltf"
+    },
+    {
+      "name": "roadTile_292",
+      "path": "assets/3d-road-tiles/roadTile_292.gltf"
+    },
+    {
+      "name": "roadTile_293",
+      "path": "assets/3d-road-tiles/roadTile_293.gltf"
+    },
+    {
+      "name": "roadTile_294",
+      "path": "assets/3d-road-tiles/roadTile_294.gltf"
+    },
+    {
+      "name": "roadTile_295",
+      "path": "assets/3d-road-tiles/roadTile_295.gltf"
+    },
+    {
+      "name": "roadTile_296",
+      "path": "assets/3d-road-tiles/roadTile_296.gltf"
+    },
+    {
+      "name": "roadTile_297",
+      "path": "assets/3d-road-tiles/roadTile_297.gltf"
+    },
+    {
+      "name": "roadTile_298",
+      "path": "assets/3d-road-tiles/roadTile_298.gltf"
+    },
+    {
+      "name": "roadTile_299",
+      "path": "assets/3d-road-tiles/roadTile_299.gltf"
+    },
+    {
+      "name": "roadTile_300",
+      "path": "assets/3d-road-tiles/roadTile_300.gltf"
+    },
+    {
+      "name": "roadTile_301",
+      "path": "assets/3d-road-tiles/roadTile_301.gltf"
+    },
+    {
+      "name": "roadTile_302",
+      "path": "assets/3d-road-tiles/roadTile_302.gltf"
+    }
+  ],
+  "blocky-characters": [
+    {
+      "name": "character-a",
+      "path": "assets/blocky-characters/character-a.glb"
+    },
+    {
+      "name": "character-b",
+      "path": "assets/blocky-characters/character-b.glb"
+    },
+    {
+      "name": "character-c",
+      "path": "assets/blocky-characters/character-c.glb"
+    },
+    {
+      "name": "character-d",
+      "path": "assets/blocky-characters/character-d.glb"
+    },
+    {
+      "name": "character-e",
+      "path": "assets/blocky-characters/character-e.glb"
+    },
+    {
+      "name": "character-f",
+      "path": "assets/blocky-characters/character-f.glb"
+    },
+    {
+      "name": "character-g",
+      "path": "assets/blocky-characters/character-g.glb"
+    },
+    {
+      "name": "character-h",
+      "path": "assets/blocky-characters/character-h.glb"
+    },
+    {
+      "name": "character-i",
+      "path": "assets/blocky-characters/character-i.glb"
+    },
+    {
+      "name": "character-j",
+      "path": "assets/blocky-characters/character-j.glb"
+    },
+    {
+      "name": "character-k",
+      "path": "assets/blocky-characters/character-k.glb"
+    },
+    {
+      "name": "character-l",
+      "path": "assets/blocky-characters/character-l.glb"
+    },
+    {
+      "name": "character-m",
+      "path": "assets/blocky-characters/character-m.glb"
+    },
+    {
+      "name": "character-n",
+      "path": "assets/blocky-characters/character-n.glb"
+    },
+    {
+      "name": "character-o",
+      "path": "assets/blocky-characters/character-o.glb"
+    },
+    {
+      "name": "character-p",
+      "path": "assets/blocky-characters/character-p.glb"
+    },
+    {
+      "name": "character-q",
+      "path": "assets/blocky-characters/character-q.glb"
+    },
+    {
+      "name": "character-r",
+      "path": "assets/blocky-characters/character-r.glb"
+    }
+  ],
+  "city-kit-suburban": [
+    {
+      "name": "building-type-a",
+      "path": "assets/city-kit-suburban/building-type-a.glb"
+    },
+    {
+      "name": "building-type-b",
+      "path": "assets/city-kit-suburban/building-type-b.glb"
+    },
+    {
+      "name": "building-type-c",
+      "path": "assets/city-kit-suburban/building-type-c.glb"
+    },
+    {
+      "name": "building-type-d",
+      "path": "assets/city-kit-suburban/building-type-d.glb"
+    },
+    {
+      "name": "building-type-e",
+      "path": "assets/city-kit-suburban/building-type-e.glb"
+    },
+    {
+      "name": "building-type-f",
+      "path": "assets/city-kit-suburban/building-type-f.glb"
+    },
+    {
+      "name": "building-type-g",
+      "path": "assets/city-kit-suburban/building-type-g.glb"
+    },
+    {
+      "name": "building-type-h",
+      "path": "assets/city-kit-suburban/building-type-h.glb"
+    },
+    {
+      "name": "building-type-i",
+      "path": "assets/city-kit-suburban/building-type-i.glb"
+    },
+    {
+      "name": "building-type-j",
+      "path": "assets/city-kit-suburban/building-type-j.glb"
+    },
+    {
+      "name": "building-type-k",
+      "path": "assets/city-kit-suburban/building-type-k.glb"
+    },
+    {
+      "name": "building-type-l",
+      "path": "assets/city-kit-suburban/building-type-l.glb"
+    },
+    {
+      "name": "building-type-m",
+      "path": "assets/city-kit-suburban/building-type-m.glb"
+    },
+    {
+      "name": "building-type-n",
+      "path": "assets/city-kit-suburban/building-type-n.glb"
+    },
+    {
+      "name": "building-type-o",
+      "path": "assets/city-kit-suburban/building-type-o.glb"
+    },
+    {
+      "name": "building-type-p",
+      "path": "assets/city-kit-suburban/building-type-p.glb"
+    },
+    {
+      "name": "building-type-q",
+      "path": "assets/city-kit-suburban/building-type-q.glb"
+    },
+    {
+      "name": "building-type-r",
+      "path": "assets/city-kit-suburban/building-type-r.glb"
+    },
+    {
+      "name": "building-type-s",
+      "path": "assets/city-kit-suburban/building-type-s.glb"
+    },
+    {
+      "name": "building-type-t",
+      "path": "assets/city-kit-suburban/building-type-t.glb"
+    },
+    {
+      "name": "building-type-u",
+      "path": "assets/city-kit-suburban/building-type-u.glb"
+    },
+    {
+      "name": "driveway-long",
+      "path": "assets/city-kit-suburban/driveway-long.glb"
+    },
+    {
+      "name": "driveway-short",
+      "path": "assets/city-kit-suburban/driveway-short.glb"
+    },
+    {
+      "name": "fence-1x2",
+      "path": "assets/city-kit-suburban/fence-1x2.glb"
+    },
+    {
+      "name": "fence-1x3",
+      "path": "assets/city-kit-suburban/fence-1x3.glb"
+    },
+    {
+      "name": "fence-1x4",
+      "path": "assets/city-kit-suburban/fence-1x4.glb"
+    },
+    {
+      "name": "fence-2x2",
+      "path": "assets/city-kit-suburban/fence-2x2.glb"
+    },
+    {
+      "name": "fence-2x3",
+      "path": "assets/city-kit-suburban/fence-2x3.glb"
+    },
+    {
+      "name": "fence-3x2",
+      "path": "assets/city-kit-suburban/fence-3x2.glb"
+    },
+    {
+      "name": "fence-3x3",
+      "path": "assets/city-kit-suburban/fence-3x3.glb"
+    },
+    {
+      "name": "fence-low",
+      "path": "assets/city-kit-suburban/fence-low.glb"
+    },
+    {
+      "name": "fence",
+      "path": "assets/city-kit-suburban/fence.glb"
+    },
+    {
+      "name": "path-long",
+      "path": "assets/city-kit-suburban/path-long.glb"
+    },
+    {
+      "name": "path-short",
+      "path": "assets/city-kit-suburban/path-short.glb"
+    },
+    {
+      "name": "path-stones-long",
+      "path": "assets/city-kit-suburban/path-stones-long.glb"
+    },
+    {
+      "name": "path-stones-messy",
+      "path": "assets/city-kit-suburban/path-stones-messy.glb"
+    },
+    {
+      "name": "path-stones-short",
+      "path": "assets/city-kit-suburban/path-stones-short.glb"
+    },
+    {
+      "name": "planter",
+      "path": "assets/city-kit-suburban/planter.glb"
+    },
+    {
+      "name": "tree-large",
+      "path": "assets/city-kit-suburban/tree-large.glb"
+    },
+    {
+      "name": "tree-small",
+      "path": "assets/city-kit-suburban/tree-small.glb"
+    }
+  ],
+  "food-kit": [
+    {
+      "name": "advocado-half",
+      "path": "assets/food-kit/advocado-half.glb"
+    },
+    {
+      "name": "apple-half",
+      "path": "assets/food-kit/apple-half.glb"
+    },
+    {
+      "name": "apple",
+      "path": "assets/food-kit/apple.glb"
+    },
+    {
+      "name": "avocado",
+      "path": "assets/food-kit/avocado.glb"
+    },
+    {
+      "name": "bacon-raw",
+      "path": "assets/food-kit/bacon-raw.glb"
+    },
+    {
+      "name": "bacon",
+      "path": "assets/food-kit/bacon.glb"
+    },
+    {
+      "name": "bag-flat",
+      "path": "assets/food-kit/bag-flat.glb"
+    },
+    {
+      "name": "bag",
+      "path": "assets/food-kit/bag.glb"
+    },
+    {
+      "name": "banana",
+      "path": "assets/food-kit/banana.glb"
+    },
+    {
+      "name": "barrel",
+      "path": "assets/food-kit/barrel.glb"
+    },
+    {
+      "name": "beet",
+      "path": "assets/food-kit/beet.glb"
+    },
+    {
+      "name": "bottle-ketchup",
+      "path": "assets/food-kit/bottle-ketchup.glb"
+    },
+    {
+      "name": "bottle-musterd",
+      "path": "assets/food-kit/bottle-musterd.glb"
+    },
+    {
+      "name": "bottle-oil",
+      "path": "assets/food-kit/bottle-oil.glb"
+    },
+    {
+      "name": "bowl-broth",
+      "path": "assets/food-kit/bowl-broth.glb"
+    },
+    {
+      "name": "bowl-cereal",
+      "path": "assets/food-kit/bowl-cereal.glb"
+    },
+    {
+      "name": "bowl-soup",
+      "path": "assets/food-kit/bowl-soup.glb"
+    },
+    {
+      "name": "bowl",
+      "path": "assets/food-kit/bowl.glb"
+    },
+    {
+      "name": "bread",
+      "path": "assets/food-kit/bread.glb"
+    },
+    {
+      "name": "broccoli",
+      "path": "assets/food-kit/broccoli.glb"
+    },
+    {
+      "name": "burger-cheese-double",
+      "path": "assets/food-kit/burger-cheese-double.glb"
+    },
+    {
+      "name": "burger-cheese",
+      "path": "assets/food-kit/burger-cheese.glb"
+    },
+    {
+      "name": "burger-double",
+      "path": "assets/food-kit/burger-double.glb"
+    },
+    {
+      "name": "burger",
+      "path": "assets/food-kit/burger.glb"
+    },
+    {
+      "name": "cabbage",
+      "path": "assets/food-kit/cabbage.glb"
+    },
+    {
+      "name": "cake-birthday",
+      "path": "assets/food-kit/cake-birthday.glb"
+    },
+    {
+      "name": "cake-slicer",
+      "path": "assets/food-kit/cake-slicer.glb"
+    },
+    {
+      "name": "cake",
+      "path": "assets/food-kit/cake.glb"
+    },
+    {
+      "name": "can-open",
+      "path": "assets/food-kit/can-open.glb"
+    },
+    {
+      "name": "can-small",
+      "path": "assets/food-kit/can-small.glb"
+    },
+    {
+      "name": "can",
+      "path": "assets/food-kit/can.glb"
+    },
+    {
+      "name": "candy-bar-wrapper",
+      "path": "assets/food-kit/candy-bar-wrapper.glb"
+    },
+    {
+      "name": "candy-bar",
+      "path": "assets/food-kit/candy-bar.glb"
+    },
+    {
+      "name": "carrot",
+      "path": "assets/food-kit/carrot.glb"
+    },
+    {
+      "name": "carton-small",
+      "path": "assets/food-kit/carton-small.glb"
+    },
+    {
+      "name": "carton",
+      "path": "assets/food-kit/carton.glb"
+    },
+    {
+      "name": "cauliflower",
+      "path": "assets/food-kit/cauliflower.glb"
+    },
+    {
+      "name": "celery-stick",
+      "path": "assets/food-kit/celery-stick.glb"
+    },
+    {
+      "name": "cheese-cut",
+      "path": "assets/food-kit/cheese-cut.glb"
+    },
+    {
+      "name": "cheese-slicer",
+      "path": "assets/food-kit/cheese-slicer.glb"
+    },
+    {
+      "name": "cheese",
+      "path": "assets/food-kit/cheese.glb"
+    },
+    {
+      "name": "cherries",
+      "path": "assets/food-kit/cherries.glb"
+    },
+    {
+      "name": "chinese",
+      "path": "assets/food-kit/chinese.glb"
+    },
+    {
+      "name": "chocolate-wrapper",
+      "path": "assets/food-kit/chocolate-wrapper.glb"
+    },
+    {
+      "name": "chocolate",
+      "path": "assets/food-kit/chocolate.glb"
+    },
+    {
+      "name": "chopstic-decorative",
+      "path": "assets/food-kit/chopstic-decorative.glb"
+    },
+    {
+      "name": "chopstick",
+      "path": "assets/food-kit/chopstick.glb"
+    },
+    {
+      "name": "cocktail",
+      "path": "assets/food-kit/cocktail.glb"
+    },
+    {
+      "name": "coconut-half",
+      "path": "assets/food-kit/coconut-half.glb"
+    },
+    {
+      "name": "coconut",
+      "path": "assets/food-kit/coconut.glb"
+    },
+    {
+      "name": "cookie-chocolate",
+      "path": "assets/food-kit/cookie-chocolate.glb"
+    },
+    {
+      "name": "cookie",
+      "path": "assets/food-kit/cookie.glb"
+    },
+    {
+      "name": "cooking-fork",
+      "path": "assets/food-kit/cooking-fork.glb"
+    },
+    {
+      "name": "cooking-knife-chopping",
+      "path": "assets/food-kit/cooking-knife-chopping.glb"
+    },
+    {
+      "name": "cooking-knife",
+      "path": "assets/food-kit/cooking-knife.glb"
+    },
+    {
+      "name": "cooking-spatula",
+      "path": "assets/food-kit/cooking-spatula.glb"
+    },
+    {
+      "name": "cooking-spoon",
+      "path": "assets/food-kit/cooking-spoon.glb"
+    },
+    {
+      "name": "corn-dog",
+      "path": "assets/food-kit/corn-dog.glb"
+    },
+    {
+      "name": "corn",
+      "path": "assets/food-kit/corn.glb"
+    },
+    {
+      "name": "croissant",
+      "path": "assets/food-kit/croissant.glb"
+    },
+    {
+      "name": "cup-coffee",
+      "path": "assets/food-kit/cup-coffee.glb"
+    },
+    {
+      "name": "cup-saucer",
+      "path": "assets/food-kit/cup-saucer.glb"
+    },
+    {
+      "name": "cup-tea",
+      "path": "assets/food-kit/cup-tea.glb"
+    },
+    {
+      "name": "cup",
+      "path": "assets/food-kit/cup.glb"
+    },
+    {
+      "name": "cupcake",
+      "path": "assets/food-kit/cupcake.glb"
+    },
+    {
+      "name": "cutting-board-japanese",
+      "path": "assets/food-kit/cutting-board-japanese.glb"
+    },
+    {
+      "name": "cutting-board-round",
+      "path": "assets/food-kit/cutting-board-round.glb"
+    },
+    {
+      "name": "cutting-board",
+      "path": "assets/food-kit/cutting-board.glb"
+    },
+    {
+      "name": "dim-sum",
+      "path": "assets/food-kit/dim-sum.glb"
+    },
+    {
+      "name": "donut-chocolate",
+      "path": "assets/food-kit/donut-chocolate.glb"
+    },
+    {
+      "name": "donut-sprinkles",
+      "path": "assets/food-kit/donut-sprinkles.glb"
+    },
+    {
+      "name": "donut",
+      "path": "assets/food-kit/donut.glb"
+    },
+    {
+      "name": "egg-cooked",
+      "path": "assets/food-kit/egg-cooked.glb"
+    },
+    {
+      "name": "egg-cup",
+      "path": "assets/food-kit/egg-cup.glb"
+    },
+    {
+      "name": "egg-half",
+      "path": "assets/food-kit/egg-half.glb"
+    },
+    {
+      "name": "egg",
+      "path": "assets/food-kit/egg.glb"
+    },
+    {
+      "name": "eggplant",
+      "path": "assets/food-kit/eggplant.glb"
+    },
+    {
+      "name": "fish-bones",
+      "path": "assets/food-kit/fish-bones.glb"
+    },
+    {
+      "name": "fish",
+      "path": "assets/food-kit/fish.glb"
+    },
+    {
+      "name": "frappe",
+      "path": "assets/food-kit/frappe.glb"
+    },
+    {
+      "name": "fries-empty",
+      "path": "assets/food-kit/fries-empty.glb"
+    },
+    {
+      "name": "fries",
+      "path": "assets/food-kit/fries.glb"
+    },
+    {
+      "name": "frikandel-speciaal",
+      "path": "assets/food-kit/frikandel-speciaal.glb"
+    },
+    {
+      "name": "frying-pan-lid",
+      "path": "assets/food-kit/frying-pan-lid.glb"
+    },
+    {
+      "name": "frying-pan",
+      "path": "assets/food-kit/frying-pan.glb"
+    },
+    {
+      "name": "ginger-bread-cutter",
+      "path": "assets/food-kit/ginger-bread-cutter.glb"
+    },
+    {
+      "name": "ginger-bread",
+      "path": "assets/food-kit/ginger-bread.glb"
+    },
+    {
+      "name": "glass-wine",
+      "path": "assets/food-kit/glass-wine.glb"
+    },
+    {
+      "name": "glass",
+      "path": "assets/food-kit/glass.glb"
+    },
+    {
+      "name": "grapes",
+      "path": "assets/food-kit/grapes.glb"
+    },
+    {
+      "name": "honey",
+      "path": "assets/food-kit/honey.glb"
+    },
+    {
+      "name": "hot-dog-raw",
+      "path": "assets/food-kit/hot-dog-raw.glb"
+    },
+    {
+      "name": "hot-dog",
+      "path": "assets/food-kit/hot-dog.glb"
+    },
+    {
+      "name": "ice-cream-cne",
+      "path": "assets/food-kit/ice-cream-cne.glb"
+    },
+    {
+      "name": "ice-cream-cup",
+      "path": "assets/food-kit/ice-cream-cup.glb"
+    },
+    {
+      "name": "ice-cream-scoop-chocolate",
+      "path": "assets/food-kit/ice-cream-scoop-chocolate.glb"
+    },
+    {
+      "name": "ice-cream-scoop-mint",
+      "path": "assets/food-kit/ice-cream-scoop-mint.glb"
+    },
+    {
+      "name": "ice-cream",
+      "path": "assets/food-kit/ice-cream.glb"
+    },
+    {
+      "name": "knife-block",
+      "path": "assets/food-kit/knife-block.glb"
+    },
+    {
+      "name": "leek",
+      "path": "assets/food-kit/leek.glb"
+    },
+    {
+      "name": "lemon-half",
+      "path": "assets/food-kit/lemon-half.glb"
+    },
+    {
+      "name": "lemon",
+      "path": "assets/food-kit/lemon.glb"
+    },
+    {
+      "name": "loaf-baguette",
+      "path": "assets/food-kit/loaf-baguette.glb"
+    },
+    {
+      "name": "loaf-round",
+      "path": "assets/food-kit/loaf-round.glb"
+    },
+    {
+      "name": "loaf",
+      "path": "assets/food-kit/loaf.glb"
+    },
+    {
+      "name": "lollypop",
+      "path": "assets/food-kit/lollypop.glb"
+    },
+    {
+      "name": "maki-roe",
+      "path": "assets/food-kit/maki-roe.glb"
+    },
+    {
+      "name": "maki-salmon",
+      "path": "assets/food-kit/maki-salmon.glb"
+    },
+    {
+      "name": "maki-vegetable",
+      "path": "assets/food-kit/maki-vegetable.glb"
+    },
+    {
+      "name": "meat-cooked",
+      "path": "assets/food-kit/meat-cooked.glb"
+    },
+    {
+      "name": "meat-patty",
+      "path": "assets/food-kit/meat-patty.glb"
+    },
+    {
+      "name": "meat-raw",
+      "path": "assets/food-kit/meat-raw.glb"
+    },
+    {
+      "name": "meat-ribs",
+      "path": "assets/food-kit/meat-ribs.glb"
+    },
+    {
+      "name": "meat-sausage",
+      "path": "assets/food-kit/meat-sausage.glb"
+    },
+    {
+      "name": "meat-tenderizer",
+      "path": "assets/food-kit/meat-tenderizer.glb"
+    },
+    {
+      "name": "mincemeat-pie",
+      "path": "assets/food-kit/mincemeat-pie.glb"
+    },
+    {
+      "name": "mortar-pestle",
+      "path": "assets/food-kit/mortar-pestle.glb"
+    },
+    {
+      "name": "mortar",
+      "path": "assets/food-kit/mortar.glb"
+    },
+    {
+      "name": "muffin",
+      "path": "assets/food-kit/muffin.glb"
+    },
+    {
+      "name": "mug",
+      "path": "assets/food-kit/mug.glb"
+    },
+    {
+      "name": "mushroom-half",
+      "path": "assets/food-kit/mushroom-half.glb"
+    },
+    {
+      "name": "mushroom",
+      "path": "assets/food-kit/mushroom.glb"
+    },
+    {
+      "name": "mussel-open",
+      "path": "assets/food-kit/mussel-open.glb"
+    },
+    {
+      "name": "mussel",
+      "path": "assets/food-kit/mussel.glb"
+    },
+    {
+      "name": "onion-half",
+      "path": "assets/food-kit/onion-half.glb"
+    },
+    {
+      "name": "onion",
+      "path": "assets/food-kit/onion.glb"
+    },
+    {
+      "name": "orange",
+      "path": "assets/food-kit/orange.glb"
+    },
+    {
+      "name": "pan-stew",
+      "path": "assets/food-kit/pan-stew.glb"
+    },
+    {
+      "name": "pan",
+      "path": "assets/food-kit/pan.glb"
+    },
+    {
+      "name": "pancakes",
+      "path": "assets/food-kit/pancakes.glb"
+    },
+    {
+      "name": "paprika-slice",
+      "path": "assets/food-kit/paprika-slice.glb"
+    },
+    {
+      "name": "paprika",
+      "path": "assets/food-kit/paprika.glb"
+    },
+    {
+      "name": "peanut-butter",
+      "path": "assets/food-kit/peanut-butter.glb"
+    },
+    {
+      "name": "pear-half",
+      "path": "assets/food-kit/pear-half.glb"
+    },
+    {
+      "name": "pear",
+      "path": "assets/food-kit/pear.glb"
+    },
+    {
+      "name": "pepper-mill",
+      "path": "assets/food-kit/pepper-mill.glb"
+    },
+    {
+      "name": "pepper",
+      "path": "assets/food-kit/pepper.glb"
+    },
+    {
+      "name": "pie",
+      "path": "assets/food-kit/pie.glb"
+    },
+    {
+      "name": "pineapple",
+      "path": "assets/food-kit/pineapple.glb"
+    },
+    {
+      "name": "pizza-box",
+      "path": "assets/food-kit/pizza-box.glb"
+    },
+    {
+      "name": "pizza-cutter",
+      "path": "assets/food-kit/pizza-cutter.glb"
+    },
+    {
+      "name": "pizza",
+      "path": "assets/food-kit/pizza.glb"
+    },
+    {
+      "name": "plate-broken",
+      "path": "assets/food-kit/plate-broken.glb"
+    },
+    {
+      "name": "plate-deep",
+      "path": "assets/food-kit/plate-deep.glb"
+    },
+    {
+      "name": "plate-dinner",
+      "path": "assets/food-kit/plate-dinner.glb"
+    },
+    {
+      "name": "plate-rectangle",
+      "path": "assets/food-kit/plate-rectangle.glb"
+    },
+    {
+      "name": "plate-sauerkraut",
+      "path": "assets/food-kit/plate-sauerkraut.glb"
+    },
+    {
+      "name": "plate",
+      "path": "assets/food-kit/plate.glb"
+    },
+    {
+      "name": "popsicle-chocolate",
+      "path": "assets/food-kit/popsicle-chocolate.glb"
+    },
+    {
+      "name": "popsicle-stick",
+      "path": "assets/food-kit/popsicle-stick.glb"
+    },
+    {
+      "name": "popsicle",
+      "path": "assets/food-kit/popsicle.glb"
+    },
+    {
+      "name": "pot-lid",
+      "path": "assets/food-kit/pot-lid.glb"
+    },
+    {
+      "name": "pot-stew-lid",
+      "path": "assets/food-kit/pot-stew-lid.glb"
+    },
+    {
+      "name": "pot-stew",
+      "path": "assets/food-kit/pot-stew.glb"
+    },
+    {
+      "name": "pot",
+      "path": "assets/food-kit/pot.glb"
+    },
+    {
+      "name": "pudding",
+      "path": "assets/food-kit/pudding.glb"
+    },
+    {
+      "name": "pumpkin-basic",
+      "path": "assets/food-kit/pumpkin-basic.glb"
+    },
+    {
+      "name": "pumpkin",
+      "path": "assets/food-kit/pumpkin.glb"
+    },
+    {
+      "name": "radish",
+      "path": "assets/food-kit/radish.glb"
+    },
+    {
+      "name": "rice-ball",
+      "path": "assets/food-kit/rice-ball.glb"
+    },
+    {
+      "name": "rollingPin",
+      "path": "assets/food-kit/rollingPin.glb"
+    },
+    {
+      "name": "salad",
+      "path": "assets/food-kit/salad.glb"
+    },
+    {
+      "name": "sandwich",
+      "path": "assets/food-kit/sandwich.glb"
+    },
+    {
+      "name": "sausage-half",
+      "path": "assets/food-kit/sausage-half.glb"
+    },
+    {
+      "name": "sausage",
+      "path": "assets/food-kit/sausage.glb"
+    },
+    {
+      "name": "shaker-pepper",
+      "path": "assets/food-kit/shaker-pepper.glb"
+    },
+    {
+      "name": "shaker-salt",
+      "path": "assets/food-kit/shaker-salt.glb"
+    },
+    {
+      "name": "skewer-vegetables",
+      "path": "assets/food-kit/skewer-vegetables.glb"
+    },
+    {
+      "name": "skewer",
+      "path": "assets/food-kit/skewer.glb"
+    },
+    {
+      "name": "soda-bottle",
+      "path": "assets/food-kit/soda-bottle.glb"
+    },
+    {
+      "name": "soda-can-crushed",
+      "path": "assets/food-kit/soda-can-crushed.glb"
+    },
+    {
+      "name": "soda-can",
+      "path": "assets/food-kit/soda-can.glb"
+    },
+    {
+      "name": "soda-glass",
+      "path": "assets/food-kit/soda-glass.glb"
+    },
+    {
+      "name": "soda",
+      "path": "assets/food-kit/soda.glb"
+    },
+    {
+      "name": "soy",
+      "path": "assets/food-kit/soy.glb"
+    },
+    {
+      "name": "steamer",
+      "path": "assets/food-kit/steamer.glb"
+    },
+    {
+      "name": "strawberry",
+      "path": "assets/food-kit/strawberry.glb"
+    },
+    {
+      "name": "styrofoam-dinner",
+      "path": "assets/food-kit/styrofoam-dinner.glb"
+    },
+    {
+      "name": "styrofoam",
+      "path": "assets/food-kit/styrofoam.glb"
+    },
+    {
+      "name": "sub",
+      "path": "assets/food-kit/sub.glb"
+    },
+    {
+      "name": "sundae",
+      "path": "assets/food-kit/sundae.glb"
+    },
+    {
+      "name": "sushi-egg",
+      "path": "assets/food-kit/sushi-egg.glb"
+    },
+    {
+      "name": "sushi-salmon",
+      "path": "assets/food-kit/sushi-salmon.glb"
+    },
+    {
+      "name": "taco",
+      "path": "assets/food-kit/taco.glb"
+    },
+    {
+      "name": "tajine-lid",
+      "path": "assets/food-kit/tajine-lid.glb"
+    },
+    {
+      "name": "tajine",
+      "path": "assets/food-kit/tajine.glb"
+    },
+    {
+      "name": "tomato-slice",
+      "path": "assets/food-kit/tomato-slice.glb"
+    },
+    {
+      "name": "tomato",
+      "path": "assets/food-kit/tomato.glb"
+    },
+    {
+      "name": "turkey",
+      "path": "assets/food-kit/turkey.glb"
+    },
+    {
+      "name": "utensil-fork",
+      "path": "assets/food-kit/utensil-fork.glb"
+    },
+    {
+      "name": "utensil-knife",
+      "path": "assets/food-kit/utensil-knife.glb"
+    },
+    {
+      "name": "utensil-spoon",
+      "path": "assets/food-kit/utensil-spoon.glb"
+    },
+    {
+      "name": "waffle",
+      "path": "assets/food-kit/waffle.glb"
+    },
+    {
+      "name": "watermelon",
+      "path": "assets/food-kit/watermelon.glb"
+    },
+    {
+      "name": "whipped-cream",
+      "path": "assets/food-kit/whipped-cream.glb"
+    },
+    {
+      "name": "whisk",
+      "path": "assets/food-kit/whisk.glb"
+    },
+    {
+      "name": "whole-ham",
+      "path": "assets/food-kit/whole-ham.glb"
+    },
+    {
+      "name": "wholer-ham",
+      "path": "assets/food-kit/wholer-ham.glb"
+    },
+    {
+      "name": "wine-red",
+      "path": "assets/food-kit/wine-red.glb"
+    },
+    {
+      "name": "wine-white",
+      "path": "assets/food-kit/wine-white.glb"
+    }
+  ],
+  "holiday-kit": [
+    {
+      "name": "bench-short",
+      "path": "assets/holiday-kit/bench-short.glb"
+    },
+    {
+      "name": "bench",
+      "path": "assets/holiday-kit/bench.glb"
+    },
+    {
+      "name": "cabin-corner-bottom",
+      "path": "assets/holiday-kit/cabin-corner-bottom.glb"
+    },
+    {
+      "name": "cabin-corner-logs",
+      "path": "assets/holiday-kit/cabin-corner-logs.glb"
+    },
+    {
+      "name": "cabin-corner",
+      "path": "assets/holiday-kit/cabin-corner.glb"
+    },
+    {
+      "name": "cabin-door-rotate",
+      "path": "assets/holiday-kit/cabin-door-rotate.glb"
+    },
+    {
+      "name": "cabin-doorway-center",
+      "path": "assets/holiday-kit/cabin-doorway-center.glb"
+    },
+    {
+      "name": "cabin-doorway-left",
+      "path": "assets/holiday-kit/cabin-doorway-left.glb"
+    },
+    {
+      "name": "cabin-doorway-right",
+      "path": "assets/holiday-kit/cabin-doorway-right.glb"
+    },
+    {
+      "name": "cabin-doorway",
+      "path": "assets/holiday-kit/cabin-doorway.glb"
+    },
+    {
+      "name": "cabin-fence",
+      "path": "assets/holiday-kit/cabin-fence.glb"
+    },
+    {
+      "name": "cabin-overhang-door-rotate",
+      "path": "assets/holiday-kit/cabin-overhang-door-rotate.glb"
+    },
+    {
+      "name": "cabin-overhang-doorway",
+      "path": "assets/holiday-kit/cabin-overhang-doorway.glb"
+    },
+    {
+      "name": "cabin-roof-chimney",
+      "path": "assets/holiday-kit/cabin-roof-chimney.glb"
+    },
+    {
+      "name": "cabin-roof-corner",
+      "path": "assets/holiday-kit/cabin-roof-corner.glb"
+    },
+    {
+      "name": "cabin-roof-dormer",
+      "path": "assets/holiday-kit/cabin-roof-dormer.glb"
+    },
+    {
+      "name": "cabin-roof-point",
+      "path": "assets/holiday-kit/cabin-roof-point.glb"
+    },
+    {
+      "name": "cabin-roof-snow-chimney",
+      "path": "assets/holiday-kit/cabin-roof-snow-chimney.glb"
+    },
+    {
+      "name": "cabin-roof-snow-corner",
+      "path": "assets/holiday-kit/cabin-roof-snow-corner.glb"
+    },
+    {
+      "name": "cabin-roof-snow-dormer",
+      "path": "assets/holiday-kit/cabin-roof-snow-dormer.glb"
+    },
+    {
+      "name": "cabin-roof-snow-point",
+      "path": "assets/holiday-kit/cabin-roof-snow-point.glb"
+    },
+    {
+      "name": "cabin-roof-snow",
+      "path": "assets/holiday-kit/cabin-roof-snow.glb"
+    },
+    {
+      "name": "cabin-roof-top",
+      "path": "assets/holiday-kit/cabin-roof-top.glb"
+    },
+    {
+      "name": "cabin-roof",
+      "path": "assets/holiday-kit/cabin-roof.glb"
+    },
+    {
+      "name": "cabin-wall-low",
+      "path": "assets/holiday-kit/cabin-wall-low.glb"
+    },
+    {
+      "name": "cabin-wall-roof-center",
+      "path": "assets/holiday-kit/cabin-wall-roof-center.glb"
+    },
+    {
+      "name": "cabin-wall-roof",
+      "path": "assets/holiday-kit/cabin-wall-roof.glb"
+    },
+    {
+      "name": "cabin-wall-wreath",
+      "path": "assets/holiday-kit/cabin-wall-wreath.glb"
+    },
+    {
+      "name": "cabin-wall",
+      "path": "assets/holiday-kit/cabin-wall.glb"
+    },
+    {
+      "name": "cabin-window-a",
+      "path": "assets/holiday-kit/cabin-window-a.glb"
+    },
+    {
+      "name": "cabin-window-b",
+      "path": "assets/holiday-kit/cabin-window-b.glb"
+    },
+    {
+      "name": "cabin-window-c",
+      "path": "assets/holiday-kit/cabin-window-c.glb"
+    },
+    {
+      "name": "cabin-window-large",
+      "path": "assets/holiday-kit/cabin-window-large.glb"
+    },
+    {
+      "name": "candy-cane-green",
+      "path": "assets/holiday-kit/candy-cane-green.glb"
+    },
+    {
+      "name": "candy-cane-red",
+      "path": "assets/holiday-kit/candy-cane-red.glb"
+    },
+    {
+      "name": "festivus-pole",
+      "path": "assets/holiday-kit/festivus-pole.glb"
+    },
+    {
+      "name": "floor-stone",
+      "path": "assets/holiday-kit/floor-stone.glb"
+    },
+    {
+      "name": "floor-wood-snow",
+      "path": "assets/holiday-kit/floor-wood-snow.glb"
+    },
+    {
+      "name": "floor-wood",
+      "path": "assets/holiday-kit/floor-wood.glb"
+    },
+    {
+      "name": "gingerbread-man",
+      "path": "assets/holiday-kit/gingerbread-man.glb"
+    },
+    {
+      "name": "gingerbread-woman",
+      "path": "assets/holiday-kit/gingerbread-woman.glb"
+    },
+    {
+      "name": "hanukkah-dreidel",
+      "path": "assets/holiday-kit/hanukkah-dreidel.glb"
+    },
+    {
+      "name": "hanukkah-menorah-candles",
+      "path": "assets/holiday-kit/hanukkah-menorah-candles.glb"
+    },
+    {
+      "name": "hanukkah-menorah",
+      "path": "assets/holiday-kit/hanukkah-menorah.glb"
+    },
+    {
+      "name": "kwanzaa-kikombe",
+      "path": "assets/holiday-kit/kwanzaa-kikombe.glb"
+    },
+    {
+      "name": "kwanzaa-kinara-alternative",
+      "path": "assets/holiday-kit/kwanzaa-kinara-alternative.glb"
+    },
+    {
+      "name": "kwanzaa-kinara",
+      "path": "assets/holiday-kit/kwanzaa-kinara.glb"
+    },
+    {
+      "name": "lantern-hanging",
+      "path": "assets/holiday-kit/lantern-hanging.glb"
+    },
+    {
+      "name": "lantern",
+      "path": "assets/holiday-kit/lantern.glb"
+    },
+    {
+      "name": "lights-colored",
+      "path": "assets/holiday-kit/lights-colored.glb"
+    },
+    {
+      "name": "lights-green",
+      "path": "assets/holiday-kit/lights-green.glb"
+    },
+    {
+      "name": "lights-red",
+      "path": "assets/holiday-kit/lights-red.glb"
+    },
+    {
+      "name": "nutcracker",
+      "path": "assets/holiday-kit/nutcracker.glb"
+    },
+    {
+      "name": "present-a-cube",
+      "path": "assets/holiday-kit/present-a-cube.glb"
+    },
+    {
+      "name": "present-a-rectangle",
+      "path": "assets/holiday-kit/present-a-rectangle.glb"
+    },
+    {
+      "name": "present-a-round",
+      "path": "assets/holiday-kit/present-a-round.glb"
+    },
+    {
+      "name": "present-b-cube",
+      "path": "assets/holiday-kit/present-b-cube.glb"
+    },
+    {
+      "name": "present-b-rectangle",
+      "path": "assets/holiday-kit/present-b-rectangle.glb"
+    },
+    {
+      "name": "present-b-round",
+      "path": "assets/holiday-kit/present-b-round.glb"
+    },
+    {
+      "name": "reindeer",
+      "path": "assets/holiday-kit/reindeer.glb"
+    },
+    {
+      "name": "rocks-large",
+      "path": "assets/holiday-kit/rocks-large.glb"
+    },
+    {
+      "name": "rocks-medium",
+      "path": "assets/holiday-kit/rocks-medium.glb"
+    },
+    {
+      "name": "rocks-small",
+      "path": "assets/holiday-kit/rocks-small.glb"
+    },
+    {
+      "name": "sled-long",
+      "path": "assets/holiday-kit/sled-long.glb"
+    },
+    {
+      "name": "sled",
+      "path": "assets/holiday-kit/sled.glb"
+    },
+    {
+      "name": "snow-bunker",
+      "path": "assets/holiday-kit/snow-bunker.glb"
+    },
+    {
+      "name": "snow-flat-large",
+      "path": "assets/holiday-kit/snow-flat-large.glb"
+    },
+    {
+      "name": "snow-flat",
+      "path": "assets/holiday-kit/snow-flat.glb"
+    },
+    {
+      "name": "snow-pile",
+      "path": "assets/holiday-kit/snow-pile.glb"
+    },
+    {
+      "name": "snowflake-a",
+      "path": "assets/holiday-kit/snowflake-a.glb"
+    },
+    {
+      "name": "snowflake-b",
+      "path": "assets/holiday-kit/snowflake-b.glb"
+    },
+    {
+      "name": "snowflake-c",
+      "path": "assets/holiday-kit/snowflake-c.glb"
+    },
+    {
+      "name": "snowman-hat",
+      "path": "assets/holiday-kit/snowman-hat.glb"
+    },
+    {
+      "name": "snowman",
+      "path": "assets/holiday-kit/snowman.glb"
+    },
+    {
+      "name": "sock-green-cane",
+      "path": "assets/holiday-kit/sock-green-cane.glb"
+    },
+    {
+      "name": "sock-green",
+      "path": "assets/holiday-kit/sock-green.glb"
+    },
+    {
+      "name": "sock-red-cane",
+      "path": "assets/holiday-kit/sock-red-cane.glb"
+    },
+    {
+      "name": "sock-red",
+      "path": "assets/holiday-kit/sock-red.glb"
+    },
+    {
+      "name": "train-locomotive",
+      "path": "assets/holiday-kit/train-locomotive.glb"
+    },
+    {
+      "name": "train-tender",
+      "path": "assets/holiday-kit/train-tender.glb"
+    },
+    {
+      "name": "train-wagon-flat-short",
+      "path": "assets/holiday-kit/train-wagon-flat-short.glb"
+    },
+    {
+      "name": "train-wagon-flat",
+      "path": "assets/holiday-kit/train-wagon-flat.glb"
+    },
+    {
+      "name": "train-wagon-logs",
+      "path": "assets/holiday-kit/train-wagon-logs.glb"
+    },
+    {
+      "name": "train-wagon-short",
+      "path": "assets/holiday-kit/train-wagon-short.glb"
+    },
+    {
+      "name": "train-wagon",
+      "path": "assets/holiday-kit/train-wagon.glb"
+    },
+    {
+      "name": "trainset-rail-bend",
+      "path": "assets/holiday-kit/trainset-rail-bend.glb"
+    },
+    {
+      "name": "trainset-rail-corner",
+      "path": "assets/holiday-kit/trainset-rail-corner.glb"
+    },
+    {
+      "name": "trainset-rail-detailed-bend",
+      "path": "assets/holiday-kit/trainset-rail-detailed-bend.glb"
+    },
+    {
+      "name": "trainset-rail-detailed-corner",
+      "path": "assets/holiday-kit/trainset-rail-detailed-corner.glb"
+    },
+    {
+      "name": "trainset-rail-detailed-straight",
+      "path": "assets/holiday-kit/trainset-rail-detailed-straight.glb"
+    },
+    {
+      "name": "trainset-rail-straight",
+      "path": "assets/holiday-kit/trainset-rail-straight.glb"
+    },
+    {
+      "name": "tree-decorated-snow",
+      "path": "assets/holiday-kit/tree-decorated-snow.glb"
+    },
+    {
+      "name": "tree-decorated",
+      "path": "assets/holiday-kit/tree-decorated.glb"
+    },
+    {
+      "name": "tree-snow-a",
+      "path": "assets/holiday-kit/tree-snow-a.glb"
+    },
+    {
+      "name": "tree-snow-b",
+      "path": "assets/holiday-kit/tree-snow-b.glb"
+    },
+    {
+      "name": "tree-snow-c",
+      "path": "assets/holiday-kit/tree-snow-c.glb"
+    },
+    {
+      "name": "tree",
+      "path": "assets/holiday-kit/tree.glb"
+    },
+    {
+      "name": "wreath-decorated",
+      "path": "assets/holiday-kit/wreath-decorated.glb"
+    },
+    {
+      "name": "wreath",
+      "path": "assets/holiday-kit/wreath.glb"
+    }
+  ],
+  "racing-kit": [
+    {
+      "name": "bannerTowerGreen",
+      "path": "assets/racing-kit/bannerTowerGreen.glb"
+    },
+    {
+      "name": "bannerTowerRed",
+      "path": "assets/racing-kit/bannerTowerRed.glb"
+    },
+    {
+      "name": "barrierRed",
+      "path": "assets/racing-kit/barrierRed.glb"
+    },
+    {
+      "name": "barrierWall",
+      "path": "assets/racing-kit/barrierWall.glb"
+    },
+    {
+      "name": "barrierWhite",
+      "path": "assets/racing-kit/barrierWhite.glb"
+    },
+    {
+      "name": "billboard",
+      "path": "assets/racing-kit/billboard.glb"
+    },
+    {
+      "name": "billboardDouble_exclusive",
+      "path": "assets/racing-kit/billboardDouble_exclusive.glb"
+    },
+    {
+      "name": "billboardLow",
+      "path": "assets/racing-kit/billboardLow.glb"
+    },
+    {
+      "name": "billboardLower",
+      "path": "assets/racing-kit/billboardLower.glb"
+    },
+    {
+      "name": "camera_exclusive",
+      "path": "assets/racing-kit/camera_exclusive.glb"
+    },
+    {
+      "name": "fenceCurved",
+      "path": "assets/racing-kit/fenceCurved.glb"
+    },
+    {
+      "name": "fenceStraight",
+      "path": "assets/racing-kit/fenceStraight.glb"
+    },
+    {
+      "name": "flagCheckers",
+      "path": "assets/racing-kit/flagCheckers.glb"
+    },
+    {
+      "name": "flagCheckersSmall",
+      "path": "assets/racing-kit/flagCheckersSmall.glb"
+    },
+    {
+      "name": "flagGreen",
+      "path": "assets/racing-kit/flagGreen.glb"
+    },
+    {
+      "name": "flagRed",
+      "path": "assets/racing-kit/flagRed.glb"
+    },
+    {
+      "name": "flagTankco",
+      "path": "assets/racing-kit/flagTankco.glb"
+    },
+    {
+      "name": "grandStand",
+      "path": "assets/racing-kit/grandStand.glb"
+    },
+    {
+      "name": "grandStandAwning",
+      "path": "assets/racing-kit/grandStandAwning.glb"
+    },
+    {
+      "name": "grandStandCovered",
+      "path": "assets/racing-kit/grandStandCovered.glb"
+    },
+    {
+      "name": "grandStandCoveredRound",
+      "path": "assets/racing-kit/grandStandCoveredRound.glb"
+    },
+    {
+      "name": "grandStandRound",
+      "path": "assets/racing-kit/grandStandRound.glb"
+    },
+    {
+      "name": "grass",
+      "path": "assets/racing-kit/grass.glb"
+    },
+    {
+      "name": "lightColored",
+      "path": "assets/racing-kit/lightColored.glb"
+    },
+    {
+      "name": "lightPostLarge",
+      "path": "assets/racing-kit/lightPostLarge.glb"
+    },
+    {
+      "name": "lightPostModern",
+      "path": "assets/racing-kit/lightPostModern.glb"
+    },
+    {
+      "name": "lightPost_exclusive",
+      "path": "assets/racing-kit/lightPost_exclusive.glb"
+    },
+    {
+      "name": "lightRed",
+      "path": "assets/racing-kit/lightRed.glb"
+    },
+    {
+      "name": "lightRedDouble",
+      "path": "assets/racing-kit/lightRedDouble.glb"
+    },
+    {
+      "name": "overhead",
+      "path": "assets/racing-kit/overhead.glb"
+    },
+    {
+      "name": "overheadLights",
+      "path": "assets/racing-kit/overheadLights.glb"
+    },
+    {
+      "name": "overheadRound",
+      "path": "assets/racing-kit/overheadRound.glb"
+    },
+    {
+      "name": "overheadRoundColored",
+      "path": "assets/racing-kit/overheadRoundColored.glb"
+    },
+    {
+      "name": "pitsGarage",
+      "path": "assets/racing-kit/pitsGarage.glb"
+    },
+    {
+      "name": "pitsGarageClosed",
+      "path": "assets/racing-kit/pitsGarageClosed.glb"
+    },
+    {
+      "name": "pitsGarageCorner",
+      "path": "assets/racing-kit/pitsGarageCorner.glb"
+    },
+    {
+      "name": "pitsOffice",
+      "path": "assets/racing-kit/pitsOffice.glb"
+    },
+    {
+      "name": "pitsOfficeCorner",
+      "path": "assets/racing-kit/pitsOfficeCorner.glb"
+    },
+    {
+      "name": "pitsOfficeRoof",
+      "path": "assets/racing-kit/pitsOfficeRoof.glb"
+    },
+    {
+      "name": "pylon",
+      "path": "assets/racing-kit/pylon.glb"
+    },
+    {
+      "name": "raceCarGreen",
+      "path": "assets/racing-kit/raceCarGreen.glb"
+    },
+    {
+      "name": "raceCarOrange",
+      "path": "assets/racing-kit/raceCarOrange.glb"
+    },
+    {
+      "name": "raceCarRed",
+      "path": "assets/racing-kit/raceCarRed.glb"
+    },
+    {
+      "name": "raceCarWhite",
+      "path": "assets/racing-kit/raceCarWhite.glb"
+    },
+    {
+      "name": "radarEquipment",
+      "path": "assets/racing-kit/radarEquipment.glb"
+    },
+    {
+      "name": "rail",
+      "path": "assets/racing-kit/rail.glb"
+    },
+    {
+      "name": "railDouble",
+      "path": "assets/racing-kit/railDouble.glb"
+    },
+    {
+      "name": "ramp",
+      "path": "assets/racing-kit/ramp.glb"
+    },
+    {
+      "name": "roadBump",
+      "path": "assets/racing-kit/roadBump.glb"
+    },
+    {
+      "name": "roadCornerBridgeLarge",
+      "path": "assets/racing-kit/roadCornerBridgeLarge.glb"
+    },
+    {
+      "name": "roadCornerBridgeLarger",
+      "path": "assets/racing-kit/roadCornerBridgeLarger.glb"
+    },
+    {
+      "name": "roadCornerBridgeSmall",
+      "path": "assets/racing-kit/roadCornerBridgeSmall.glb"
+    },
+    {
+      "name": "roadCornerLarge",
+      "path": "assets/racing-kit/roadCornerLarge.glb"
+    },
+    {
+      "name": "roadCornerLargeBorder",
+      "path": "assets/racing-kit/roadCornerLargeBorder.glb"
+    },
+    {
+      "name": "roadCornerLargeBorderInner",
+      "path": "assets/racing-kit/roadCornerLargeBorderInner.glb"
+    },
+    {
+      "name": "roadCornerLargeSand",
+      "path": "assets/racing-kit/roadCornerLargeSand.glb"
+    },
+    {
+      "name": "roadCornerLargeSandInner",
+      "path": "assets/racing-kit/roadCornerLargeSandInner.glb"
+    },
+    {
+      "name": "roadCornerLargeWall",
+      "path": "assets/racing-kit/roadCornerLargeWall.glb"
+    },
+    {
+      "name": "roadCornerLargeWallInner",
+      "path": "assets/racing-kit/roadCornerLargeWallInner.glb"
+    },
+    {
+      "name": "roadCornerLarger",
+      "path": "assets/racing-kit/roadCornerLarger.glb"
+    },
+    {
+      "name": "roadCornerLargerBorder",
+      "path": "assets/racing-kit/roadCornerLargerBorder.glb"
+    },
+    {
+      "name": "roadCornerLargerBorderInner",
+      "path": "assets/racing-kit/roadCornerLargerBorderInner.glb"
+    },
+    {
+      "name": "roadCornerLargerSand",
+      "path": "assets/racing-kit/roadCornerLargerSand.glb"
+    },
+    {
+      "name": "roadCornerLargerSandInner",
+      "path": "assets/racing-kit/roadCornerLargerSandInner.glb"
+    },
+    {
+      "name": "roadCornerLargerWall",
+      "path": "assets/racing-kit/roadCornerLargerWall.glb"
+    },
+    {
+      "name": "roadCornerLargerWallInner",
+      "path": "assets/racing-kit/roadCornerLargerWallInner.glb"
+    },
+    {
+      "name": "roadCornerSmall",
+      "path": "assets/racing-kit/roadCornerSmall.glb"
+    },
+    {
+      "name": "roadCornerSmallBorder",
+      "path": "assets/racing-kit/roadCornerSmallBorder.glb"
+    },
+    {
+      "name": "roadCornerSmallSand",
+      "path": "assets/racing-kit/roadCornerSmallSand.glb"
+    },
+    {
+      "name": "roadCornerSmallSquare",
+      "path": "assets/racing-kit/roadCornerSmallSquare.glb"
+    },
+    {
+      "name": "roadCornerSmallWall",
+      "path": "assets/racing-kit/roadCornerSmallWall.glb"
+    },
+    {
+      "name": "roadCrossing",
+      "path": "assets/racing-kit/roadCrossing.glb"
+    },
+    {
+      "name": "roadCurved",
+      "path": "assets/racing-kit/roadCurved.glb"
+    },
+    {
+      "name": "roadCurvedSplit",
+      "path": "assets/racing-kit/roadCurvedSplit.glb"
+    },
+    {
+      "name": "roadEnd",
+      "path": "assets/racing-kit/roadEnd.glb"
+    },
+    {
+      "name": "roadPitEntry",
+      "path": "assets/racing-kit/roadPitEntry.glb"
+    },
+    {
+      "name": "roadPitGarage",
+      "path": "assets/racing-kit/roadPitGarage.glb"
+    },
+    {
+      "name": "roadPitStraight",
+      "path": "assets/racing-kit/roadPitStraight.glb"
+    },
+    {
+      "name": "roadPitStraightLong",
+      "path": "assets/racing-kit/roadPitStraightLong.glb"
+    },
+    {
+      "name": "roadRamp",
+      "path": "assets/racing-kit/roadRamp.glb"
+    },
+    {
+      "name": "roadRampLong",
+      "path": "assets/racing-kit/roadRampLong.glb"
+    },
+    {
+      "name": "roadRampLongCurved",
+      "path": "assets/racing-kit/roadRampLongCurved.glb"
+    },
+    {
+      "name": "roadRampLongCurvedWall",
+      "path": "assets/racing-kit/roadRampLongCurvedWall.glb"
+    },
+    {
+      "name": "roadRampLongWall",
+      "path": "assets/racing-kit/roadRampLongWall.glb"
+    },
+    {
+      "name": "roadRampWall",
+      "path": "assets/racing-kit/roadRampWall.glb"
+    },
+    {
+      "name": "roadSide",
+      "path": "assets/racing-kit/roadSide.glb"
+    },
+    {
+      "name": "roadSplit",
+      "path": "assets/racing-kit/roadSplit.glb"
+    },
+    {
+      "name": "roadSplitLarge",
+      "path": "assets/racing-kit/roadSplitLarge.glb"
+    },
+    {
+      "name": "roadSplitLarger",
+      "path": "assets/racing-kit/roadSplitLarger.glb"
+    },
+    {
+      "name": "roadSplitRound",
+      "path": "assets/racing-kit/roadSplitRound.glb"
+    },
+    {
+      "name": "roadSplitRoundLarge",
+      "path": "assets/racing-kit/roadSplitRoundLarge.glb"
+    },
+    {
+      "name": "roadSplitSmall",
+      "path": "assets/racing-kit/roadSplitSmall.glb"
+    },
+    {
+      "name": "roadStart",
+      "path": "assets/racing-kit/roadStart.glb"
+    },
+    {
+      "name": "roadStartPositions",
+      "path": "assets/racing-kit/roadStartPositions.glb"
+    },
+    {
+      "name": "roadStraight",
+      "path": "assets/racing-kit/roadStraight.glb"
+    },
+    {
+      "name": "roadStraightArrow",
+      "path": "assets/racing-kit/roadStraightArrow.glb"
+    },
+    {
+      "name": "roadStraightBridge",
+      "path": "assets/racing-kit/roadStraightBridge.glb"
+    },
+    {
+      "name": "roadStraightBridgeMid",
+      "path": "assets/racing-kit/roadStraightBridgeMid.glb"
+    },
+    {
+      "name": "roadStraightBridgeStart",
+      "path": "assets/racing-kit/roadStraightBridgeStart.glb"
+    },
+    {
+      "name": "roadStraightLong",
+      "path": "assets/racing-kit/roadStraightLong.glb"
+    },
+    {
+      "name": "roadStraightLongBump",
+      "path": "assets/racing-kit/roadStraightLongBump.glb"
+    },
+    {
+      "name": "roadStraightLongBumpRound",
+      "path": "assets/racing-kit/roadStraightLongBumpRound.glb"
+    },
+    {
+      "name": "roadStraightLongMid",
+      "path": "assets/racing-kit/roadStraightLongMid.glb"
+    },
+    {
+      "name": "roadStraightSkew",
+      "path": "assets/racing-kit/roadStraightSkew.glb"
+    },
+    {
+      "name": "tent",
+      "path": "assets/racing-kit/tent.glb"
+    },
+    {
+      "name": "tentClosed",
+      "path": "assets/racing-kit/tentClosed.glb"
+    },
+    {
+      "name": "tentClosedLong",
+      "path": "assets/racing-kit/tentClosedLong.glb"
+    },
+    {
+      "name": "tentLong",
+      "path": "assets/racing-kit/tentLong.glb"
+    },
+    {
+      "name": "tentRoof",
+      "path": "assets/racing-kit/tentRoof.glb"
+    },
+    {
+      "name": "tentRoofDouble",
+      "path": "assets/racing-kit/tentRoofDouble.glb"
+    },
+    {
+      "name": "treeLarge",
+      "path": "assets/racing-kit/treeLarge.glb"
+    },
+    {
+      "name": "treeSmall",
+      "path": "assets/racing-kit/treeSmall.glb"
+    }
+  ],
+  "toy-car-kit": [
+    {
+      "name": "gate-finish",
+      "path": "assets/toy-car-kit/gate-finish.glb"
+    },
+    {
+      "name": "gate",
+      "path": "assets/toy-car-kit/gate.glb"
+    },
+    {
+      "name": "item-banana",
+      "path": "assets/toy-car-kit/item-banana.glb"
+    },
+    {
+      "name": "item-box",
+      "path": "assets/toy-car-kit/item-box.glb"
+    },
+    {
+      "name": "item-coin-bronze",
+      "path": "assets/toy-car-kit/item-coin-bronze.glb"
+    },
+    {
+      "name": "item-coin-gold",
+      "path": "assets/toy-car-kit/item-coin-gold.glb"
+    },
+    {
+      "name": "item-coin-silver",
+      "path": "assets/toy-car-kit/item-coin-silver.glb"
+    },
+    {
+      "name": "item-cone",
+      "path": "assets/toy-car-kit/item-cone.glb"
+    },
+    {
+      "name": "smoke",
+      "path": "assets/toy-car-kit/smoke.glb"
+    },
+    {
+      "name": "supports-clamp",
+      "path": "assets/toy-car-kit/supports-clamp.glb"
+    },
+    {
+      "name": "supports-diagonal",
+      "path": "assets/toy-car-kit/supports-diagonal.glb"
+    },
+    {
+      "name": "supports-wide-clamp",
+      "path": "assets/toy-car-kit/supports-wide-clamp.glb"
+    },
+    {
+      "name": "supports-wide-diagonal",
+      "path": "assets/toy-car-kit/supports-wide-diagonal.glb"
+    },
+    {
+      "name": "supports-wide",
+      "path": "assets/toy-car-kit/supports-wide.glb"
+    },
+    {
+      "name": "supports",
+      "path": "assets/toy-car-kit/supports.glb"
+    },
+    {
+      "name": "track-narrow-cap-back",
+      "path": "assets/toy-car-kit/track-narrow-cap-back.glb"
+    },
+    {
+      "name": "track-narrow-cap-front",
+      "path": "assets/toy-car-kit/track-narrow-cap-front.glb"
+    },
+    {
+      "name": "track-narrow-corner-large-ramp",
+      "path": "assets/toy-car-kit/track-narrow-corner-large-ramp.glb"
+    },
+    {
+      "name": "track-narrow-corner-large",
+      "path": "assets/toy-car-kit/track-narrow-corner-large.glb"
+    },
+    {
+      "name": "track-narrow-corner-small-ramp",
+      "path": "assets/toy-car-kit/track-narrow-corner-small-ramp.glb"
+    },
+    {
+      "name": "track-narrow-corner-small",
+      "path": "assets/toy-car-kit/track-narrow-corner-small.glb"
+    },
+    {
+      "name": "track-narrow-curve",
+      "path": "assets/toy-car-kit/track-narrow-curve.glb"
+    },
+    {
+      "name": "track-narrow-looping",
+      "path": "assets/toy-car-kit/track-narrow-looping.glb"
+    },
+    {
+      "name": "track-narrow-straight-bend-large",
+      "path": "assets/toy-car-kit/track-narrow-straight-bend-large.glb"
+    },
+    {
+      "name": "track-narrow-straight-bend",
+      "path": "assets/toy-car-kit/track-narrow-straight-bend.glb"
+    },
+    {
+      "name": "track-narrow-straight-bump-down",
+      "path": "assets/toy-car-kit/track-narrow-straight-bump-down.glb"
+    },
+    {
+      "name": "track-narrow-straight-bump-up",
+      "path": "assets/toy-car-kit/track-narrow-straight-bump-up.glb"
+    },
+    {
+      "name": "track-narrow-straight-hill-beginning",
+      "path": "assets/toy-car-kit/track-narrow-straight-hill-beginning.glb"
+    },
+    {
+      "name": "track-narrow-straight-hill-complete-half",
+      "path": "assets/toy-car-kit/track-narrow-straight-hill-complete-half.glb"
+    },
+    {
+      "name": "track-narrow-straight-hill-complete",
+      "path": "assets/toy-car-kit/track-narrow-straight-hill-complete.glb"
+    },
+    {
+      "name": "track-narrow-straight-hill-end",
+      "path": "assets/toy-car-kit/track-narrow-straight-hill-end.glb"
+    },
+    {
+      "name": "track-narrow-straight-skew-left-side",
+      "path": "assets/toy-car-kit/track-narrow-straight-skew-left-side.glb"
+    },
+    {
+      "name": "track-narrow-straight-skew-left",
+      "path": "assets/toy-car-kit/track-narrow-straight-skew-left.glb"
+    },
+    {
+      "name": "track-narrow-straight-skew-right-side",
+      "path": "assets/toy-car-kit/track-narrow-straight-skew-right-side.glb"
+    },
+    {
+      "name": "track-narrow-straight-skew-right",
+      "path": "assets/toy-car-kit/track-narrow-straight-skew-right.glb"
+    },
+    {
+      "name": "track-narrow-straight",
+      "path": "assets/toy-car-kit/track-narrow-straight.glb"
+    },
+    {
+      "name": "track-narrow",
+      "path": "assets/toy-car-kit/track-narrow.glb"
+    },
+    {
+      "name": "track-road-narrow-cap-back",
+      "path": "assets/toy-car-kit/track-road-narrow-cap-back.glb"
+    },
+    {
+      "name": "track-road-narrow-cap-front",
+      "path": "assets/toy-car-kit/track-road-narrow-cap-front.glb"
+    },
+    {
+      "name": "track-road-narrow-corner-large-ramp",
+      "path": "assets/toy-car-kit/track-road-narrow-corner-large-ramp.glb"
+    },
+    {
+      "name": "track-road-narrow-corner-large",
+      "path": "assets/toy-car-kit/track-road-narrow-corner-large.glb"
+    },
+    {
+      "name": "track-road-narrow-corner-small-ramp",
+      "path": "assets/toy-car-kit/track-road-narrow-corner-small-ramp.glb"
+    },
+    {
+      "name": "track-road-narrow-corner-small",
+      "path": "assets/toy-car-kit/track-road-narrow-corner-small.glb"
+    },
+    {
+      "name": "track-road-narrow-curve",
+      "path": "assets/toy-car-kit/track-road-narrow-curve.glb"
+    },
+    {
+      "name": "track-road-narrow-looping",
+      "path": "assets/toy-car-kit/track-road-narrow-looping.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-bend-large",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-bend-large.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-bend",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-bend.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-bump-down",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-bump-down.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-bump-up",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-bump-up.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-hill-beginning",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-hill-beginning.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-hill-complete-half",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-hill-complete-half.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-hill-complete",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-hill-complete.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-hill-end",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-hill-end.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-skew-left-side",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-skew-left-side.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-skew-left",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-skew-left.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-skew-right-side",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-skew-right-side.glb"
+    },
+    {
+      "name": "track-road-narrow-straight-skew-right",
+      "path": "assets/toy-car-kit/track-road-narrow-straight-skew-right.glb"
+    },
+    {
+      "name": "track-road-narrow-straight",
+      "path": "assets/toy-car-kit/track-road-narrow-straight.glb"
+    },
+    {
+      "name": "track-road-narrow",
+      "path": "assets/toy-car-kit/track-road-narrow.glb"
+    },
+    {
+      "name": "track-road-wide-cap-back",
+      "path": "assets/toy-car-kit/track-road-wide-cap-back.glb"
+    },
+    {
+      "name": "track-road-wide-cap-front",
+      "path": "assets/toy-car-kit/track-road-wide-cap-front.glb"
+    },
+    {
+      "name": "track-road-wide-corner-large-ramp",
+      "path": "assets/toy-car-kit/track-road-wide-corner-large-ramp.glb"
+    },
+    {
+      "name": "track-road-wide-corner-large",
+      "path": "assets/toy-car-kit/track-road-wide-corner-large.glb"
+    },
+    {
+      "name": "track-road-wide-corner-small-ramp",
+      "path": "assets/toy-car-kit/track-road-wide-corner-small-ramp.glb"
+    },
+    {
+      "name": "track-road-wide-corner-small",
+      "path": "assets/toy-car-kit/track-road-wide-corner-small.glb"
+    },
+    {
+      "name": "track-road-wide-curve",
+      "path": "assets/toy-car-kit/track-road-wide-curve.glb"
+    },
+    {
+      "name": "track-road-wide-straight-bend-large",
+      "path": "assets/toy-car-kit/track-road-wide-straight-bend-large.glb"
+    },
+    {
+      "name": "track-road-wide-straight-bend",
+      "path": "assets/toy-car-kit/track-road-wide-straight-bend.glb"
+    },
+    {
+      "name": "track-road-wide-straight-bump-down",
+      "path": "assets/toy-car-kit/track-road-wide-straight-bump-down.glb"
+    },
+    {
+      "name": "track-road-wide-straight-bump-up",
+      "path": "assets/toy-car-kit/track-road-wide-straight-bump-up.glb"
+    },
+    {
+      "name": "track-road-wide-straight-hill-beginning",
+      "path": "assets/toy-car-kit/track-road-wide-straight-hill-beginning.glb"
+    },
+    {
+      "name": "track-road-wide-straight-hill-complete-half",
+      "path": "assets/toy-car-kit/track-road-wide-straight-hill-complete-half.glb"
+    },
+    {
+      "name": "track-road-wide-straight-hill-complete",
+      "path": "assets/toy-car-kit/track-road-wide-straight-hill-complete.glb"
+    },
+    {
+      "name": "track-road-wide-straight-hill-end",
+      "path": "assets/toy-car-kit/track-road-wide-straight-hill-end.glb"
+    },
+    {
+      "name": "track-road-wide-straight-skew-left-side",
+      "path": "assets/toy-car-kit/track-road-wide-straight-skew-left-side.glb"
+    },
+    {
+      "name": "track-road-wide-straight-skew-left",
+      "path": "assets/toy-car-kit/track-road-wide-straight-skew-left.glb"
+    },
+    {
+      "name": "track-road-wide-straight-skew-right-side",
+      "path": "assets/toy-car-kit/track-road-wide-straight-skew-right-side.glb"
+    },
+    {
+      "name": "track-road-wide-straight-skew-right",
+      "path": "assets/toy-car-kit/track-road-wide-straight-skew-right.glb"
+    },
+    {
+      "name": "track-road-wide-straight",
+      "path": "assets/toy-car-kit/track-road-wide-straight.glb"
+    },
+    {
+      "name": "track-road-wide",
+      "path": "assets/toy-car-kit/track-road-wide.glb"
+    },
+    {
+      "name": "track-striped-narrow-cap-back",
+      "path": "assets/toy-car-kit/track-striped-narrow-cap-back.glb"
+    },
+    {
+      "name": "track-striped-narrow-cap-front",
+      "path": "assets/toy-car-kit/track-striped-narrow-cap-front.glb"
+    },
+    {
+      "name": "track-striped-narrow-corner-large-ramp",
+      "path": "assets/toy-car-kit/track-striped-narrow-corner-large-ramp.glb"
+    },
+    {
+      "name": "track-striped-narrow-corner-large",
+      "path": "assets/toy-car-kit/track-striped-narrow-corner-large.glb"
+    },
+    {
+      "name": "track-striped-narrow-corner-small-ramp",
+      "path": "assets/toy-car-kit/track-striped-narrow-corner-small-ramp.glb"
+    },
+    {
+      "name": "track-striped-narrow-corner-small",
+      "path": "assets/toy-car-kit/track-striped-narrow-corner-small.glb"
+    },
+    {
+      "name": "track-striped-narrow-curve",
+      "path": "assets/toy-car-kit/track-striped-narrow-curve.glb"
+    },
+    {
+      "name": "track-striped-narrow-looping",
+      "path": "assets/toy-car-kit/track-striped-narrow-looping.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-bend-large",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-bend-large.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-bend",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-bend.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-bump-down",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-bump-down.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-bump-up",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-bump-up.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-hill-beginning",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-hill-beginning.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-hill-complete-half",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-hill-complete-half.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-hill-complete",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-hill-complete.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-hill-end",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-hill-end.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-skew-left-side",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-skew-left-side.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-skew-left",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-skew-left.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-skew-right-side",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-skew-right-side.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight-skew-right",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight-skew-right.glb"
+    },
+    {
+      "name": "track-striped-narrow-straight",
+      "path": "assets/toy-car-kit/track-striped-narrow-straight.glb"
+    },
+    {
+      "name": "track-striped-narrow",
+      "path": "assets/toy-car-kit/track-striped-narrow.glb"
+    },
+    {
+      "name": "track-striped-wide-cap-back",
+      "path": "assets/toy-car-kit/track-striped-wide-cap-back.glb"
+    },
+    {
+      "name": "track-striped-wide-cap-front",
+      "path": "assets/toy-car-kit/track-striped-wide-cap-front.glb"
+    },
+    {
+      "name": "track-striped-wide-corner-large-ramp",
+      "path": "assets/toy-car-kit/track-striped-wide-corner-large-ramp.glb"
+    },
+    {
+      "name": "track-striped-wide-corner-large",
+      "path": "assets/toy-car-kit/track-striped-wide-corner-large.glb"
+    },
+    {
+      "name": "track-striped-wide-corner-small-ramp",
+      "path": "assets/toy-car-kit/track-striped-wide-corner-small-ramp.glb"
+    },
+    {
+      "name": "track-striped-wide-corner-small",
+      "path": "assets/toy-car-kit/track-striped-wide-corner-small.glb"
+    },
+    {
+      "name": "track-striped-wide-curve",
+      "path": "assets/toy-car-kit/track-striped-wide-curve.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-bend-large",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-bend-large.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-bend",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-bend.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-bump-down",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-bump-down.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-bump-up",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-bump-up.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-hill-beginning",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-hill-beginning.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-hill-complete-half",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-hill-complete-half.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-hill-complete",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-hill-complete.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-hill-end",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-hill-end.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-skew-left-side",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-skew-left-side.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-skew-left",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-skew-left.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-skew-right-side",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-skew-right-side.glb"
+    },
+    {
+      "name": "track-striped-wide-straight-skew-right",
+      "path": "assets/toy-car-kit/track-striped-wide-straight-skew-right.glb"
+    },
+    {
+      "name": "track-striped-wide-straight",
+      "path": "assets/toy-car-kit/track-striped-wide-straight.glb"
+    },
+    {
+      "name": "track-striped-wide",
+      "path": "assets/toy-car-kit/track-striped-wide.glb"
+    },
+    {
+      "name": "track-wide-cap-back",
+      "path": "assets/toy-car-kit/track-wide-cap-back.glb"
+    },
+    {
+      "name": "track-wide-cap-front",
+      "path": "assets/toy-car-kit/track-wide-cap-front.glb"
+    },
+    {
+      "name": "track-wide-corner-large-ramp",
+      "path": "assets/toy-car-kit/track-wide-corner-large-ramp.glb"
+    },
+    {
+      "name": "track-wide-corner-large",
+      "path": "assets/toy-car-kit/track-wide-corner-large.glb"
+    },
+    {
+      "name": "track-wide-corner-small-ramp",
+      "path": "assets/toy-car-kit/track-wide-corner-small-ramp.glb"
+    },
+    {
+      "name": "track-wide-corner-small",
+      "path": "assets/toy-car-kit/track-wide-corner-small.glb"
+    },
+    {
+      "name": "track-wide-curve",
+      "path": "assets/toy-car-kit/track-wide-curve.glb"
+    },
+    {
+      "name": "track-wide-straight-bend-large",
+      "path": "assets/toy-car-kit/track-wide-straight-bend-large.glb"
+    },
+    {
+      "name": "track-wide-straight-bend",
+      "path": "assets/toy-car-kit/track-wide-straight-bend.glb"
+    },
+    {
+      "name": "track-wide-straight-bump-down",
+      "path": "assets/toy-car-kit/track-wide-straight-bump-down.glb"
+    },
+    {
+      "name": "track-wide-straight-bump-up",
+      "path": "assets/toy-car-kit/track-wide-straight-bump-up.glb"
+    },
+    {
+      "name": "track-wide-straight-hill-beginning",
+      "path": "assets/toy-car-kit/track-wide-straight-hill-beginning.glb"
+    },
+    {
+      "name": "track-wide-straight-hill-complete-half",
+      "path": "assets/toy-car-kit/track-wide-straight-hill-complete-half.glb"
+    },
+    {
+      "name": "track-wide-straight-hill-complete",
+      "path": "assets/toy-car-kit/track-wide-straight-hill-complete.glb"
+    },
+    {
+      "name": "track-wide-straight-hill-end",
+      "path": "assets/toy-car-kit/track-wide-straight-hill-end.glb"
+    },
+    {
+      "name": "track-wide-straight-skew-left-side",
+      "path": "assets/toy-car-kit/track-wide-straight-skew-left-side.glb"
+    },
+    {
+      "name": "track-wide-straight-skew-left",
+      "path": "assets/toy-car-kit/track-wide-straight-skew-left.glb"
+    },
+    {
+      "name": "track-wide-straight-skew-right-side",
+      "path": "assets/toy-car-kit/track-wide-straight-skew-right-side.glb"
+    },
+    {
+      "name": "track-wide-straight-skew-right",
+      "path": "assets/toy-car-kit/track-wide-straight-skew-right.glb"
+    },
+    {
+      "name": "track-wide-straight",
+      "path": "assets/toy-car-kit/track-wide-straight.glb"
+    },
+    {
+      "name": "track-wide",
+      "path": "assets/toy-car-kit/track-wide.glb"
+    },
+    {
+      "name": "tree-pine",
+      "path": "assets/toy-car-kit/tree-pine.glb"
+    },
+    {
+      "name": "tree",
+      "path": "assets/toy-car-kit/tree.glb"
+    },
+    {
+      "name": "vehicle-drag-racer",
+      "path": "assets/toy-car-kit/vehicle-drag-racer.glb"
+    },
+    {
+      "name": "vehicle-monster-truck",
+      "path": "assets/toy-car-kit/vehicle-monster-truck.glb"
+    },
+    {
+      "name": "vehicle-racer-low",
+      "path": "assets/toy-car-kit/vehicle-racer-low.glb"
+    },
+    {
+      "name": "vehicle-racer",
+      "path": "assets/toy-car-kit/vehicle-racer.glb"
+    },
+    {
+      "name": "vehicle-speedster",
+      "path": "assets/toy-car-kit/vehicle-speedster.glb"
+    },
+    {
+      "name": "vehicle-suv",
+      "path": "assets/toy-car-kit/vehicle-suv.glb"
+    },
+    {
+      "name": "vehicle-truck",
+      "path": "assets/toy-car-kit/vehicle-truck.glb"
+    },
+    {
+      "name": "vehicle-vintage-racer",
+      "path": "assets/toy-car-kit/vehicle-vintage-racer.glb"
+    },
+    {
+      "name": "wheel-large",
+      "path": "assets/toy-car-kit/wheel-large.glb"
+    },
+    {
+      "name": "wheel-medium",
+      "path": "assets/toy-car-kit/wheel-medium.glb"
+    },
+    {
+      "name": "wheel-small",
+      "path": "assets/toy-car-kit/wheel-small.glb"
+    }
+  ]
+}

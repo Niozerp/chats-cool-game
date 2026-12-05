@@ -1,0 +1,125 @@
+import { describe, it, expect } from 'vitest';
+import { createPlayerState, stepPlayer, clampToBounds, WALK_SPEED } from '../src/player.js';
+import { createInputState, keyboardBackend } from '../src/input.js';
+
+describe('stepPlayer', () => {
+  it('stays still with no input', () => {
+    const p = createPlayerState();
+    stepPlayer(p, createInputState(), 1 / 60);
+    expect(p.x).toBe(0);
+    expect(p.z).toBe(0);
+  });
+
+  it('moves forward at walk speed', () => {
+    const p = createPlayerState();
+    stepPlayer(p, { moveX: 0, moveZ: 1 }, 1, 0);
+    expect(p.z).toBeCloseTo(WALK_SPEED);
+    expect(p.x).toBeCloseTo(0);
+  });
+
+  it('moves backward', () => {
+    const p = createPlayerState();
+    stepPlayer(p, { moveX: 0, moveZ: -1 }, 1, 0);
+    expect(p.z).toBeCloseTo(-WALK_SPEED);
+  });
+
+  it('strafes with cameraYaw 0 means world +x', () => {
+    const p = createPlayerState();
+    stepPlayer(p, { moveX: 1, moveZ: 0 }, 1, 0);
+    expect(p.x).toBeCloseTo(WALK_SPEED);
+    expect(p.z).toBeCloseTo(0);
+  });
+
+  it('rotates input by camera yaw (yaw 90deg: forward becomes +x)', () => {
+    const p = createPlayerState();
+    stepPlayer(p, { moveX: 0, moveZ: 1 }, 1, Math.PI / 2);
+    expect(p.x).toBeCloseTo(WALK_SPEED);
+    expect(p.z).toBeCloseTo(0, 5);
+  });
+
+  it('normalizes diagonal input so it is not faster', () => {
+    const p1 = createPlayerState();
+    stepPlayer(p1, { moveX: 1, moveZ: 1 }, 1, 0);
+    const dist = Math.hypot(p1.x, p1.z);
+    expect(dist).toBeCloseTo(WALK_SPEED);
+  });
+
+  it('turns heading toward movement direction over time, not instantly', () => {
+    const p = createPlayerState(0, 0, Math.PI); // facing backwards
+    stepPlayer(p, { moveX: 0, moveZ: 1 }, 0.01, 0);
+    expect(Math.abs(p.heading - Math.PI)).toBeGreaterThan(0);
+    expect(p.heading).toBeLessThan(Math.PI); // turned partway toward 0
+  });
+
+  it('settles on the exact target heading', () => {
+    const p = createPlayerState(0, 0, Math.PI);
+    for (let i = 0; i < 200; i++) stepPlayer(p, { moveX: 0, moveZ: 1 }, 1 / 60);
+    expect(p.heading).toBeCloseTo(0, 5);
+  });
+});
+
+describe('clampToBounds', () => {
+  const bounds = { minX: -10, maxX: 10, minZ: -5, maxZ: 5 };
+
+  it('clamps outside positions', () => {
+    const p = createPlayerState(99, -99);
+    clampToBounds(p, bounds);
+    expect(p.x).toBe(10);
+    expect(p.z).toBe(-5);
+  });
+
+  it('leaves inside positions alone', () => {
+    const p = createPlayerState(3, -4);
+    clampToBounds(p, bounds);
+    expect(p.x).toBe(3);
+    expect(p.z).toBe(-4);
+  });
+});
+
+describe('keyboardBackend', () => {
+  function fakeWindow() {
+    const listeners = new Map();
+    return {
+      addEventListener: (n, f) => listeners.set(n, f),
+      removeEventListener: (n, f) => listeners.has(n) && listeners.get(n) === f && listeners.delete(n),
+      fire(n, e) { listeners.get(n)?.(e); },
+    };
+  }
+
+  it('W drives forward through the shared state', () => {
+    const state = createInputState();
+    const win = fakeWindow();
+    keyboardBackend(state, win);
+    win.fire('keydown', { code: 'KeyW' });
+    expect(state.moveZ).toBe(1);
+    win.fire('keyup', { code: 'KeyW' });
+    expect(state.moveZ).toBe(0);
+  });
+
+  it('diagonal combines axes', () => {
+    const state = createInputState();
+    const win = fakeWindow();
+    keyboardBackend(state, win);
+    win.fire('keydown', { code: 'KeyW' });
+    win.fire('keydown', { code: 'KeyD' });
+    expect(state.moveZ).toBe(1);
+    expect(state.moveX).toBe(1);
+  });
+
+  it('arrow keys work too', () => {
+    const state = createInputState();
+    const win = fakeWindow();
+    keyboardBackend(state, win);
+    win.fire('keydown', { code: 'ArrowLeft' });
+    expect(state.moveX).toBe(-1);
+  });
+
+  it('blur clears held keys', () => {
+    const state = createInputState();
+    const win = fakeWindow();
+    keyboardBackend(state, win);
+    win.fire('keydown', { code: 'KeyW' });
+    win.fire('blur', {});
+    expect(state.moveZ).toBe(0);
+  });
+});
