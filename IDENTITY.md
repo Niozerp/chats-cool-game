@@ -2,7 +2,7 @@
 
 ## One-liner
 
-A toy-box suburban shooter where the world is a puzzle and your car is a gun platform.
+A toy-box suburban shooter where the world is a puzzle, on foot or behind the wheel.
 
 ## Genre
 
@@ -12,14 +12,14 @@ Shooter + Car Drifter + Puzzler.
 
 1. **Run around** on foot through the suburban neighborhood.
 2. **Find cars** scattered around the map. Each car type handles and shoots differently.
-3. **Drift and shoot** from the car. Shooting while drifting is the skill expression: the car is your aim platform, movement, and puzzle key all at once.
-4. **Solve puzzles.** Targets, switches, structures, and barriers are only reachable or breakable from a moving car. Shoot out of the car to hit them; the puzzle opens a path to the next area or next car.
+3. **Drift and shoot.** Shooting works both on foot and from the car. From the car it's the skill expression: the drift becomes part of the aim, and the car is movement, cover, and gun platform at once. On foot you trade mobility for precision and access to tight spots.
+4. **Solve puzzles.** Targets, switches, structures, and barriers are shootable from foot or car, but the right approach matters: some shots need a moving car's angle or momentum, some need a standing precise shot. The solved puzzle opens a path to the next area or next car.
 
-Loop repeats: explore -> acquire car -> drive/shoot -> puzzle solved -> new area unlocks.
+Loop repeats: explore -> shoot/puzzle on foot or by car -> acquire new car -> new area unlocks.
 
 ## Pillars
 
-1. **The car is the weapon.** Shooting only makes sense from (and out of) a car. On foot you explore; in a car you fight and solve.
+1. **Shoot anywhere.** On foot or in a car, the gun is always live. Cars change how you shoot (angle, speed, drift), not whether you can.
 2. **Drifting is aiming.** Controls should make the drift feel like part of the shot, not a separate driving skill.
 3. **Toy-box readability.** Everything is chunky, colorful, and legible at a glance. A puzzle's solution should be visible before it is understood.
 
@@ -57,11 +57,11 @@ Formats: GLB preferred for three.js (load with GLTFLoader). FBX/OBJ fallbacks ex
 
 ## Puzzle design language
 
-- Puzzles are solved by car-mounted shooting, never by on-foot shooting.
+- Puzzles can be solved from foot or car; some puzzles are tuned so the car's movement (angle, momentum, drift) is what makes the shot possible.
 - Puzzle elements must be visually distinct: color-coded targets, glowing switches, breakable structures.
 - Cars gate puzzles: some targets need a fast car (timing), some need a heavy car (breakable), some need a drifty car (precision while sliding).
 - Locked doors/gates open paths to new cars - cars are both the tool and the reward.
 
 ## Out of scope (for now)
 
-- Multiplayer, character customization, procedural levels, combat on foot.
+- Multiplayer, character customization, procedural levels.
