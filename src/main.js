@@ -353,7 +353,12 @@ loadScaled('character-a', (gltf, scale) => {
 
 // Load the toy car (ticket #3)
 loadScaled('vehicle-suv', (gltf, scale) => {
-  carObj = gltf.scene;
+  carObj = new THREE.Group();
+  // Kenney toy-car-kit GLBs model the nose along -z; game heading 0 faces
+  // +z (ADR-0001 convention). Rotate the model inside a pivot so the mesh
+  // nose matches the physics heading - without this, W visually reverses.
+  gltf.scene.rotation.y = Math.PI;
+  carObj.add(gltf.scene);
   // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
   // ad-hoc setScalar(3) is gone.
   carObj.scale.setScalar(scale);

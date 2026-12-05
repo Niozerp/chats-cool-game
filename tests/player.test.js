@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createPlayerState, stepPlayer, clampToBounds, WALK_SPEED, HEALTH_MAX } from '../src/player.js';
 import { createInputState, keyboardBackend } from '../src/input.js';
+import { createCarState, stepCar } from '../src/carModel.js';
 import { fakeWindow } from './helpers.js';
 
 describe('stepPlayer', () => {
@@ -113,6 +114,38 @@ describe('keyboardBackend', () => {
     win.fire('keydown', { code: 'KeyW' });
     win.fire('blur', {});
     expect(state.moveZ).toBe(0);
+  });
+
+  it('S reads as reverse through the shared state (ticket #13)', () => {
+    const state = createInputState();
+    const win = fakeWindow();
+    keyboardBackend(state, win);
+    win.fire('keydown', { code: 'KeyS' });
+    expect(state.moveZ).toBe(-1);
+    win.fire('keyup', { code: 'KeyS' });
+    expect(state.moveZ).toBe(0);
+  });
+
+  // Ticket #13: W must accelerate the car along its heading and S must
+  // brake then reverse - the full keyboard -> moveZ -> throttle -> stepCar
+  // sign convention in one test.
+  it('W accelerates forward and S reverses through stepCar (ticket #13)', () => {
+    const state = createInputState();
+    const win = fakeWindow();
+    keyboardBackend(state, win);
+    const dt = 1 / 60;
+    const drive = (code, seconds) => {
+      win.fire('keydown', { code });
+      for (let i = 0; i < seconds / dt; i++) stepCar(car, { throttle: state.moveZ, steer: 0 }, dt);
+      win.fire('keyup', { code });
+    };
+    const car = createCarState(0, 0, 0); // heading 0 faces +z
+    drive('KeyW', 1);
+    const forwardVz = car.vz;
+    expect(forwardVz).toBeGreaterThan(1);
+    drive('KeyS', 3); // brake through the forward speed, then reverse
+    expect(car.vz).toBeLessThan(0);
+    expect(Math.abs(car.vz)).toBeLessThan(forwardVz); // reverse cap is lower
   });
 });
 
