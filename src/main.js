@@ -31,6 +31,7 @@ import {
   applyGate,
 } from './puzzle.js';
 import { LEVELS, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from './levels.js';
+import { createMenuState, play, startLevel, leaveLevel, gridEntries } from './menus.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -50,6 +51,63 @@ let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
 function saveProgress() {
   localStorage.setItem(PROGRESS_KEY, serializeProgress(progress));
 }
+
+// Menus (ticket #15): the screen machine is pure (src/menus.js); the shell
+// renders the DOM overlays and forwards clicks. The sim only steps while a
+// Level is being played.
+let menu = createMenuState();
+const titleEl = document.getElementById('title-screen');
+const selectEl = document.getElementById('level-select');
+const gridEl = document.getElementById('level-grid');
+const leaveEl = document.getElementById('leave-level');
+
+function renderMenu() {
+  document.body.dataset.screen = menu.screen;
+  titleEl.hidden = menu.screen !== 'title';
+  selectEl.hidden = menu.screen !== 'select';
+  leaveEl.hidden = menu.screen !== 'playing';
+  if (menu.screen === 'select') {
+    gridEl.textContent = '';
+    // Grid entries come from the levels module's progress record (persisted
+    // in local storage), so locked/completed states survive a reload.
+    for (const entry of gridEntries(LEVELS, progress)) {
+      const btn = document.createElement('button');
+      btn.textContent =
+        entry.status === 'locked' ? `${entry.title} (Locked)`
+        : entry.status === 'completed' ? `${entry.title} (Completed)`
+        : entry.title;
+      btn.disabled = !entry.startable;
+      btn.addEventListener('click', () => startLevelById(entry.id));
+      gridEl.appendChild(btn);
+    }
+  }
+}
+
+function startLevelById(levelId) {
+  menu = startLevel(menu, levelId);
+  // Fresh run of the chosen Level: bodies back to its spawns, on foot.
+  player.x = areaConfig.playerSpawn.x;
+  player.z = areaConfig.playerSpawn.z;
+  player.heading = 0;
+  car.x = areaConfig.carSpawn.x;
+  car.z = areaConfig.carSpawn.z;
+  car.heading = 0;
+  car.vx = 0;
+  car.vz = 0;
+  driving = false;
+  viewYaw = 0;
+  renderMenu();
+}
+
+document.getElementById('play').addEventListener('click', () => {
+  menu = play(menu);
+  renderMenu();
+});
+leaveEl.addEventListener('click', () => {
+  menu = leaveLevel(menu);
+  renderMenu();
+});
+renderMenu();
 
 // Area config fails loudly with named errors if the data is bad (ticket #5)
 const areaErrors = validateAreaConfig(areaConfig);
@@ -408,6 +466,9 @@ function frame(now) {
   // Pointer lock state is read once per frame (ticket #10). NOTE: despite
   // the name history, this is pointer-lock state, not aiming.
   const pointerLocked = desktop.locked();
+  // The sim only runs while a Level is being played (ticket #15); menu
+  // screens freeze the world and drop any accumulated time.
+  if (menu.screen !== 'playing') acc = 0;
   while (acc >= FIXED_DT) {
     // Gate blocking (ticket #5): the closed gate stops bodies that try to
     // cross it; once solved, it never blocks.
@@ -581,6 +642,11 @@ window.__game = {
   areaConfig,
   get level() { return level; },
   get progress() { return progress; },
+  get screen() { return menu.screen; },
+  get menu() { return menu; },
+  startLevelById,
+  openLevelSelect() { menu = play(menu); renderMenu(); },
+  leaveLevelToSelect() { menu = leaveLevel(menu); renderMenu(); },
   get levelCompleted() { return levelCompleted; },
   get driving() { return driving; },
   get pointerLocked() { return desktop.locked(); },

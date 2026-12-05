@@ -74,6 +74,74 @@
       user-select: none;
       pointer-events: none;
     }
+    /* Menu overlays (ticket #15): title screen and Level Select grid, DOM
+       layers over the canvas. Both are plain buttons so touch and mouse
+       behave identically, sized at 56px+ for mobile touch targets. */
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      background: rgba(10, 20, 30, 0.62);
+      color: #fff;
+      font-family: sans-serif;
+      user-select: none;
+      z-index: 10;
+    }
+    .screen[hidden] { display: none; }
+    .screen h1 { margin: 0; font-size: 32px; text-align: center; }
+    .screen h2 { margin: 0; font-size: 24px; }
+    .screen button {
+      min-width: 200px;
+      min-height: 56px;
+      padding: 12px 28px;
+      border-radius: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font: bold 20px sans-serif;
+      touch-action: manipulation;
+    }
+    .screen button:disabled {
+      opacity: 0.45;
+      font-weight: normal;
+    }
+    #level-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: min(420px, 86vw);
+    }
+    #level-grid button { width: 100%; }
+    /* Leave button (ticket #15): exits a Level back to the grid, top left,
+       only visible while playing. */
+    #leave-level {
+      position: fixed;
+      left: 24px;
+      top: 16px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.45);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      font: bold 15px sans-serif;
+      min-height: 44px;
+      touch-action: manipulation;
+      user-select: none;
+      z-index: 5;
+    }
+    #leave-level[hidden] { display: none; }
+    /* HUD elements stay out of the way while a menu screen is up. */
+    body:not([data-screen="playing"]) #stick,
+    body:not([data-screen="playing"]) #fire,
+    body:not([data-screen="playing"]) #action,
+    body:not([data-screen="playing"]) #hud,
+    body:not([data-screen="playing"]) #objective {
+      display: none !important;
+    }
     /* Rotate prompt removed (user-set 2026-12-05): the game plays in both
        portrait and landscape; no rotation required. */
   </style>
@@ -84,6 +152,17 @@
   <button id="action"></button>
   <div id="hud"></div>
   <div id="objective"></div>
+  <!-- Menu overlays (ticket #15): title screen, Level Select grid, and the
+       in-level Leave button. -->
+  <div id="title-screen" class="screen">
+    <h1>Blink and It's Over</h1>
+    <button id="play">Play</button>
+  </div>
+  <div id="level-select" class="screen" hidden>
+    <h2>Levels</h2>
+    <div id="level-grid"></div>
+  </div>
+  <button id="leave-level" hidden>Leave</button>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

@@ -1,0 +1,70 @@
+// Logic layer: menu screen state and Level Select grid derivation
+// (ticket #15). Pure - no three.js and no DOM, so the shell renders whatever
+// this module decides and tests drive it headless.
+
+/**
+ * @typedef {{ screen: 'title'|'select'|'playing', levelId: string|null }} MenuState
+ */
+
+/**
+ * Boot state: the title screen, no level held.
+ * @returns {MenuState}
+ */
+export function createMenuState() {
+  return { screen: 'title', levelId: null };
+}
+
+/**
+ * The title screen's Play button: opens the Level Select grid.
+ * @param {MenuState} state
+ * @returns {MenuState}
+ */
+export function play(state) {
+  return { screen: 'select', levelId: null };
+}
+
+/**
+ * Selecting a level in the grid starts it.
+ * @param {MenuState} state
+ * @param {string} levelId
+ * @returns {MenuState}
+ */
+export function startLevel(state, levelId) {
+  return { screen: 'playing', levelId };
+}
+
+/**
+ * Leaving a level returns to the grid; no level stays held.
+ * @param {MenuState} state
+ * @returns {MenuState}
+ */
+export function leaveLevel(state) {
+  return { screen: 'select', levelId: null };
+}
+
+/**
+ * Grid status for one level from a progress record: completed beats
+ * unlocked, anything else (unknown id included) is locked.
+ * @param {import('./levels.js').ProgressRecord} record
+ * @param {string} levelId
+ * @returns {'completed'|'unlocked'|'locked'}
+ */
+export function levelEntryStatus(record, levelId) {
+  if (record.completed.includes(levelId)) return 'completed';
+  if (record.unlocked.includes(levelId)) return 'unlocked';
+  return 'locked';
+}
+
+/**
+ * One entry per level, in order, with its grid status. Locked entries are
+ * not startable; unlocked and completed are.
+ * @param {import('./levels.js').Level[]} levels
+ * @param {import('./levels.js').ProgressRecord} record
+ * @returns {Array<{id: string, title: string, status: 'completed'|'unlocked'|'locked', startable: boolean}>}
+ */
+export function gridEntries(levels, record) {
+  return levels.map((level) => {
+    const status = levelEntryStatus(record, level.id);
+    return { id: level.id, title: level.title, status, startable: status !== 'locked' };
+  });
+}
