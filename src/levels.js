@@ -11,6 +11,7 @@ import {
   chainSideLayout,
 } from './levelLayouts.js';
 import { validateChain } from './levelChains.js';
+import { generateLevel, DEFAULT_WORLD_SEED } from './generator.js';
 
 /**
  * @typedef {{ id: string, title: string, config: import('./puzzle.js').AreaConfig,
@@ -20,29 +21,48 @@ import { validateChain } from './levelChains.js';
  * @typedef {Level & { spine: ChainArea[], sideArea: ChainArea|null }} ChainLevel
  * @type {Level[]}
  */
-export const LEVELS = [
+
+/**
+ * How many Levels the shipped game flow serves: the hand-authored tutorial
+ * plus a deterministic chain of generated Levels from the world seed.
+ * (Infinite generation and seed persistence are later tickets; this many
+ * generated Levels are built eagerly at load, all passing the four checks.)
+ */
+const GENERATED_LEVEL_COUNT = 8;
+
+/** The hand-authored Levels. Level 1 (the tutorial Slice) is never
+ * generated; generation starts at Level 2 (spec #19). The hand-authored
+ * park and chain layouts stay in levelLayouts.js as reference content. */
+const HAND_AUTHORED_LEVELS = [
   {
     id: 'level-1',
     title: 'The Street',
     config: streetLayout.areaConfig,
     layout: streetLayout,
   },
-  {
-    id: 'level-2',
-    title: 'The Park',
-    config: parkLayout.areaConfig,
-    layout: parkLayout,
-  },
-  {
-    id: 'level-3',
-    title: 'The Long Street',
-    spine: [
-      { config: chainStreetLayout.areaConfig, layout: chainStreetLayout },
-      { config: chainParkLayout.areaConfig, layout: chainParkLayout },
-    ],
-    sideArea: { config: chainSideLayout.areaConfig, layout: chainSideLayout },
-  },
 ];
+
+/**
+ * The generated chain: Level index i is generated from the world seed with
+ * the Cars the player owns entering it - ownership grows as earlier Levels'
+ * reward Gates are solved, so Ceiling-raising rewards appear exactly where
+ * the ramp demands them.
+ * @param {string|number} seed
+ * @param {number} count
+ * @returns {Level[]}
+ */
+function generatedLevels(seed, count) {
+  const levels = [];
+  let ownedCars = 0;
+  for (let levelIndex = 1; levelIndex <= count; levelIndex++) {
+    const level = generateLevel(seed, levelIndex, ownedCars);
+    ownedCars += level.spine.filter((area) => area.gateReward).length;
+    levels.push(level);
+  }
+  return levels;
+}
+
+export const LEVELS = [...HAND_AUTHORED_LEVELS, ...generatedLevels(DEFAULT_WORLD_SEED, GENERATED_LEVEL_COUNT)];
 
 /**
  * The Areas of a Level, normalized: a single-Area Level yields itself as a

@@ -1,0 +1,236 @@
+// Logic layer: the seeded Generator (ticket #22). Pure, no three.js and no
+// DOM. generateLevel(seed, levelIndex, ownedCars) -> a chain-shaped Level
+// ({ id, title, spine, sideArea: null }) built only from kit vocabulary at
+// the street bounds scale. Deterministic: every number comes from a seeded
+// RNG derived from (seed, levelIndex, attempt) - the seeded source is the
+// only source of randomness anywhere in the generation path.
+// A candidate is checked against all four guarantees; a failing candidate is
+// re-rolled from a seed-derived sub-seed with bounded retries, and exhausted
+// retries raise a loud GenerationError (never a silent fallback).
+//
+// Layout: the world is a street strip along z; each Spine Area is one chunk
+// (20 x 40 m, the street bounds scale) whose road runs along z per the
+// existing convention. Spawns, puzzle target and Gate sit on the chunk's
+// centerline; dressed props stay in the side lanes (|x| >= 5) so every
+// spawn-to-gate/target sightline is clear by construction.
+//
+// Difficulty: requirement types are emitted in tier order
+// (standing-shot -> timing -> drift-precision, then the tier repeats) so no
+// type repeats before its tier completes, and the Spine total exactly meets
+// requiredSpineScore(levelIndex) - extra difficulty never comes from
+// hits-padding beyond the absorbing remainder. Every Area scores at most
+// CEILING_ON_FOOT, so the Spine is solvable on foot; the final Gate grants
+// a Car archetype exactly when the next Level's requirement exceeds the
+// current Ceiling.
+
+import {
+  REQUIREMENT_SCORE,
+  requiredSpineScore,
+  ceilingForOwnedCars,
+  checkLevel,
+} from './generationRules.js';
+
+/** Bounded retries before generation fails loudly (never a silent fallback). */
+export const MAX_GENERATION_ATTEMPTS = 8;
+
+/** The world seed the shipped game flow generates from (persistence and a
+ * seed UI are later tickets; one deterministic world ships for now). */
+export const DEFAULT_WORLD_SEED = 'blink-world-v1';
+
+/** Named generation failure: exhausted retries surface as this, loud. */
+export class GenerationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'GenerationError';
+  }
+}
+
+/**
+ * @typedef {import('./generationRules.js').RequirementType} RequirementType
+ * @typedef {import('./generationRules.js').CarArchetype} CarArchetype
+ * @typedef {import('./generationRules.js').ScoredArea} ScoredArea
+ * @typedef {import('./levels.js').Level & { spine: ScoredArea[], sideArea: ScoredArea|null }} GeneratedLevel
+ */
+
+// ---- seeded RNG (xmur3 string hash -> mulberry32 stream) ----
+
+function xmur3(str) {
+  let h = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return function () {
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return (h ^= h >>> 16) >>> 0;
+  };
+}
+
+function mulberry32(a) {
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The RNG stream for one generation attempt: a sub-seed derived from the
+ * world seed, the Level index and the retry attempt. */
+function rngFor(seed, levelIndex, attempt) {
+  const seedHash = xmur3(String(seed));
+  return mulberry32((seedHash() ^ Math.imul(levelIndex + 1, 0x9e3779b9) ^ Math.imul(attempt + 1, 0x85ebca6b)) >>> 0);
+}
+
+/** Uniform integer in [0, n). */
+function rngInt(rng, n) {
+  return Math.floor(rng() * n);
+}
+
+// ---- layout vocabulary (kit names only, per generationRules.KIT_VOCABULARY) ----
+
+const LANDMARK_NAMES = ['tree-pine', 'tree-large', 'lightPostModern', 'bench', 'planter', 'barrel'];
+const DRESSING_NAMES = ['fence', 'tree-small', 'bench-short'];
+const ROAD_TILE = 'roadStraight';
+const TIER = ['standing-shot', 'timing', 'drift-precision'];
+const ARCHETYPES = ['fast', 'heavy', 'drifty'];
+
+// Chunk geometry: 20 x 40 m street-scale chunks butted along z, road on the
+// centerline, spawns/target/Gate on the centerline, props in the side lanes.
+const CHUNK_WIDTH = 20;
+const CHUNK_LENGTH = 40;
+const LANE_INNER = 5; // props never closer to the centerline than this
+const LANE_OUTER = 9;
+
+/**
+ * One Spine Area: a dressed street chunk with its own puzzle and Gate at
+ * the far seam. `side` picks the lane, `rng` dresses it.
+ * @returns {ScoredArea}
+ */
+function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded) {
+  const z0 = chunkIndex * CHUNK_LENGTH;
+  const zMid = z0 + 14;
+  const zFar = z0 + 30;
+  const landmarks = [];
+  for (const z of [z0 + 8, zMid, z0 + 34]) {
+    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
+    const name = LANDMARK_NAMES[rngInt(rng, LANDMARK_NAMES.length)];
+    landmarks.push({ name, x: lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)), z });
+  }
+  const dressing = [];
+  for (const z of [z0 + 4, z0 + 22, z0 + 37]) {
+    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
+    const name = DRESSING_NAMES[rngInt(rng, DRESSING_NAMES.length)];
+    dressing.push({ name, x: lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)), z });
+  }
+  const targets = [
+    { name: 'target-large', x: -6, z: z0 + 10 + rngInt(rng, 20) },
+    { name: 'target-large', x: 6, z: z0 + 10 + rngInt(rng, 20) },
+  ];
+  const areaConfig = {
+    playerSpawn: { x: 0, z: z0 + 4 },
+    carSpawn: { x: 4, z: z0 + 6 },
+    puzzleTarget: { x: 0, z: zFar, hitsNeeded },
+    gate: { x1: -CHUNK_WIDTH / 2, z1: z0 + CHUNK_LENGTH, x2: CHUNK_WIDTH / 2, z2: z0 + CHUNK_LENGTH },
+  };
+  return {
+    config: areaConfig,
+    layout: {
+      bounds: { minX: -CHUNK_WIDTH / 2, maxX: CHUNK_WIDTH / 2, minZ: z0, maxZ: z0 + CHUNK_LENGTH },
+      roadTile: ROAD_TILE,
+      props: [...landmarks, ...dressing],
+      targets,
+      areaConfig,
+    },
+    requirements: [requirementType],
+  };
+}
+
+/**
+ * Distribute the ramp remainder (a multiple of 0.5 score) as extra hits on
+ * the non-drift Areas - one hit is half a point, capped so no Area's score
+ * passes CEILING_ON_FOOT (standing-shot caps at 5 hits, timing at 3).
+ * @param {RequirementType[]} types the Spine's requirement types in order
+ * @param {number} remainder leftover score after the tier weights
+ * @returns {number[]} hitsNeeded per Area, same order as `types`
+ */
+function hitsPerArea(types, remainder) {
+  const hits = types.map(() => 1);
+  let halfPoints = Math.round(remainder * 2);
+  const CAP_HITS = { 'standing-shot': 5, timing: 3, 'drift-precision': 1 };
+  for (let i = 0; i < types.length && halfPoints > 0; i++) {
+    const cap = CAP_HITS[types[i]];
+    const add = Math.min(cap - hits[i], halfPoints);
+    if (add > 0) {
+      hits[i] += add;
+      halfPoints -= add;
+    }
+  }
+  return hits;
+}
+
+/**
+ * Build one candidate Level for (seed, levelIndex, ownedCars) from the
+ * attempt's RNG stream. The Spine total exactly meets the Level's required
+ * score: tier-order requirement weights first, the 0.5-step remainder
+ * absorbed as extra hits on standing/timing Areas.
+ * @returns {GeneratedLevel}
+ */
+function buildCandidate(rng, seed, levelIndex, ownedCars) {
+  const required = requiredSpineScore(levelIndex);
+  const types = [];
+  let weightSum = 0;
+  for (let i = 0; weightSum + REQUIREMENT_SCORE[TIER[i % 3]] <= required; i++) {
+    const type = TIER[i % 3];
+    types.push(type);
+    weightSum += REQUIREMENT_SCORE[type];
+  }
+  const hits = hitsPerArea(types, required - weightSum);
+  const spine = types.map((type, i) => buildSpineArea(rng, i, type, hits[i]));
+
+  // Gate-driven unlocks: when the next Level's requirement exceeds the
+  // Ceiling the player can currently complete, this Spine's final Gate
+  // rewards the next Car archetype in the closed three-archetype set.
+  const needsCar = requiredSpineScore(levelIndex + 1) > ceilingForOwnedCars(ownedCars);
+  if (needsCar && spine.length > 0) {
+    spine[spine.length - 1].gateReward = ARCHETYPES[ownedCars % ARCHETYPES.length];
+  }
+  return {
+    id: `level-${levelIndex + 1}`,
+    title: `Generated Street ${levelIndex}`,
+    spine,
+    sideArea: null,
+  };
+}
+
+/**
+ * Generate a Spine-only Level: pure function of seed, levelIndex and
+ * ownedCars. Deterministic; a failing candidate re-rolls from a seed-derived
+ * sub-seed with bounded retries; exhausted retries raise a loud
+ * GenerationError carrying the last check errors.
+ * @param {string|number} seed the world seed
+ * @param {number} levelIndex zero-based index into the Level list (>= 1: Level 1 stays hand-authored)
+ * @param {number} ownedCars how many Car archetypes the player owns entering the Level
+ * @param {{ failureProbe?: (level: GeneratedLevel) => string[] }} [options]
+ *   failureProbe: test hook - when given, it replaces checkLevel as the
+ *   candidate gate so forced-fail scenarios can exercise retry exhaustion.
+ * @returns {GeneratedLevel}
+ */
+export function generateLevel(seed, levelIndex, ownedCars, options = {}) {
+  const gate = options.failureProbe ?? ((level) => checkLevel(level, {
+    ownedCars,
+    previousTotal: requiredSpineScore(levelIndex - 1),
+  }));
+  let lastErrors = ['generation: no candidate was built'];
+  for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
+    const rng = rngFor(seed, levelIndex, attempt);
+    const candidate = buildCandidate(rng, seed, levelIndex, ownedCars);
+    lastErrors = gate(candidate);
+    if (Array.isArray(lastErrors) && lastErrors.length === 0) return candidate;
+  }
+  throw new GenerationError(
+    `generation failed for seed "${seed}" level ${levelIndex} after ${MAX_GENERATION_ATTEMPTS} attempts: ${lastErrors.join('; ')}`
+  );
+}
