@@ -1,4 +1,4 @@
-# Chat's Cool Game - Identity Doc
+# Blink and It's Over - Identity Doc
 
 ## One-liner
 
@@ -33,6 +33,7 @@ Loop repeats: explore -> shoot/puzzle on foot or by car -> acquire new car -> ne
 
 | Kit | Use |
 | --- | --- |
+| [Blaster Kit](https://kenney.nl/assets/blaster-kit) (40 assets, v2.1, some animated) | The guns. All blasters (on foot and car-mounted), foam darts/bullets, clips, scopes, silencers, grenades, breakable targets, crates. |
 | [Toy Car Kit](https://kenney.nl/assets/toy-car-kit) (100 assets, v1.2) | Player cars, ramps, loops, track pieces, gates, item pickups. The shooter/drifter vehicles and stunt geometry. |
 | [City Kit (Suburban)](https://kenney.nl/assets/city-kit-suburban) (40 assets, v2.0) | The world: buildings A-U, fences, driveways, paths, trees, planters. Puzzle props get built from these. |
 | [Blocky Characters](https://kenney.nl/assets/blocky-characters) | Player character (on foot), NPCs, and any animated characters. |

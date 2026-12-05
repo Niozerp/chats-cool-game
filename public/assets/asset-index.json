@@ -1209,6 +1209,168 @@
       "path": "assets/3d-road-tiles/roadTile_302.gltf"
     }
   ],
+  "blaster-kit": [
+    {
+      "name": "blaster-a",
+      "path": "assets/blaster-kit/blaster-a.glb"
+    },
+    {
+      "name": "blaster-b",
+      "path": "assets/blaster-kit/blaster-b.glb"
+    },
+    {
+      "name": "blaster-c",
+      "path": "assets/blaster-kit/blaster-c.glb"
+    },
+    {
+      "name": "blaster-d",
+      "path": "assets/blaster-kit/blaster-d.glb"
+    },
+    {
+      "name": "blaster-e",
+      "path": "assets/blaster-kit/blaster-e.glb"
+    },
+    {
+      "name": "blaster-f",
+      "path": "assets/blaster-kit/blaster-f.glb"
+    },
+    {
+      "name": "blaster-g",
+      "path": "assets/blaster-kit/blaster-g.glb"
+    },
+    {
+      "name": "blaster-h",
+      "path": "assets/blaster-kit/blaster-h.glb"
+    },
+    {
+      "name": "blaster-i",
+      "path": "assets/blaster-kit/blaster-i.glb"
+    },
+    {
+      "name": "blaster-j",
+      "path": "assets/blaster-kit/blaster-j.glb"
+    },
+    {
+      "name": "blaster-k",
+      "path": "assets/blaster-kit/blaster-k.glb"
+    },
+    {
+      "name": "blaster-l",
+      "path": "assets/blaster-kit/blaster-l.glb"
+    },
+    {
+      "name": "blaster-m",
+      "path": "assets/blaster-kit/blaster-m.glb"
+    },
+    {
+      "name": "blaster-n",
+      "path": "assets/blaster-kit/blaster-n.glb"
+    },
+    {
+      "name": "blaster-o",
+      "path": "assets/blaster-kit/blaster-o.glb"
+    },
+    {
+      "name": "blaster-p",
+      "path": "assets/blaster-kit/blaster-p.glb"
+    },
+    {
+      "name": "blaster-q",
+      "path": "assets/blaster-kit/blaster-q.glb"
+    },
+    {
+      "name": "blaster-r",
+      "path": "assets/blaster-kit/blaster-r.glb"
+    },
+    {
+      "name": "bullet-foam-thick",
+      "path": "assets/blaster-kit/bullet-foam-thick.glb"
+    },
+    {
+      "name": "bullet-foam-tip-thick",
+      "path": "assets/blaster-kit/bullet-foam-tip-thick.glb"
+    },
+    {
+      "name": "bullet-foam-tip",
+      "path": "assets/blaster-kit/bullet-foam-tip.glb"
+    },
+    {
+      "name": "bullet-foam",
+      "path": "assets/blaster-kit/bullet-foam.glb"
+    },
+    {
+      "name": "clip-large",
+      "path": "assets/blaster-kit/clip-large.glb"
+    },
+    {
+      "name": "clip-small",
+      "path": "assets/blaster-kit/clip-small.glb"
+    },
+    {
+      "name": "crate-medium",
+      "path": "assets/blaster-kit/crate-medium.glb"
+    },
+    {
+      "name": "crate-small",
+      "path": "assets/blaster-kit/crate-small.glb"
+    },
+    {
+      "name": "crate-wide",
+      "path": "assets/blaster-kit/crate-wide.glb"
+    },
+    {
+      "name": "grenade-a",
+      "path": "assets/blaster-kit/grenade-a.glb"
+    },
+    {
+      "name": "grenade-b",
+      "path": "assets/blaster-kit/grenade-b.glb"
+    },
+    {
+      "name": "scope-large-a",
+      "path": "assets/blaster-kit/scope-large-a.glb"
+    },
+    {
+      "name": "scope-large-b",
+      "path": "assets/blaster-kit/scope-large-b.glb"
+    },
+    {
+      "name": "scope-small",
+      "path": "assets/blaster-kit/scope-small.glb"
+    },
+    {
+      "name": "silencer-larger",
+      "path": "assets/blaster-kit/silencer-larger.glb"
+    },
+    {
+      "name": "silencer-small",
+      "path": "assets/blaster-kit/silencer-small.glb"
+    },
+    {
+      "name": "smoke",
+      "path": "assets/blaster-kit/smoke.glb"
+    },
+    {
+      "name": "target-detail",
+      "path": "assets/blaster-kit/target-detail.glb"
+    },
+    {
+      "name": "target-fragment-large",
+      "path": "assets/blaster-kit/target-fragment-large.glb"
+    },
+    {
+      "name": "target-fragment-small",
+      "path": "assets/blaster-kit/target-fragment-small.glb"
+    },
+    {
+      "name": "target-large",
+      "path": "assets/blaster-kit/target-large.glb"
+    },
+    {
+      "name": "target-small",
+      "path": "assets/blaster-kit/target-small.glb"
+    }
+  ],
   "blocky-characters": [
     {
       "name": "character-a",
