@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computePixelRatio, isPortrait, MAX_PIXEL_RATIO } from '../src/mobile.js';
+import { computePixelRatio, MAX_PIXEL_RATIO } from '../src/mobile.js';
 
 describe('computePixelRatio', () => {
   it('caps device pixel ratio at MAX_PIXEL_RATIO', () => {
@@ -19,12 +19,13 @@ describe('computePixelRatio', () => {
   });
 });
 
-describe('isPortrait', () => {
-  it('is true when height exceeds width', () => {
-    expect(isPortrait(390, 844)).toBe(true);
-  });
-  it('is false for landscape and square', () => {
-    expect(isPortrait(844, 390)).toBe(false);
-    expect(isPortrait(500, 500)).toBe(false);
+describe('loadAssetIndex standalone branch', () => {
+  it('uses the inlined manifest without fetching', async () => {
+    const { loadAssetIndex } = await import('../src/assetIndex.js');
+    globalThis.__STANDALONE_ASSETS__ = { fence: 'data:application/octet-stream;base64,AAA' };
+    const assets = await loadAssetIndex();
+    expect(assets.resolve('fence')).toBe('data:application/octet-stream;base64,AAA');
+    expect(() => assets.resolve('nope')).toThrow(/Unknown asset/);
+    delete globalThis.__STANDALONE_ASSETS__;
   });
 });

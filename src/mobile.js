@@ -10,8 +10,3 @@ export function computePixelRatio(dpr) {
   if (!Number.isFinite(n) || n < 1) return 1;
   return Math.min(n, MAX_PIXEL_RATIO);
 }
-
-/** Portrait means taller than wide; square counts as not portrait. */
-export function isPortrait(width, height) {
-  return height > width;
-}

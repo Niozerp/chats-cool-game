@@ -29,7 +29,7 @@ import {
   objectiveText,
   applyGate,
 } from './puzzle.js';
-import { computePixelRatio, isPortrait } from './mobile.js';
+import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BOUNDS, roadTiles, props, targets, areaConfig } from './streetLayout.js';
@@ -280,20 +280,11 @@ loader.load(
   (err) => console.error('failed to load vehicle-suv:', err)
 );
 
-// Rotate prompt (ticket #6): portrait phones see an overlay telling the
-// player to rotate; landscape plays normally.
-const rotateEl = document.getElementById('rotate');
-function updateOrientation() {
-  if (rotateEl) rotateEl.style.display = isPortrait(innerWidth, innerHeight) ? 'flex' : 'none';
-}
-
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  updateOrientation();
 });
-updateOrientation();
 
 function shortestAngle(from, to) {
   let diff = to - from;

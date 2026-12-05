@@ -74,29 +74,11 @@
       user-select: none;
       pointer-events: none;
     }
-    /* Rotate prompt (ticket #6): portrait phones are told to rotate. */
-    #rotate {
-      position: fixed;
-      inset: 0;
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      background: rgba(0, 0, 0, 0.85);
-      color: #fff;
-      font: bold 20px sans-serif;
-      z-index: 10;
-      user-select: none;
-    }
-    #rotate .icon { font-size: 48px; }
+    /* Rotate prompt removed (user-set 2026-12-05): the game plays in both
+       portrait and landscape; no rotation required. */
   </style>
 </head>
 <body>
-  <div id="rotate">
-    <div class="icon" aria-hidden="true">⟳</div>
-    <div>Rotate your phone to play</div>
-  </div>
   <div id="stick"></div>
   <div id="fire"></div>
   <button id="action"></button>

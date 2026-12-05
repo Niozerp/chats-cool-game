@@ -36,10 +36,17 @@ export function createAssetIndex(manifest) {
 }
 
 /**
- * Fetch + parse the generated manifest from the public root.
+ * Fetch + parse the generated manifest from the public root. In the
+ * standalone single-file build the manifest is pre-inlined as data URIs on
+ * globalThis, so no fetch happens (file:// pages cannot fetch).
  * @returns {Promise<ReturnType<typeof createAssetIndex>>}
  */
 export async function loadAssetIndex() {
+  if (globalThis.__STANDALONE_ASSETS__) {
+    const flat = globalThis.__STANDALONE_ASSETS__; // { name: dataUri }
+    const entries = Object.entries(flat).map(([name, path]) => ({ name, path }));
+    return createAssetIndex({ standalone: entries });
+  }
   const res = await fetch('assets/asset-index.json');
   if (!res.ok) {
     throw new Error(`asset-index.json not found (${res.status}); run 'npm run generate:asset-index'`);

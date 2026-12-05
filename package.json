@@ -8,7 +8,7 @@
     "generate:asset-index": "node scripts/generate-asset-index.mjs",
     "prebuild": "npm run generate:asset-index",
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build-standalone.mjs",
     "preview": "vite preview"
   },
   "keywords": [],
