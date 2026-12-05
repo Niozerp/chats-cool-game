@@ -71,4 +71,6 @@ Download all kits and store their GLB assets in the repo under `public/assets/<k
 
 ## Out of scope (for now)
 
-- Multiplayer, character customization, procedural levels.
+- Multiplayer, character customization.
+
+Procedural levels moved into scope (see docs/procedural-rules.md and ADR-0002): Levels are generated from a Seed as the player plays, with validator guarantees.
