@@ -286,3 +286,22 @@ export function checkBudgetCompliant(config, context = {}) {
   }
   return errors;
 }
+
+/**
+ * All four guarantees against one Level, in the rule set's order; the
+ * named errors of every failing check are concatenated. An empty array
+ * means the Level may be shown - the Generator re-rolls until it gets one
+ * (#22), and the shell refuses to boot a shipped Level that fails.
+ * context is handed to each check unchanged; each reads what it needs.
+ * @param {import('./levels.js').LevelConfig} config
+ * @param {GuaranteeContext} [context]
+ * @returns {string[]}
+ */
+export function validateLevelGuarantees(config, context = {}) {
+  return [
+    ...checkSolvableWithOwnedCars(config, context),
+    ...checkGateVisibleFromSpawn(config, context),
+    ...checkBudgetCompliant(config, context),
+    ...checkEscalatingMovement(config, context),
+  ];
+}

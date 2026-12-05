@@ -67,6 +67,7 @@ export const areaConfig = {
   playerSpawn: { x: 0, z: 0 },
   carSpawn: { x: 4, z: -8 },
   puzzleTarget: { x: 0, z: 14, hitsNeeded: 3 },
+  requirementType: 'standing-shot',
   gate: { x1: -8, z1: 17, x2: 8, z2: 17 },
   // Ticket #20: the layout the shell used to hard-code for this street now
   // rides on the Area as data, so any Level's Areas are rendered the same
@@ -96,6 +97,7 @@ export const blockOne = {
   playerSpawn: { x: 0, z: -14 },
   carSpawn: { x: 4, z: -8 },
   puzzleTarget: { x: 0, z: 8, hitsNeeded: 2 },
+  requirementType: 'standing-shot',
   gate: { x1: -10, z1: 16, x2: 10, z2: 16 },
   road: roadTilesFor(ROAD_TILE_M, blockOneBounds),
   props: [
@@ -126,6 +128,11 @@ export const blockTwo = {
   // Off the centreline on purpose: once Gate 1 is open the whole block is
   // in line of sight from Area 1, and the ring should ask to be approached.
   puzzleTarget: { x: -3, z: 40, hitsNeeded: 3 },
+  // Both Blocks are standing shots on purpose: the player owns no Car
+  // archetype yet at Level 2, so timing/drift puzzles would be unsolvable
+  // (CHECK_SOLVABLE_WITH_OWNED_CARS) - the on-foot tier is standing shots
+  // only, so the no-repeat rule lets the two Areas share the type.
+  requirementType: 'standing-shot',
   gate: { x1: -10, z1: 52, x2: 10, z2: 52 },
   road: roadTilesFor(ROAD_TILE_M, blockTwoBounds),
   props: [

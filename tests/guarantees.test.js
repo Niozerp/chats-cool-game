@@ -6,6 +6,7 @@ import {
   checkSolvableWithOwnedCars,
   checkGateVisibleFromSpawn,
   checkBudgetCompliant,
+  validateLevelGuarantees,
 } from '../src/guarantees.js';
 
 // One self-consistent Spine Area: spawn near the near edge, Puzzle target and
@@ -318,6 +319,35 @@ describe('CHECK_BUDGET_COMPLIANT', () => {
       'area 1: bounds exceed scale',
       'area 2: bounds exceed scale',
       'side area: bounds exceed scale',
+    ]);
+  });
+});
+
+describe('validateLevelGuarantees', () => {
+  it('runs all four checks in the rule set\'s order and concatenates their named errors', () => {
+    const bad = {
+      spine: [
+        standing({ puzzleTarget: { x: 0, z: 34, hitsNeeded: 6 }, props: [{ name: 'invented-prop-21', x: 0, z: 20 }] }),
+      ],
+    };
+    expect(validateLevelGuarantees(bad, { ownedArchetypes: [], previousTotal: 3 })).toEqual([
+      'area 1: gate not visible from spawn',
+      'area 1: puzzle target not visible from spawn',
+      'area 1: prop invented-prop-21 not in kit vocabulary',
+      'area 1: hitsNeeded 6 exceeds max 5',
+      'level: spine total 1 below required 4.5',
+    ]);
+  });
+
+  it('passes a Level that satisfies every guarantee, handing the context to each check', () => {
+    expect(validateLevelGuarantees(LEVELS[0].config, { ownedArchetypes: [], previousTotal: null })).toEqual([]);
+    expect(validateLevelGuarantees(LEVELS[1].config, { ownedArchetypes: [], previousTotal: 1 })).toEqual([]);
+    expect(validateLevelGuarantees({ spine: [standing(), timing()] }, { ownedArchetypes: ['fast'], previousTotal: 2 })).toEqual([]);
+  });
+
+  it('catches a timing Area on foot through the solvable check, with the tier derived from the owned Cars', () => {
+    expect(validateLevelGuarantees({ spine: [timing()] }, { ownedArchetypes: [] })).toEqual([
+      'spine area 1: requires timing, owned cars reach standing-shot',
     ]);
   });
 });

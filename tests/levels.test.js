@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { LEVELS, validateLevel, validateLevelConfig, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from '../src/levels.js';
 import { BOUNDS, props, targets, ROAD_TILE, areaConfig } from '../src/streetLayout.js';
+import { validateLevelGuarantees } from '../src/guarantees.js';
+import { spineTotalScore } from '../src/proceduralRules.js';
 
 describe('validateLevel', () => {
   it('accepts a valid level', () => {
@@ -102,6 +104,19 @@ describe('LEVELS', () => {
     for (const lvl of LEVELS) {
       expect(validateLevel(lvl)).toEqual([]);
     }
+  });
+
+  it('every hand-authored Level passes all four guarantees, chained on foot: each after the previous Level\'s Spine total', () => {
+    // docs/procedural-rules.md: Level 1 obeys the same four checks, it just
+    // isn't generated. No Car archetype is owned yet at any shipped Level.
+    let previousTotal = null;
+    for (const lvl of LEVELS) {
+      expect(validateLevelGuarantees(lvl.config, { ownedArchetypes: [], previousTotal })).toEqual([]);
+      previousTotal = spineTotalScore(lvl.config);
+    }
+    // Level 1 is one standing shot; Two Blocks doubles it and clears the 1.5 ramp.
+    expect(spineTotalScore(LEVELS[0].config)).toBe(1);
+    expect(spineTotalScore(LEVELS[1].config)).toBe(2);
   });
 
   it('level 1 keeps its street content unchanged, played as a one-Area Spine', () => {
