@@ -10,11 +10,14 @@ export const BOUNDS = {
 };
 
 // Road: a strip of racing-kit straight road GLBs end to end along z.
+// No per-entry scale: the racing-kit factor in the generated manifest
+// (12, derived from roadStraight's 1m unit to a 12m tile) sizes the tiles;
+// the tile span here matches that manifest target so the strip is seamless.
 export const roadTiles = (() => {
   const tiles = [];
-  const spacing = 12; // roadStraight is a 1x1m piece scaled up
+  const spacing = 12; // meters, = racing-kit targetMeters in generate-asset-index.mjs
   for (let z = BOUNDS.minZ; z < BOUNDS.maxZ; z += spacing) {
-    tiles.push({ name: 'roadStraight', x: 0, y: 0.05, z: z + spacing / 2, rotY: 0, scale: spacing });
+    tiles.push({ name: 'roadStraight', x: 0, y: 0.05, z: z + spacing / 2, rotY: 0 });
   }
   return tiles;
 })();

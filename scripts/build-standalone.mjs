@@ -33,6 +33,10 @@ const byName = new Map();
 for (const entries of Object.values(manifest)) {
   for (const e of entries) byName.set(e.name, e.path);
 }
+const scalesByName = new Map();
+for (const entries of Object.values(manifest)) {
+  for (const e of entries) scalesByName.set(e.name, e.scale ?? 1);
+}
 const embedded = {};
 let bytes = 0;
 for (const name of used) {
@@ -41,6 +45,8 @@ for (const name of used) {
   bytes += buf.length;
   embedded[name] = `data:application/octet-stream;base64,${buf.toString('base64')}`;
 }
+const embeddedScales = {};
+for (const name of used) embeddedScales[name] = scalesByName.get(name) ?? 1;
 
 // 4. Inline JS + CSS into the built template, write to ROOT index.html
 let html = readFileSync(join(DIST, TEMPLATE), 'utf8');
@@ -57,7 +63,7 @@ const jsPath = join(DIST, jsMatch[1].replace(/^\/?/, '').replace(/\//g, sep()));
 let js = readFileSync(jsPath, 'utf8');
 // A literal </script> inside the bundle would end the inline tag early.
 js = js.replace(/<\/script/g, '<\\/script');
-const assetScript = `<script>window.__STANDALONE_ASSETS__=${JSON.stringify(embedded)};</script>`;
+const assetScript = `<script>window.__STANDALONE_ASSETS__=${JSON.stringify(embedded)};window.__STANDALONE_SCALES__=${JSON.stringify(embeddedScales)};</script>`;
 const moduleScript = `<script type="module">${js}</script>`;
 html = html.replace(jsMatch[0], () => `${assetScript}\n${moduleScript}`);
 // Drop modulepreload hints - everything is inline now.
