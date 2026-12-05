@@ -82,9 +82,14 @@ fireEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   input.fire = true;
 });
-addEventListener('pointerup', () => {
+// Cancelled touches and window blur must also release the held fire flag,
+// or a touch cancelled off-button would leave the gun auto-firing.
+addEventListener('pointerup', releaseFire);
+addEventListener('pointercancel', releaseFire);
+addEventListener('blur', releaseFire);
+function releaseFire() {
   input.fire = false;
-});
+}
 
 // The always-live gun (ticket #4). Pose comes from the active body: on foot
 // the player heading, from the car the car heading (drift angle shapes shots).

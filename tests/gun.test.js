@@ -116,6 +116,14 @@ describe('tryFire', () => {
     gun.ammo = 1; // player shouldn't be able to cheat the reload
     expect(tryFire(gun, 0, 0, 0, 1)).toBeNull();
   });
+
+  it('a zero-length facing fires straight ahead instead of NaN', () => {
+    const gun = createGunState();
+    const shot = tryFire(gun, 0, 0, 0, 0);
+    expect(shot.dx).toBe(0);
+    expect(shot.dz).toBe(1);
+    expect(Number.isNaN(shot.dx)).toBe(false);
+  });
 });
 
 describe('projectiles', () => {

@@ -14,7 +14,11 @@ export const HIT_RADIUS = 1.0; // meters, projectile-to-target center
 
 /**
  * @typedef {{ x: number, z: number, dx: number, dz: number, ttl: number }} Projectile
- * @returns {{ ammo: number, cooldown: number, reloadTimer: number }}
+ */
+
+/**
+ * @typedef {{ ammo: number, cooldown: number, reloadTimer: number }} GunState
+ * @returns {GunState}
  */
 export function createGunState() {
   return { ammo: AMMO_MAX, cooldown: 0, reloadTimer: 0 };
@@ -22,7 +26,7 @@ export function createGunState() {
 
 /**
  * Step the gun one fixed tick: cooldown decay and reload refill.
- * @param {{ ammo: number, cooldown: number, reloadTimer: number }} gun
+ * @param {GunState} gun
  * @param {number} dt seconds
  */
 export function stepGun(gun, dt) {
@@ -37,7 +41,7 @@ export function stepGun(gun, dt) {
 /**
  * Attempt to fire from a pose. Returns a new projectile or null when the gun
  * is cooling down, reloading, or dry (a dry pull starts the reload).
- * @param {{ ammo: number, cooldown: number, reloadTimer: number }} gun
+ * @param {GunState} gun
  * @param {number} x origin
  * @param {number} z origin
  * @param {number} dx facing x component (any length)
@@ -53,6 +57,7 @@ export function tryFire(gun, x, z, dx, dz) {
   gun.ammo -= 1;
   gun.cooldown = COOLDOWN;
   const len = Math.hypot(dx, dz);
+  if (len === 0) return { x, z, dx: 0, dz: 1, ttl: PROJECTILE_TTL };
   return { x, z, dx: dx / len, dz: dz / len, ttl: PROJECTILE_TTL };
 }
 
