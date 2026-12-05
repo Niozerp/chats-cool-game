@@ -15,7 +15,7 @@ import {
   targetCountOf,
   tierForOwned,
 } from './proceduralRules.js';
-import { KIT_FOOTPRINTS } from './kitVocabulary.js';
+import { KIT_FOOTPRINTS, KIT_VOCABULARY } from './kitVocabulary.js';
 
 /**
  * @typedef {Readonly<Record<string, number>>} Rules
@@ -234,4 +234,55 @@ function segmentCrossesBox(ax, az, bx, bz, minX, maxX, minZ, maxZ) {
     }
   }
   return t1 - t0 > EPS;
+}
+
+/**
+ * CHECK_BUDGET_COMPLIANT: every placement name (road, props, optional
+ * targets) is in the Kenney kit vocabulary (context.vocabulary, by default
+ * the manifest's names); each Area's bounds stay roughly at the street
+ * scale (STREET_SCALE_*_M x AREA_SCALE_TOLERANCE per axis); and each Area's
+ * props respect the draw-call budget - at most PROP_BUDGET props and
+ * PROP_NAME_BUDGET distinct GLB names (static props merge per name, so
+ * distinct names are what draw calls follow). Road tiles are structural and
+ * are not counted. The Side Area dresses the same world, so it is held to
+ * the same rules under a "side area" prefix.
+ *
+ * Named errors: `area N: prop P not in kit vocabulary` (once per name),
+ * `area N: bounds exceed scale`, `area N: prop budget exceeded`.
+ *
+ * @param {import('./levels.js').LevelConfig} config
+ * @param {GuaranteeContext} [context]
+ * @returns {string[]}
+ */
+export function checkBudgetCompliant(config, context = {}) {
+  const rules = rulesFor(context);
+  const vocabulary = new Set(context.vocabulary ?? KIT_VOCABULARY);
+  const errors = [];
+  const areas = (config?.spine ?? []).map((area, i) => ({ where: `area ${i + 1}`, area }));
+  if (config?.sideArea) areas.push({ where: 'side area', area: config.sideArea });
+  for (const { where, area } of areas) {
+    if (!area || typeof area !== 'object') continue;
+    const seen = new Set();
+    for (const list of ['road', 'props', 'targets']) {
+      for (const p of area[list] ?? []) {
+        const name = p?.name;
+        if (typeof name !== 'string' || seen.has(name)) continue;
+        seen.add(name);
+        if (!vocabulary.has(name)) errors.push(`${where}: prop ${name} not in kit vocabulary`);
+      }
+    }
+    const b = area.bounds;
+    if (b && [b.minX, b.maxX, b.minZ, b.maxZ].every((v) => typeof v === 'number')) {
+      const maxX = rules.STREET_SCALE_X_M * rules.AREA_SCALE_TOLERANCE;
+      const maxZ = rules.STREET_SCALE_Z_M * rules.AREA_SCALE_TOLERANCE;
+      if (b.maxX - b.minX > maxX + EPS || b.maxZ - b.minZ > maxZ + EPS) {
+        errors.push(`${where}: bounds exceed scale`);
+      }
+    }
+    const props = area.props ?? [];
+    if (props.length > rules.PROP_BUDGET || new Set(props.map((p) => p?.name)).size > rules.PROP_NAME_BUDGET) {
+      errors.push(`${where}: prop budget exceeded`);
+    }
+  }
+  return errors;
 }

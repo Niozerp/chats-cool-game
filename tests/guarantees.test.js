@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { LEVELS } from '../src/levels.js';
 import { PROCEDURAL_RULES } from '../src/proceduralRules.js';
-import { checkEscalatingMovement, checkSolvableWithOwnedCars, checkGateVisibleFromSpawn } from '../src/guarantees.js';
+import {
+  checkEscalatingMovement,
+  checkSolvableWithOwnedCars,
+  checkGateVisibleFromSpawn,
+  checkBudgetCompliant,
+} from '../src/guarantees.js';
 
 // One self-consistent Spine Area: spawn near the near edge, Puzzle target and
 // Gate near the far edge of a 20 x 40 m street chunk, nothing in between.
@@ -231,6 +236,88 @@ describe('CHECK_GATE_VISIBLE_FROM_SPAWN', () => {
     expect(checkGateVisibleFromSpawn({ spine: [standing(), second], sideArea })).toEqual([
       'area 2: gate not visible from spawn',
       'area 2: puzzle target not visible from spawn',
+    ]);
+  });
+});
+
+describe('CHECK_BUDGET_COMPLIANT', () => {
+  const trees = (n) => Array.from({ length: n }, (_, i) => ({ name: 'tree-large', x: -8, z: i }));
+  const sideWith = (extra) => ({ bounds: { minX: 10, maxX: 30, minZ: 0, maxZ: 20 }, ...extra });
+
+  it('passes both hand-authored Levels, Side Area included', () => {
+    expect(checkBudgetCompliant(LEVELS[0].config)).toEqual([]);
+    expect(checkBudgetCompliant(LEVELS[1].config)).toEqual([]);
+  });
+
+  it('names a placement outside the kit vocabulary, wherever it is placed, once per name', () => {
+    expect(checkBudgetCompliant({ spine: [standing({ props: [{ name: 'invented-prop-21', x: 3, z: 20 }] })] })).toEqual([
+      'area 1: prop invented-prop-21 not in kit vocabulary',
+    ]);
+    // Road tiles and optional targets are placements too: the shell resolves every name.
+    const mixed = standing({
+      road: [{ name: 'invented-road', x: 0, z: 12 }],
+      targets: [{ name: 'invented-prop-21', x: 8, z: 20 }, { name: 'invented-prop-21', x: -8, z: 20 }],
+    });
+    expect(checkBudgetCompliant({ spine: [mixed] })).toEqual([
+      'area 1: prop invented-road not in kit vocabulary',
+      'area 1: prop invented-prop-21 not in kit vocabulary',
+    ]);
+    // The Side Area dresses from the same vocabulary.
+    const sideArea = sideWith({ props: [{ name: 'invented-prop-21', x: 20, z: 10 }] });
+    expect(checkBudgetCompliant({ spine: [standing()], sideArea })).toEqual(['side area: prop invented-prop-21 not in kit vocabulary']);
+  });
+
+  it('reads the vocabulary from the context, so an adversarial vocabulary names kit props too', () => {
+    expect(checkBudgetCompliant(LEVELS[0].config, { vocabulary: new Set(['roadStraight']) })).toEqual([
+      'area 1: prop tree-large not in kit vocabulary',
+      'area 1: prop tree-small not in kit vocabulary',
+      'area 1: prop building-type-a not in kit vocabulary',
+      'area 1: prop building-type-c not in kit vocabulary',
+      'area 1: prop fence not in kit vocabulary',
+    ]);
+  });
+
+  it('names an Area whose bounds exceed the street scale, Side Area included', () => {
+    // The street is 20 x 40 m; "roughly" that scale allows up to 1.5x per axis.
+    expect(checkBudgetCompliant({ spine: [standing({ bounds: { minX: -15, maxX: 15, minZ: 0, maxZ: 60 } })] })).toEqual([]);
+    expect(checkBudgetCompliant({ spine: [standing({ bounds: { minX: -15, maxX: 15, minZ: 0, maxZ: 61 } })] })).toEqual([
+      'area 1: bounds exceed scale',
+    ]);
+    expect(checkBudgetCompliant({ spine: [standing({ bounds: { minX: -16, maxX: 16, minZ: 0, maxZ: 40 } })] })).toEqual([
+      'area 1: bounds exceed scale',
+    ]);
+    expect(checkBudgetCompliant({ spine: [standing()], sideArea: sideWith({ bounds: { minX: 10, maxX: 50, minZ: 0, maxZ: 20 } }) })).toEqual([
+      'side area: bounds exceed scale',
+    ]);
+  });
+
+  it('names an Area over the prop budget, whether by prop count or by distinct GLB names', () => {
+    expect(checkBudgetCompliant({ spine: [standing({ props: trees(20) })] })).toEqual([]);
+    expect(checkBudgetCompliant({ spine: [standing({ props: trees(21) })] })).toEqual(['area 1: prop budget exceeded']);
+    const names = ['tree-large', 'tree-small', 'building-type-a', 'building-type-c', 'fence', 'building-type-b', 'planter'];
+    const placed = names.map((name, i) => ({ name, x: -8, z: i }));
+    expect(checkBudgetCompliant({ spine: [standing({ props: placed.slice(0, 6) })] })).toEqual([]);
+    expect(checkBudgetCompliant({ spine: [standing({ props: placed })] })).toEqual(['area 1: prop budget exceeded']);
+  });
+
+  it('holds every Spine Area and the Side Area to the same prop budget', () => {
+    const second = standing({ bounds: { minX: -10, maxX: 10, minZ: 40, maxZ: 80 }, props: trees(21) });
+    const sideArea = sideWith({ props: trees(21) });
+    expect(checkBudgetCompliant({ spine: [standing(), second], sideArea })).toEqual([
+      'area 2: prop budget exceeded',
+      'side area: prop budget exceeded',
+    ]);
+  });
+
+  it('reads the budgets from the rules', () => {
+    expect(checkBudgetCompliant(LEVELS[1].config, { rules: { ...PROCEDURAL_RULES, PROP_BUDGET: 10 } })).toEqual([
+      'area 2: prop budget exceeded',
+    ]);
+    expect(checkBudgetCompliant(LEVELS[0].config, { rules: { ...PROCEDURAL_RULES, AREA_SCALE_TOLERANCE: 1 } })).toEqual([]);
+    expect(checkBudgetCompliant(LEVELS[1].config, { rules: { ...PROCEDURAL_RULES, AREA_SCALE_TOLERANCE: 0.9 } })).toEqual([
+      'area 1: bounds exceed scale',
+      'area 2: bounds exceed scale',
+      'side area: bounds exceed scale',
     ]);
   });
 });

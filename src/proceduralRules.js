@@ -4,6 +4,8 @@
 // playtesting here (and there), never hardcoded at call sites. The four
 // guarantee checks that consume them live in src/guarantees.js.
 
+import { BOUNDS } from './streetLayout.js';
+
 // --- Requirement vocabulary -------------------------------------------------
 // The three movement requirement types, in the Constants order. Standing
 // shots need no Car; timing needs the fast Car, drift-precision the drifty
@@ -48,6 +50,19 @@ export const MAX_TARGETS_PER_PUZZLE = 5; // hitsNeeded above this is invalid
 // three.js.
 export const NOMINAL_PROP_FOOTPRINT_M = 2;
 
+// One Area is roughly the Slice street: BOUNDS in src/streetLayout.js
+// (20 x 40 m, docs/level-design.md "Numbers that matter"). "Roughly" is
+// this factor per axis before an Area is off-scale for a phone screen.
+export const AREA_SCALE_TOLERANCE = 1.5;
+export const STREET_SCALE_X_M = BOUNDS.maxX - BOUNDS.minX;
+export const STREET_SCALE_Z_M = BOUNDS.maxZ - BOUNDS.minZ;
+// Draw-call budget per Area. Static props merge per GLB name and material,
+// so draw calls follow the distinct names and the vertex count follows the
+// props: both are capped. Road tiles are structural (a chunk at the street
+// scale holds a handful) and are not counted.
+export const PROP_BUDGET = 20; // props per Area
+export const PROP_NAME_BUDGET = 6; // distinct GLB names among an Area's props
+
 /**
  * Every tuning constant in one frozen object, so a validator can take an
  * override (`{ ...PROCEDURAL_RULES, MAX_TARGETS_PER_PUZZLE: 1 }`) for
@@ -68,6 +83,11 @@ export const PROCEDURAL_RULES = Object.freeze({
   NO_CEILING,
   MAX_TARGETS_PER_PUZZLE,
   NOMINAL_PROP_FOOTPRINT_M,
+  AREA_SCALE_TOLERANCE,
+  STREET_SCALE_X_M,
+  STREET_SCALE_Z_M,
+  PROP_BUDGET,
+  PROP_NAME_BUDGET,
 });
 
 // --- Difficulty Score -------------------------------------------------------
