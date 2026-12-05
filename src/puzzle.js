@@ -4,6 +4,8 @@
 // named errors so bad configs fail loudly, and the render shell interprets
 // the config rather than hand-coding the world.
 
+import { REQUIREMENT_TYPES } from './proceduralRules.js';
+
 /**
  * @typedef {{ x: number, z: number }} Spawn
  * @typedef {{ x: number, z: number, hitsNeeded: number }} PuzzleTarget
@@ -13,10 +15,15 @@
  * @typedef {{
  *   playerSpawn: Spawn, carSpawn: Spawn, puzzleTarget: PuzzleTarget, gate: GateSegment,
  *   bounds: Bounds, road?: Placement[], props?: Placement[], targets?: Placement[],
+ *   requirementType?: 'standing-shot' | 'timing' | 'drift-precision', targetCount?: number,
  * }} AreaConfig
  *   One Area of a Level: the Puzzle that opens its Gate, where the player and
  *   Car start, the box the shell clamps bodies to, and the static dressing
  *   (road tiles, props) plus optional shootable targets placed in that box.
+ *   requirementType is the movement the Puzzle demands (Difficulty Score
+ *   weight, docs/procedural-rules.md) and targetCount how many distinct
+ *   targets it has; both default - standing shot, one target - so an Area
+ *   that declares neither is the puzzle the game has always had.
  * @typedef {{ bounds: Bounds, road?: Placement[], props?: Placement[], targets?: Placement[] }} SideAreaConfig
  *   The optional bonus branch: dressing and targets only - no spawns, Puzzle
  *   or Gate, so it can never be required to finish the Spine.
@@ -35,6 +42,7 @@ export function validateAreaConfig(config) {
 
   errors.push(...checkSpawn('playerSpawn', config.playerSpawn));
   errors.push(...checkSpawn('carSpawn', config.carSpawn));
+  errors.push(...checkRequirement(config));
 
   const t = config.puzzleTarget;
   if (!t || typeof t !== 'object') {
@@ -117,6 +125,20 @@ function inside(b, x, z) {
 /** Do the two boxes share at least an edge? (the Side Area must touch the Spine) */
 export function boundsTouch(a, b) {
   return a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
+}
+
+// Difficulty Score inputs (docs/procedural-rules.md). Both fields are
+// optional; when present they must be well-formed or the score math would
+// be reading garbage.
+function checkRequirement(config) {
+  const errors = [];
+  if (config.requirementType !== undefined && config.requirementType !== null && !REQUIREMENT_TYPES.includes(config.requirementType)) {
+    errors.push(`requirementType: must be one of ${REQUIREMENT_TYPES.join(', ')}`);
+  }
+  if (config.targetCount !== undefined && config.targetCount !== null && (!Number.isInteger(config.targetCount) || config.targetCount < 1)) {
+    errors.push('targetCount: must be a positive integer');
+  }
+  return errors;
 }
 
 function checkSpawn(name, spawn) {
