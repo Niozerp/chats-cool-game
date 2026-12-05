@@ -114,11 +114,27 @@ describe('forced-fail exhausts retries with a loud error', () => {
     }
   });
 
+  it('the probe is ANDed with the shipping checkLevel gate: a lenient probe cannot pass a bad candidate', () => {
+    // The probe waves every candidate through, but sabotages it so the
+    // SHIPPING check fails - exhaustion proves the real gate ran.
+    const sneaky = (level) => {
+      level.spine[0].config.puzzleTarget.hitsNeeded = 99;
+      return [];
+    };
+    try {
+      generateLevel('seed-a', 1, 0, { failureProbe: sneaky });
+      expect.unreachable('generation should have thrown');
+    } catch (err) {
+      expect(err).toBeInstanceOf(GenerationError);
+      expect(err.message).toContain('hitsNeeded 99 exceeds max');
+    }
+  });
+
   it('a probe failing only sometimes still emits a passing Level', () => {
     let calls = 0;
     const probe = (level) => {
       calls += 1;
-      return calls % 2 === 1 ? ['forced: odd attempt'] : checkLevel(level, { ownedCars: 0 });
+      return calls % 2 === 1 ? ['forced: odd attempt'] : [];
     };
     const level = generateLevel('seed-a', 1, 0, { failureProbe: probe });
     expect(checkLevel(level, { ownedCars: 0 })).toEqual([]);
@@ -155,10 +171,11 @@ describe('side areas', () => {
     }
   });
 
-  it('the Side Area holds bonus-only content: no gateReward, modest hits', () => {
+  it('the Side Area holds bonus-only content: no gateReward, no scored requirement, modest hits', () => {
     for (const level of sampleLevels) {
       const side = level.sideArea;
       expect(side.gateReward).toBeUndefined();
+      expect(side.requirements).toEqual([]); // bonus-only, per ticket #24
       expect(side.config.puzzleTarget.hitsNeeded).toBeLessThanOrEqual(2);
     }
   });

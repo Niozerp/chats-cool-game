@@ -12,6 +12,8 @@
 // below DRIFT_EXIT, so the slide is a stable, controllable state rather than
 // flicker.
 
+import { ARCHETYPE_ORDER } from './generationRules.js';
+
 export const MAX_SPEED = 20; // m/s forward
 export const MAX_REVERSE = 6; // m/s backward
 export const ACCEL = 12; // m/s^2 at full throttle
@@ -30,8 +32,8 @@ const EXIT_DISTANCE = 2; // spawn distance from the car center on exit
 
 // ---- earned-Car variants (ticket #23) ----
 // A Gate reward grants a stat variant of one of the THREE existing
-// archetypes - never a new archetype. Earn order matches the Generator's
-// reward pick (ARCHETYPES[owned % 3]): fast, then heavy, then drifty. Each
+// archetypes - never a new archetype. Earn order is ARCHETYPE_ORDER
+// (generationRules): fast, then heavy, then drifty. Each
 // variant raises at least one stat over the base, which is what makes the
 // next Ceiling reachable. Only stats are extended; the physics model is the
 // same for every Car.
@@ -87,9 +89,6 @@ export const CAR_VARIANTS = {
   },
 };
 
-/** The earn order, matching the Generator's reward pick. */
-const VARIANT_ORDER = ['fast', 'heavy', 'drifty'];
-
 /**
  * The stats of the Car the player currently drives, from how many Car
  * variants they have earned. Zero owned: the base stats. More than the
@@ -98,8 +97,8 @@ const VARIANT_ORDER = ['fast', 'heavy', 'drifty'];
  * @returns {typeof BASE_CAR_STATS}
  */
 export function carStatsForOwned(ownedCars) {
-  const n = Number.isInteger(ownedCars) && ownedCars > 0 ? Math.min(ownedCars, VARIANT_ORDER.length) : 0;
-  return n === 0 ? BASE_CAR_STATS : CAR_VARIANTS[VARIANT_ORDER[n - 1]];
+  const n = Number.isInteger(ownedCars) && ownedCars > 0 ? Math.min(ownedCars, ARCHETYPE_ORDER.length) : 0;
+  return n === 0 ? BASE_CAR_STATS : CAR_VARIANTS[ARCHETYPE_ORDER[n - 1]];
 }
 
 /**

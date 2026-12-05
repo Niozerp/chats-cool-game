@@ -11,6 +11,8 @@ import {
   chainSideLayout,
 } from './levelLayouts.js';
 import { validateChain } from './levelChains.js';
+import { chainAreas, ARCHETYPE_ORDER } from './generationRules.js';
+import { carStatsForOwned } from './carModel.js';
 import { generateLevel, DEFAULT_WORLD_SEED } from './generator.js';
 
 /**
@@ -65,8 +67,9 @@ export function createWorldState(seed = DEFAULT_WORLD_SEED) {
   return { seed, ownedCars: 0, completedGenerated: 0 };
 }
 
-/** Generation cache: one Level per (seed, chain index, car set) so replayed
- * Levels and the grid share the same generated object. Bounded by play. */
+/** Generation cache: one Level per (seed, chain index, car set) actually
+ * generated - entries are deterministic and shared between replay and the
+ * grid, so the map grows only with the Levels the player reaches. */
 const generatedCache = new Map();
 
 /**
@@ -147,6 +150,38 @@ export function respawnAfterFailure(world, chainState) {
     world: { ...world },
     chainState: { current: chainState.current, solved: [...chainState.solved] },
   };
+}
+
+/**
+ * Where a soft-failed player respawns: the spawn of the Spine Area they are
+ * currently in (the shell drops the player and car there; cars and solved
+ * Gates are untouched by respawnAfterFailure above).
+ * @param {Level} level
+ * @param {number} areaIndex the chain position the failure happened in
+ * @returns {{ x: number, z: number }} the Area's playerSpawn
+ */
+export function respawnSpawn(level, areaIndex) {
+  const areas = levelAreas(level);
+  // Respawn is a Spine concern: clamp into the Spine, never into the Side
+  // Area (a chain Level's last entry is bonus content).
+  const max = Array.isArray(level?.spine) ? level.spine.length - 1 : areas.length - 1;
+  const i = Math.min(Math.max(0, areaIndex), max);
+  return { ...areas[i].config.playerSpawn };
+}
+
+/**
+ * The Car-earn step for a solved Gate (ticket #23), kept next to
+ * advanceWorld so the shell only renders: a Spine Gate's `gateReward`
+ * grants its archetype exactly when the player doesn't already drive it -
+ * a replayed reward Level is a no-op, never a double-earn.
+ * @param {string|null} reward the Area's gateReward archetype
+ * @param {number} ownedCars the count held before the earn
+ * @returns {number} the count after the earn attempt
+ */
+export function applyGateReward(reward, ownedCars) {
+  if (!reward || ownedCars >= ARCHETYPE_ORDER.length) return ownedCars;
+  if (carStatsForOwned(ownedCars).archetype === reward) return ownedCars;
+  return ownedCars + 1;
 }
 
 /**
@@ -244,9 +279,7 @@ export function deserializeWorld(stored) {
  */
 export function levelAreas(level) {
   if (level && Array.isArray(level.spine)) {
-    const areas = [...level.spine];
-    if (level.sideArea) areas.push(level.sideArea);
-    return areas;
+    return chainAreas(level);
   }
   return [{ config: level.config, layout: level.layout }];
 }

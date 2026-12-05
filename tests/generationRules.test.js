@@ -237,6 +237,14 @@ describe('CHECK_ESCALATING_MOVEMENT', () => {
     expect(checkEscalatingMovement(chain)).toEqual(['level: requirement type repeats within tier']);
   });
 
+  it('names a mid-tier repeat even when every type is eventually present', () => {
+    // timing, standing-shot, timing: the second timing repeats BEFORE the
+    // tier completes (drift-precision never appeared) - this must error
+    // even though the cycle would otherwise look complete.
+    const chain = { spine: [area(1, ['timing']), area(1, ['standing-shot']), area(1, ['timing'])] };
+    expect(checkEscalatingMovement(chain)).toEqual(['level: requirement type repeats within tier']);
+  });
+
   it('allows repeats once every tier type has been used', () => {
     const chain = {
       spine: [

@@ -28,6 +28,19 @@ export const CEILING_TWO_CARS = 9; // with two
 
 export const MAX_TARGETS_PER_PUZZLE = 5; // hits-padding guard; hitsNeeded above this is invalid
 
+/** Hits-padding caps per requirement type (generator tuning): the ramp
+ * remainder is absorbed as extra hits on non-drift Areas up to these caps -
+ * drift is never hits-padded, and standing-shot stays at the puzzle max. */
+export const MAX_HITS_PER_TYPE = {
+  'standing-shot': MAX_TARGETS_PER_PUZZLE,
+  timing: 3,
+  'drift-precision': 1,
+};
+
+/** The closed Car archetype set in earn order: the Generator's reward pick
+ * and carModel's variant order share this one constant. */
+export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
+
 /**
  * @typedef {'standing-shot'|'timing'|'drift-precision'} RequirementType
  * @typedef {'fast'|'heavy'|'drifty'} CarArchetype
@@ -102,6 +115,19 @@ function getRequirements(area) {
 }
 
 /**
+ * Every Area of a chain in order: the Spine Areas, then the Side Area (if
+ * any). The one collection point the per-Area checks share.
+ * @param {ScoredChain} chain
+ * @returns {ScoredArea[]}
+ */
+export function chainAreas(chain) {
+  if (!chain || typeof chain !== 'object') return [];
+  const areas = Array.isArray(chain.spine) ? [...chain.spine] : [];
+  if (chain.sideArea) areas.push(chain.sideArea);
+  return areas;
+}
+
+/**
  * Difficulty Score of one Area: the movement requirements' weights plus
  * half a point per additional target beyond the first (hits-padding never
  * drives difficulty - escalation comes from movement).
@@ -173,11 +199,8 @@ export function checkSolvableWithOwnedCars(chain, ownedCars) {
  */
 export function checkGateVisibleFromSpawn(chain) {
   const errors = [];
-  const areas = [];
   if (!chain || typeof chain !== 'object') return ['chain: not an object'];
-  if (Array.isArray(chain.spine)) areas.push(...chain.spine);
-  if (chain.sideArea) areas.push(chain.sideArea);
-  areas.forEach((area, i) => {
+  chainAreas(chain).forEach((area, i) => {
     const config = area?.config;
     const spawn = config?.playerSpawn;
     const gate = config?.gate;
@@ -227,11 +250,8 @@ function segmentCircleDistance(a, b, p) {
  */
 export function checkBudgetCompliant(chain) {
   const errors = [];
-  const areas = [];
   if (!chain || typeof chain !== 'object') return ['chain: not an object'];
-  if (Array.isArray(chain.spine)) areas.push(...chain.spine);
-  if (chain.sideArea) areas.push(chain.sideArea);
-  areas.forEach((area, i) => {
+  chainAreas(chain).forEach((area, i) => {
     const layout = area?.layout;
     if (!layout || typeof layout !== 'object') return;
     const b = layout.bounds;
@@ -269,19 +289,23 @@ export function checkEscalatingMovement(chain, options = {}) {
   if (total < required) {
     errors.push(`level: spine total ${total} below required ${required}`);
   }
+  // A type may only repeat once every type in the current tier has been
+  // used: track the tier's distinct types; when the tier completes (all
+  // types seen), the tracker resets and the cycle may begin again.
+  const TIER_TYPES = Object.keys(REQUIREMENT_SCORE);
   const seen = new Set();
   for (const area of chain.spine) {
     for (const type of getRequirements(area)) {
-      if (seen.has(type) && seen.size < 3) {
+      if (!TIER_TYPES.includes(type)) continue;
+      if (seen.has(type)) {
         errors.push('level: requirement type repeats within tier');
-        seen.clear();
-        break;
+        continue;
       }
       seen.add(type);
+      if (seen.size === TIER_TYPES.length) seen.clear();
     }
   }
-  const areas = [...chain.spine, ...(chain.sideArea ? [chain.sideArea] : [])];
-  areas.forEach((area, i) => {
+  chainAreas(chain).forEach((area, i) => {
     const hits = area?.config?.puzzleTarget?.hitsNeeded;
     if (typeof hits === 'number' && hits > MAX_TARGETS_PER_PUZZLE) {
       errors.push(`area ${i}: hitsNeeded ${hits} exceeds max ${MAX_TARGETS_PER_PUZZLE}`);

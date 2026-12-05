@@ -42,6 +42,9 @@ import {
   serializeWorld,
   deserializeWorld,
   advanceWorld,
+  respawnAfterFailure,
+  respawnSpawn,
+  applyGateReward,
   knownLevels,
   levelById,
   continuationLevelId,
@@ -332,8 +335,9 @@ let driving = false;
 // Owned-Car progression (ticket #23): solving a Spine Gate that carries a
 // `gateReward` earns that Car - a stat variant of one of the three
 // archetypes (carModel.js). The earned stats take over the driven car
-// immediately and stay for the rest of the session (persistence is #25).
-let ownedCars = 0;
+// immediately. Persistence (ticket #25): the count is seeded from the
+// persisted world at boot, so earned Cars survive a reload.
+let ownedCars = world.ownedCars;
 let carStats = carStatsForOwned(ownedCars);
 let carToastUntil = 0; // seconds-timestamp while an earned-Car toast shows
 const actionEl = document.getElementById('action');
@@ -553,20 +557,24 @@ function applyLevel(nextLevel) {
     worldGroup.add(glow);
     puzzleRings.push({ mesh: ring, glow });
 
-    // Gate dressing: geometry rebuilt to span this area's gate segment.
-    const g = cfg.gate;
-    const gateGroup = new THREE.Group();
-    const gateMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 2.6, Math.hypot(g.x2 - g.x1, g.z2 - g.z1)),
-      gateMat
-    );
-    gateMesh.position.y = 1.3;
-    gateMesh.castShadow = true;
-    gateGroup.add(gateMesh);
-    gateGroup.position.set((g.x1 + g.x2) / 2, 0, (g.z1 + g.z2) / 2);
-    gateGroup.rotation.y = Math.atan2(g.x2 - g.x1, g.z2 - g.z1);
-    worldGroup.add(gateGroup);
-    gates.push({ group: gateGroup, gate: g, lift: 0 });
+    // Gate dressing (Spine Areas only, per spec #19/#24): geometry rebuilt
+    // to span this area's gate segment. Side Areas play gate-free - their
+    // puzzle is an unscored optional detour and never blocks the way.
+    if (i < spineCount) {
+      const g = cfg.gate;
+      const gateGroup = new THREE.Group();
+      const gateMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 2.6, Math.hypot(g.x2 - g.x1, g.z2 - g.z1)),
+        gateMat
+      );
+      gateMesh.position.y = 1.3;
+      gateMesh.castShadow = true;
+      gateGroup.add(gateMesh);
+      gateGroup.position.set((g.x1 + g.x2) / 2, 0, (g.z1 + g.z2) / 2);
+      gateGroup.rotation.y = Math.atan2(g.x2 - g.x1, g.z2 - g.z1);
+      worldGroup.add(gateGroup);
+      gates.push({ group: gateGroup, gate: g, lift: 0 });
+    }
 
     // Road spacing flows from the manifest (one source of truth): the
     // generator emits its racing-kit targetMeters as referenceSizeMeters on
@@ -666,6 +674,32 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+// Soft failure (spec #19): respawn at the current Area spawn - all owned
+// Cars stay, the world position stays, and solved Gates stay open (the
+// chain state's solved list is carried over untouched). The shell only
+// moves the bodies; the state rules live in levels.js
+// (respawnAfterFailure/respawnSpawn). Trigger: the manual/dev hook
+// window.__game.respawnCurrentArea (no automatic fail-state system is in
+// spec scope).
+function respawnCurrentArea() {
+  const failed = respawnAfterFailure(world, chainState);
+  world = failed.world;
+  chainState = failed.chainState;
+  const i = Math.min(chainState.current, areas.length - 1);
+  const cfg = areas[i].config;
+  const spawn = respawnSpawn(level, chainState.current);
+  player.x = spawn.x;
+  player.z = spawn.z;
+  player.heading = 0;
+  car.x = cfg.carSpawn.x;
+  car.z = cfg.carSpawn.z;
+  car.vx = 0;
+  car.vz = 0;
+  car.heading = 0;
+  driving = false;
+  viewYaw = 0;
+}
+
 function shortestAngle(from, to) {
   let diff = to - from;
   while (diff > Math.PI) diff -= Math.PI * 2;
@@ -764,14 +798,13 @@ function frame(now) {
             nextGateIndex(chainState) === -1 &&
             !levelCompleted
           ) {
-            // Gate reward (ticket #23): a ceiling-raising Car is earned the
-            // tick its Gate solves - stats take over the driven car at once.
-            // Earn order is fixed (fast, heavy, drifty), so a replayed reward
-            // Level whose archetype is already the current count's Car is a
-            // no-op instead of a double-earn.
-            const reward = areas[ai].gateReward;
-            if (reward && ownedCars < 3 && carStatsForOwned(ownedCars).archetype !== reward) {
-              ownedCars += 1;
+            // Gate reward (ticket #23): the earn logic lives in the logic
+            // layer (applyGateReward, levels.js) - the shell only applies
+            // the result: stats take over the driven car at once, a toast
+            // names the earned variant.
+            const earned = applyGateReward(areas[ai].gateReward, ownedCars);
+            if (earned !== ownedCars) {
+              ownedCars = earned;
               carStats = carStatsForOwned(ownedCars);
               carToastUntil = nowS + 3;
             }
@@ -941,7 +974,8 @@ window.__game = {
   get screen() { return menu.screen; },
   get menu() { return menu; },
   startLevelById,
-  openLevelSelect() { menu = play(menu); renderMenu(); },
+  respawnCurrentArea,
+  openLevelSelect() { menu = openLevelSelect(menu); renderMenu(); },
   leaveLevelToSelect() { menu = leaveLevel(menu); renderMenu(); },
   get levelCompleted() { return levelCompleted; },
   get driving() { return driving; },

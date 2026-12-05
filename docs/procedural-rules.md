@@ -33,6 +33,12 @@ CEILING_TWO_CARS      = 9   // with two
 MAX_TARGETS_PER_PUZZLE = 5  // hits-padding guard; hitsNeeded above this is invalid
 ```
 
+Two derived constant groups also live only in `src/generationRules.js`:
+`MAX_HITS_PER_TYPE` (the per-type hits-padding caps the Generator absorbs the
+ramp remainder within: standing-shot 5, timing 3, drift-precision 1) and
+`ARCHETYPE_ORDER` (the closed Car archetype set in earn order: fast, heavy,
+drifty - shared by the Generator's reward pick and carModel's variants).
+
 ## Guarantees (validator checks)
 
 Every generated Level must pass all four. Each is a named check returning named errors, in the style of `validateAreaConfig`. A Level that fails any check is never emitted; the Generator re-rolls that Level's seed-derived sub-seed until all checks pass (bounded retries, then generation failure is surfaced loudly - silent fallbacks are forbidden).

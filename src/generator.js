@@ -28,6 +28,9 @@ import {
   requiredSpineScore,
   ceilingForOwnedCars,
   checkLevel,
+  spineDifficulty,
+  MAX_HITS_PER_TYPE,
+  ARCHETYPE_ORDER,
 } from './generationRules.js';
 
 /** Bounded retries before generation fails loudly (never a silent fallback). */
@@ -95,7 +98,6 @@ const LANDMARK_NAMES = ['tree-pine', 'tree-large', 'lightPostModern', 'bench', '
 const DRESSING_NAMES = ['fence', 'tree-small', 'bench-short'];
 const ROAD_TILE = 'roadStraight';
 const TIER = ['standing-shot', 'timing', 'drift-precision'];
-const ARCHETYPES = ['fast', 'heavy', 'drifty'];
 
 // Chunk geometry: 20 x 40 m street-scale chunks butted along z, road on the
 // centerline, spawns/target/Gate on the centerline, props in the side lanes.
@@ -159,9 +161,8 @@ function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded) {
 function hitsPerArea(types, remainder) {
   const hits = types.map(() => 1);
   let halfPoints = Math.round(remainder * 2);
-  const CAP_HITS = { 'standing-shot': 5, timing: 3, 'drift-precision': 1 };
   for (let i = 0; i < types.length && halfPoints > 0; i++) {
-    const cap = CAP_HITS[types[i]];
+    const cap = MAX_HITS_PER_TYPE[types[i]];
     const add = Math.min(cap - hits[i], halfPoints);
     if (add > 0) {
       hits[i] += add;
@@ -175,9 +176,12 @@ function hitsPerArea(types, remainder) {
  * One bonus Side Area: a dressed street chunk branching perpendicular on x
  * off a Spine chunk (its road runs along x, `roadAxis: 'x'`, mirroring the
  * hand-authored chainSideLayout pattern in levelLayouts.js). Bonus content
- * only - a couple of bonus targets and a small optional puzzle at the far
- * end. Never a required Gate and never a progression-critical Car: no
- * `gateReward`, tiny hitsNeeded, and CHECK_SOLVABLE_WITH_OWNED_CARS walks
+ * only, per ticket #24: a couple of bonus targets and a small optional
+ * puzzle at the far end. Never a required Gate and never a
+ * progression-critical Car: no `gateReward`, tiny hitsNeeded, no scored
+ * movement requirement (the `gate` segment stays only because the shared
+ * AreaConfig schema requires one - the shell never renders or blocks it,
+ * so the Area plays gate-free), and CHECK_SOLVABLE_WITH_OWNED_CARS walks
  * the Spine only, so the Spine alone stays completable.
  * @param {() => number} rng
  * @param {number} spineLength
@@ -226,8 +230,10 @@ function buildSideArea(rng, spineLength) {
       ],
       areaConfig,
     },
-    // Bonus drift-precision content, per the hand-authored sideArea pattern.
-    requirements: ['drift-precision'],
+    // Bonus content only (ticket #24): no scored movement requirement -
+    // difficulty annotations are for progression Areas, the Side Area is
+    // an unscored optional detour.
+    requirements: [],
   };
 }
 
@@ -238,7 +244,7 @@ function buildSideArea(rng, spineLength) {
  * absorbed as extra hits on standing/timing Areas.
  * @returns {GeneratedLevel}
  */
-function buildCandidate(rng, seed, levelIndex, ownedCars) {
+function buildCandidate(rng, levelIndex, ownedCars) {
   const required = requiredSpineScore(levelIndex);
   const types = [];
   let weightSum = 0;
@@ -255,7 +261,7 @@ function buildCandidate(rng, seed, levelIndex, ownedCars) {
   // rewards the next Car archetype in the closed three-archetype set.
   const needsCar = requiredSpineScore(levelIndex + 1) > ceilingForOwnedCars(ownedCars);
   if (needsCar && spine.length > 0) {
-    spine[spine.length - 1].gateReward = ARCHETYPES[ownedCars % ARCHETYPES.length];
+    spine[spine.length - 1].gateReward = ARCHETYPE_ORDER[ownedCars % ARCHETYPE_ORDER.length];
   }
   return {
     id: `level-${levelIndex + 1}`,
@@ -274,19 +280,25 @@ function buildCandidate(rng, seed, levelIndex, ownedCars) {
  * @param {number} levelIndex zero-based index into the Level list (>= 1: Level 1 stays hand-authored)
  * @param {number} ownedCars how many Car archetypes the player owns entering the Level
  * @param {{ failureProbe?: (level: GeneratedLevel) => string[] }} [options]
- *   failureProbe: test hook - when given, it replaces checkLevel as the
- *   candidate gate so forced-fail scenarios can exercise retry exhaustion.
+ *   failureProbe: test hook - it is ANDed with the shipping checkLevel gate
+ *   (its errors reject the candidate on top of the real checks), so
+ *   forced-fail scenarios still exercise the shipping validation path.
  * @returns {GeneratedLevel}
  */
 export function generateLevel(seed, levelIndex, ownedCars, options = {}) {
-  const gate = options.failureProbe ?? ((level) => checkLevel(level, {
-    ownedCars,
-    previousTotal: requiredSpineScore(levelIndex - 1),
-  }));
+  // The ramp compares against the ACTUAL previous Level's Spine total
+  // (deterministically regenerated), not the required one - Level 1 has no
+  // previous Spine, so its baseline is 0.
+  const previousTotal =
+    levelIndex > 1 ? spineDifficulty(generateLevel(seed, levelIndex - 1, ownedCars)) : 0;
+  const shippingGate = (level) => checkLevel(level, { ownedCars, previousTotal });
+  const gate = options.failureProbe
+    ? (level) => [...options.failureProbe(level), ...shippingGate(level)]
+    : shippingGate;
   let lastErrors = ['generation: no candidate was built'];
   for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
     const rng = rngFor(seed, levelIndex, attempt);
-    const candidate = buildCandidate(rng, seed, levelIndex, ownedCars);
+    const candidate = buildCandidate(rng, levelIndex, ownedCars);
     lastErrors = gate(candidate);
     if (Array.isArray(lastErrors) && lastErrors.length === 0) return candidate;
   }
