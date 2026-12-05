@@ -32,12 +32,6 @@ export function createAssetIndex(manifest) {
       }
       return path;
     },
-    /** @returns {AssetEntry[]} all entries, sorted by kit then name */
-    entries() {
-      return Object.keys(manifest)
-        .sort()
-        .flatMap((kit) => manifest[kit]);
-    },
   };
 }
 

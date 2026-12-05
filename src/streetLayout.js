@@ -1,0 +1,37 @@
+// Data-driven street layout: the Area config pattern from AGENTS.md. The
+// render shell consumes this; world content lives here, not in shell code.
+// Positions are meters. The road runs along z.
+
+export const BOUNDS = {
+  minX: -10,
+  maxX: 10,
+  minZ: -20,
+  maxZ: 20,
+};
+
+// Road: a strip of racing-kit straight road GLBs end to end along z.
+export const roadTiles = (() => {
+  const tiles = [];
+  const spacing = 12; // roadStraight is a 1x1m piece scaled up
+  for (let z = BOUNDS.minZ; z < BOUNDS.maxZ; z += spacing) {
+    tiles.push({ name: 'roadStraight', x: 0, y: 0.05, z: z + spacing / 2, rotY: 0, scale: spacing });
+  }
+  return tiles;
+})();
+
+export const props = [
+  // trees alternating on both sides
+  { name: 'tree-large', x: -8, z: -14 },
+  { name: 'tree-small', x: 8, z: -10 },
+  { name: 'tree-large', x: -8, z: -2 },
+  { name: 'tree-small', x: 8, z: 2 },
+  { name: 'tree-large', x: -8, z: 10 },
+  { name: 'tree-small', x: 8, z: 14 },
+  // houses down each side
+  { name: 'building-type-a', x: -16, z: -12 },
+  { name: 'building-type-c', x: 16, z: -4 },
+  { name: 'building-type-a', x: -16, z: 4 },
+  { name: 'building-type-c', x: 16, z: 12 },
+  { name: 'fence', x: -16, z: -18 },
+  { name: 'fence', x: 16, z: 18 },
+];

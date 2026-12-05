@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createPlayerState, stepPlayer, clampToBounds, WALK_SPEED } from '../src/player.js';
 import { createInputState, keyboardBackend } from '../src/input.js';
+import { fakeWindow } from './helpers.js';
 
 describe('stepPlayer', () => {
   it('stays still with no input', () => {
@@ -77,15 +78,6 @@ describe('clampToBounds', () => {
 });
 
 describe('keyboardBackend', () => {
-  function fakeWindow() {
-    const listeners = new Map();
-    return {
-      addEventListener: (n, f) => listeners.set(n, f),
-      removeEventListener: (n, f) => listeners.has(n) && listeners.get(n) === f && listeners.delete(n),
-      fire(n, e) { listeners.get(n)?.(e); },
-    };
-  }
-
   it('W drives forward through the shared state', () => {
     const state = createInputState();
     const win = fakeWindow();

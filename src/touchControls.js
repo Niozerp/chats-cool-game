@@ -32,14 +32,20 @@ export function touchBackend(state, stickEl, target = globalThis) {
     state.moveZ = 0;
   };
 
+  let active = false;
+
   const down = (e) => {
     e.preventDefault();
+    active = true;
     setFromPoint(e.clientX, e.clientY);
   };
   const move = (e) => {
-    if (e.buttons > 0 || e.pressure > 0) setFromPoint(e.clientX, e.clientY);
+    if (active) setFromPoint(e.clientX, e.clientY);
   };
-  const up = () => clear();
+  const up = () => {
+    active = false;
+    clear();
+  };
 
   stickEl.addEventListener('pointerdown', down);
   target.addEventListener('pointermove', move);

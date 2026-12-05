@@ -19,10 +19,23 @@
       border: 2px solid rgba(255, 255, 255, 0.35);
       touch-action: none;
     }
+    /* Fire button: placement reserved per ticket #2; wired up in #4. */
+    #fire {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      touch-action: none;
+    }
   </style>
 </head>
 <body>
   <div id="stick"></div>
+  <div id="fire"></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

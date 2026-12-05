@@ -6,19 +6,9 @@ import { loadAssetIndex } from './assetIndex.js';
 import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
 import { createPlayerState, stepPlayer, clampToBounds } from './player.js';
+import { BOUNDS, roadTiles, props } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
-const STREET = {
-  // data-driven street slice: road runs along z, houses on both sides
-  length: 40, // z extent (road tiles are ~4m each)
-  halfRoadWidth: 4,
-};
-const BOUNDS = {
-  minX: -STREET.halfRoadWidth - 6,
-  maxX: STREET.halfRoadWidth + 6,
-  minZ: -STREET.length / 2,
-  maxZ: STREET.length / 2,
-};
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb); // daytime sky
@@ -58,17 +48,17 @@ if (stickEl) touchBackend(input, stickEl);
 
 const player = createPlayerState(0, 0, 0);
 let playerObj = null;
-let cameraYaw = 0;
+let viewYaw = 0;
 
 const loader = new GLTFLoader();
 const assets = await loadAssetIndex();
 
-function place(name, x, z, rotY = 0, scale = 1) {
+function place({ name, x, z, y = 0, rotY = 0, scale = 1 }) {
   loader.load(
     assets.resolve(name),
     (gltf) => {
       const obj = gltf.scene;
-      obj.position.set(x, 0, z);
+      obj.position.set(x, y, z);
       obj.rotation.y = rotY;
       obj.scale.setScalar(scale);
       obj.traverse((o) => {
@@ -84,25 +74,9 @@ function place(name, x, z, rotY = 0, scale = 1) {
   );
 }
 
-// Street: road strip along z. Suburban kit paths sit beside it; simplest
-// reliable look is a dark road mesh + kit props (trees, fences, buildings).
-const road = new THREE.Mesh(
-  new THREE.PlaneGeometry(STREET.halfRoadWidth * 2, STREET.length),
-  new THREE.MeshLambertMaterial({ color: 0x4a4a52 })
-);
-road.rotation.x = -Math.PI / 2;
-road.position.y = 0.02;
-road.receiveShadow = true;
-scene.add(road);
-
-for (let z = -STREET.length / 2 + 4; z <= STREET.length / 2 - 4; z += 8) {
-  place('tree-large', -STREET.halfRoadWidth - 4, z + 2);
-  place('tree-small', STREET.halfRoadWidth + 4, z - 2);
-}
-for (let z = -STREET.length / 2 + 6; z <= STREET.length / 2 - 6; z += 16) {
-  place('building-type-a', -STREET.halfRoadWidth - 12, z);
-  place('building-type-c', STREET.halfRoadWidth + 12, z + 8);
-}
+// Street from the data-driven layout
+for (const tile of roadTiles) place(tile);
+for (const prop of props) place(prop);
 
 // Load the player character and keep the handle for the follow camera
 loader.load(
@@ -124,6 +98,13 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+function shortestAngle(from, to) {
+  let diff = to - from;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
 // Fixed-timestep simulation, render at whatever rate the display gives
 let acc = 0;
 let last = performance.now();
@@ -134,7 +115,7 @@ function frame(now) {
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
   while (acc >= FIXED_DT) {
-    stepPlayer(player, input, FIXED_DT, cameraYaw);
+    stepPlayer(player, input, FIXED_DT, viewYaw);
     clampToBounds(player, BOUNDS);
     acc -= FIXED_DT;
   }
@@ -144,15 +125,15 @@ function frame(now) {
     playerObj.rotation.y = player.heading;
   }
 
-  // Follow camera: behind and above, looking at the player. cameraYaw is the
-  // direction the camera looks, so input forward = away from camera.
-  cameraYaw = player.heading;
+  // Follow camera: behind and above, looking at the player. viewYaw eases
+  // toward the player's heading so the camera doesn't snap on turns.
+  viewYaw += shortestAngle(viewYaw, player.heading) * Math.min(1, elapsed * 4);
   const camDist = 8;
   const camHeight = 5;
   camera.position.set(
-    player.x - Math.sin(cameraYaw) * camDist,
+    player.x - Math.sin(viewYaw) * camDist,
     camHeight,
-    player.z - Math.cos(cameraYaw) * camDist
+    player.z - Math.cos(viewYaw) * camDist
   );
   camera.lookAt(player.x, 1, player.z);
 

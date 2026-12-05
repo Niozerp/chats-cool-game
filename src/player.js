@@ -23,20 +23,18 @@ export function createPlayerState(x = 0, z = 0, heading = 0) {
 export function stepPlayer(p, input, dt, cameraYaw = 0) {
   const ix = input.moveX;
   const iz = input.moveZ;
-  const len = Math.hypot(ix, iz);
-  if (len > 1) {
-    // normalize diagonal input to full speed
-    const nx = ix / len;
-    const nz = iz / len;
-    return stepPlayer(p, { moveX: nx, moveZ: nz }, dt, cameraYaw);
-  }
+  let len = Math.hypot(ix, iz);
   if (len === 0) return p;
+  // normalize diagonal input to full speed
+  const nx = ix / len;
+  const nz = iz / len;
+  len = Math.min(len, 1);
 
   // Rotate input into world space by the camera yaw.
   const cos = Math.cos(cameraYaw);
   const sin = Math.sin(cameraYaw);
-  const worldX = ix * cos + iz * sin;
-  const worldZ = -ix * sin + iz * cos;
+  const worldX = nx * cos + nz * sin;
+  const worldZ = -nx * sin + nz * cos;
 
   p.heading = turnToward(p.heading, Math.atan2(worldX, worldZ), TURN_RATE * dt);
   const speed = WALK_SPEED * len;

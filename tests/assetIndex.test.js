@@ -26,9 +26,4 @@ describe('createAssetIndex', () => {
     const index = createAssetIndex(manifest);
     expect(() => index.resolve('nope')).toThrow(/Unknown asset/);
   });
-
-  it('lists all entries', () => {
-    const index = createAssetIndex(manifest);
-    expect(index.entries()).toHaveLength(3);
-  });
 });
