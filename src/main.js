@@ -35,7 +35,7 @@ import { createMenuState, play, startLevel, leaveLevel, gridEntries } from './me
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { roadTilesForLayout } from './levelLayouts.js';
+import { roadTilesForLayout, validateLayout } from './levelLayouts.js';
 
 const FIXED_DT = 1 / 60;
 
@@ -106,11 +106,16 @@ leaveEl.addEventListener('click', () => {
 });
 renderMenu();
 
-// Every Level's data fails loudly with named errors if it is bad (ticket #5)
+// Every Level's data fails loudly with named errors if it is bad (tickets
+// #5/#16): area config AND full layout validation, for all Levels, at boot.
 for (const lvl of LEVELS) {
   const areaErrors = validateAreaConfig(lvl.config);
   if (areaErrors.length > 0) {
     throw new Error(`invalid area config for ${lvl.id}:\n${areaErrors.join('\n')}`);
+  }
+  const layoutErrors = validateLayout(lvl.layout);
+  if (layoutErrors.length > 0) {
+    throw new Error(`invalid layout for ${lvl.id}:\n${layoutErrors.join('\n')}`);
   }
 }
 
@@ -399,6 +404,11 @@ function loadStaticBatch({ name, placements, gen }) {
 // entirely from the level's layout, so every Level plays through the same
 // path. Also resets the puzzle, the completion flag and the bodies.
 function applyLevel(nextLevel) {
+  // A grid click before the asset manifest finishes loading cannot build the
+  // world (assets is still in its TDZ). The level choice is already recorded
+  // on `level`, and the boot applyLevel(level) call below the asset await
+  // builds it the moment loading completes - so just wait here.
+  if (!assets) return;
   levelGen++;
   const gen = levelGen;
   layout = nextLevel.layout;
