@@ -61,3 +61,104 @@ export const PROCEDURAL_RULES = Object.freeze({
   NO_CEILING,
   MAX_TARGETS_PER_PUZZLE,
 });
+
+// --- Difficulty Score -------------------------------------------------------
+// Defaults for the two optional AreaConfig fields: an Area that declares
+// neither is the standing shot at one target the game has always had.
+export const DEFAULT_REQUIREMENT_TYPE = 'standing-shot';
+export const DEFAULT_TARGET_COUNT = 1;
+
+// Scores are sums of 0.5 fractions and powers of 1.5, but a retuned
+// constant may not be dyadic; rounding here keeps printed totals and
+// comparisons free of float noise.
+function roundScore(n) {
+  return Math.round(n * 1e6) / 1e6;
+}
+
+/** @returns {string} the movement requirement an Area's Puzzle demands */
+export function requirementTypeOf(area) {
+  return area?.requirementType ?? DEFAULT_REQUIREMENT_TYPE;
+}
+
+/** @returns {number} how many distinct targets an Area's Puzzle has */
+export function targetCountOf(area) {
+  return area?.targetCount ?? DEFAULT_TARGET_COUNT;
+}
+
+function scoreWeightFor(type, rules) {
+  if (type === 'timing') return rules.SCORE_TIMING;
+  if (type === 'drift-precision') return rules.SCORE_DRIFT_PRECISION;
+  return rules.SCORE_STANDING_SHOT;
+}
+
+/**
+ * The Difficulty Score of one Area: the weight of its requirement type
+ * (standing shot 1, timing 2, drift-precision 3) plus SCORE_PER_TARGET for
+ * every target beyond the first.
+ * @param {import('./puzzle.js').AreaConfig} area
+ * @param {Readonly<Record<string, number>>} [rules]
+ * @returns {number}
+ */
+export function areaDifficultyScore(area, rules = PROCEDURAL_RULES) {
+  const weight = scoreWeightFor(requirementTypeOf(area), rules);
+  return roundScore(weight + rules.SCORE_PER_TARGET * (targetCountOf(area) - 1));
+}
+
+/**
+ * The Level's Spine total: the Difficulty Scores of its Spine Areas summed.
+ * Only config.spine is read, so a Side Area contributes nothing by
+ * construction.
+ * @param {import('./levels.js').LevelConfig} config
+ * @param {Readonly<Record<string, number>>} [rules]
+ * @returns {number}
+ */
+export function spineTotalScore(config, rules = PROCEDURAL_RULES) {
+  const total = (config?.spine ?? []).reduce((sum, area) => sum + areaDifficultyScore(area, rules), 0);
+  return roundScore(total);
+}
+
+/**
+ * The Spine total a Level index demands: START_DIFFICULTY for the first
+ * generated Level, each next one LEVEL_RAMP times the last. The hand-authored
+ * Level 1 is not generated, so nothing is demanded of it (null).
+ * @param {number} levelIndex 1-based Level index
+ * @param {Readonly<Record<string, number>>} [rules]
+ * @returns {number | null}
+ */
+export function requiredScoreForLevel(levelIndex, rules = PROCEDURAL_RULES) {
+  if (levelIndex < rules.FIRST_GENERATED_LEVEL) return null;
+  return roundScore(rules.START_DIFFICULTY * rules.LEVEL_RAMP ** (levelIndex - rules.FIRST_GENERATED_LEVEL));
+}
+
+/**
+ * The Ceiling for a set of owned Car archetypes: the maximum Spine score
+ * completable with them. On foot CEILING_ON_FOOT, one archetype owned
+ * CEILING_ONE_CAR, two CEILING_TWO_CARS, all three no ceiling. A stat
+ * variant of an owned archetype is still that archetype, so the count is of
+ * distinct names.
+ * @param {Iterable<string>} ownedArchetypes
+ * @param {Readonly<Record<string, number>>} [rules]
+ * @returns {number}
+ */
+export function ceilingForOwned(ownedArchetypes, rules = PROCEDURAL_RULES) {
+  const count = new Set(ownedArchetypes ?? []).size;
+  if (count >= CAR_ARCHETYPES.length) return rules.NO_CEILING;
+  if (count === 2) return rules.CEILING_TWO_CARS;
+  if (count === 1) return rules.CEILING_ONE_CAR;
+  return rules.CEILING_ON_FOOT;
+}
+
+/**
+ * The player's current tier: the requirement types usable with the owned
+ * Car archetypes, in REQUIREMENT_TYPES order. Standing shots are always
+ * usable; timing needs the fast Car, drift-precision the drifty one.
+ * @param {Iterable<string>} ownedArchetypes
+ * @returns {string[]}
+ */
+export function tierForOwned(ownedArchetypes) {
+  const owned = new Set(ownedArchetypes ?? []);
+  return REQUIREMENT_TYPES.filter((type) => {
+    const archetype = REQUIREMENT_ARCHETYPE[type];
+    return archetype === null || owned.has(archetype);
+  });
+}
