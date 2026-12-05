@@ -30,6 +30,9 @@ export const streetLayout = {
   roadTile: ROAD_TILE,
   props,
   targets,
+  // Movement requirement annotation for the Difficulty Score (ticket #21):
+  // the tutorial Slice is a standing-shot Area.
+  requirements: ['standing-shot'],
   areaConfig: streetAreaConfig,
 };
 
@@ -43,6 +46,8 @@ export const streetLayout = {
 export const parkLayout = {
   bounds: { minX: -14, maxX: 14, minZ: -16, maxZ: 24 },
   roadTile: 'roadStraight',
+  // Timing-window Area for the Difficulty Score (ticket #21).
+  requirements: ['timing'],
   props: [
     // picnic meadow around the spawn
     { name: 'bench', x: -9, z: -12 },
@@ -87,6 +92,8 @@ export const parkLayout = {
 export const chainStreetLayout = {
   bounds: BOUNDS,
   roadTile: ROAD_TILE,
+  // Standing-shot Area for the Difficulty Score (ticket #21).
+  requirements: ['standing-shot'],
   props,
   targets,
   areaConfig: {
@@ -104,6 +111,8 @@ export const chainStreetLayout = {
 export const chainParkLayout = {
   bounds: { minX: -10, maxX: 10, minZ: 20, maxZ: 60 },
   roadTile: 'roadStraight',
+  // Timing-window Area for the Difficulty Score (ticket #21).
+  requirements: ['timing'],
   props: [
     // landmarks every ~20 m down the strip so phone players never get lost
     { name: 'tree-pine', x: -8, z: 24 },
@@ -138,6 +147,8 @@ export const chainSideLayout = {
   bounds: { minX: 10, maxX: 34, minZ: 20, maxZ: 40 },
   roadTile: 'roadStraight',
   roadAxis: 'x',
+  // Drift-precision bonus content for the Difficulty Score (ticket #21).
+  requirements: ['drift-precision'],
   props: [
     { name: 'tree-pine', x: 18, z: 24 },
     { name: 'bench', x: 20, z: 36 },
