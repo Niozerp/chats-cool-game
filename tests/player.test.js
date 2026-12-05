@@ -126,6 +126,18 @@ describe('keyboardBackend', () => {
     expect(state.moveZ).toBe(0);
   });
 
+  it('Up / Down arrows share the W / S mapping (ticket #13)', () => {
+    const state = createInputState();
+    const win = fakeWindow();
+    keyboardBackend(state, win);
+    win.fire('keydown', { code: 'ArrowUp' });
+    expect(state.moveZ).toBe(1);
+    win.fire('keyup', { code: 'ArrowUp' });
+    win.fire('keydown', { code: 'ArrowDown' });
+    expect(state.moveZ).toBe(-1);
+    win.fire('keyup', { code: 'ArrowDown' });
+  });
+
   // Ticket #13: W must accelerate the car along its heading and S must
   // brake then reverse - the full keyboard -> moveZ -> throttle -> stepCar
   // sign convention in one test.
