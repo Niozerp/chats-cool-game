@@ -24,31 +24,34 @@ import {
   RELOAD_TIME,
 } from './gun.js';
 import {
-  validateAreaConfig,
   createPuzzleState,
   registerHit,
   objectiveText,
   applyGate,
 } from './puzzle.js';
-import { LEVELS, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from './levels.js';
+import { LEVELS, levelAreas, validateLevel, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from './levels.js';
+import { createChainState, solveGate, isGateOpen, nextGateIndex } from './levelChains.js';
 import { createMenuState, play, startLevel, leaveLevel, completeLevel, gridEntries } from './menus.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { roadTilesForLayout, validateLayout } from './levelLayouts.js';
+import { roadTilesForLayout } from './levelLayouts.js';
 
 const FIXED_DT = 1 / 60;
 
-// Level loading (tickets #14/#16): every Level plays through the same
-// data-driven path - its layout carries the bounds, road, props, targets
-// and Area config; the shell rebuilds the world group when a Level starts.
+// Level loading (tickets #14/#16/#20): every Level plays through the same
+// data-driven path. A Level is normalized to a list of Areas (a chain
+// Level's Spine plus optional Side Area; a single-Area Level is a list of
+// one), and the shell rebuilds the world group when a Level starts - it
+// never knows whether a Level was authored as a single Area or a chain.
 // Level progress lives in the pure levels module; the shell only reads and
 // writes the stored string in local storage.
 let level = LEVELS[0];
-let layout = level.layout;
-let areaConfig = level.config;
-let bounds = layout.bounds;
-let targets = layout.targets;
+let areas = levelAreas(level);
+let areaConfig = areas[0].config; // boot spawns come from the first Area
+let bounds = areas[0].layout.bounds;
+let boundsList = [bounds]; // per-Area playable bounds, same order as `areas`
+let targetsList = [areas[0].layout.targets]; // per-Area shootable targets
 const PROGRESS_KEY = 'chat-cool-game-progress-v1';
 let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
 
@@ -119,15 +122,11 @@ document.getElementById('to-level-select').addEventListener('click', () => {
 renderMenu();
 
 // Every Level's data fails loudly with named errors if it is bad (tickets
-// #5/#16): area config AND full layout validation, for all Levels, at boot.
+// #5/#16/#20): full Level validation (chain Levels included), at boot.
 for (const lvl of LEVELS) {
-  const areaErrors = validateAreaConfig(lvl.config);
-  if (areaErrors.length > 0) {
-    throw new Error(`invalid area config for ${lvl.id}:\n${areaErrors.join('\n')}`);
-  }
-  const layoutErrors = validateLayout(lvl.layout);
-  if (layoutErrors.length > 0) {
-    throw new Error(`invalid layout for ${lvl.id}:\n${layoutErrors.join('\n')}`);
+  const levelErrors = validateLevel(lvl);
+  if (levelErrors.length > 0) {
+    throw new Error(`invalid level ${lvl.id}:\n${levelErrors.join('\n')}`);
   }
 }
 
@@ -303,30 +302,18 @@ const shotGeo = new THREE.SphereGeometry(0.15, 8, 8);
 const shotMat = new THREE.MeshBasicMaterial({ color: 0xffdd44 });
 const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 
-// Gate puzzle (ticket #5): logic lives in puzzle.js, the shell only renders
-// the color-coded pieces and reports hits into the puzzle state.
-let puzzle = createPuzzleState();
-// Already-finished Levels don't re-finish after a reload (ticket #14): the
-// flag boots from the persisted record, not just from this session's hits.
-let levelCompleted = progress.completed.includes(level.id);
-const puzzleTargetMesh = new THREE.Mesh(
-  new THREE.TorusGeometry(0.9, 0.28, 12, 32),
-  new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 })
-);
-puzzleTargetMesh.rotation.x = Math.PI / 2; // lie flat, spinning like a ring
-worldGroup.add(puzzleTargetMesh);
-const puzzleGlow = new THREE.PointLight(0xff4444, 15, 14);
-worldGroup.add(puzzleGlow);
-
-let gate = areaConfig.gate;
-const gateGroup = new THREE.Group();
+// Gate puzzles (ticket #5/#20): logic lives in puzzle.js/levelChains.js,
+// the shell only renders the color-coded pieces and reports hits into the
+// per-Area puzzle states. One puzzle, one gate and one red ring per Area;
+// a solved Gate stays open for the rest of the Level (free backtracking).
+let puzzles = [createPuzzleState()]; // one per Area, same order as `areas`
+let puzzleRings = []; // per Area: { mesh, glow }
+let gates = []; // per Area: { group, gate }
+let spineCount = 1; // Areas 0..spineCount-1 are the Spine; the rest is bonus
+let chainState = createChainState(1); // Spine traversal (levelChains.js)
 const gateMat = new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xffbb00, emissiveIntensity: 0.8 });
-let gateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.6, 1), gateMat); // geometry rebuilt per level
-gateMesh.position.y = 1.3;
-gateMesh.castShadow = true;
-gateGroup.add(gateMesh);
-worldGroup.add(gateGroup);
-let gateLift = 0; // rises to 1 as the gate opens (solved)
+const ringMat = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 });
+let levelCompleted = progress.completed.includes(level.id);
 
 // Objective HUD (ticket #5): short text, always visible, updated per frame.
 const objectiveEl = document.getElementById('objective');
@@ -412,6 +399,28 @@ function loadStaticBatch({ name, placements, gen }) {
   });
 }
 
+// The playable bounds of the Area currently containing a position; outside
+// every Area, the Area whose bounds are nearest to the position (so a body
+// that momentarily overshoots an Area edge is clamped back into it, not
+// snapped into some other Area).
+function boundsAt(x, z) {
+  for (const b of boundsList) {
+    if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return b;
+  }
+  let best = boundsList[0];
+  let bestD = Infinity;
+  for (const b of boundsList) {
+    const dx = Math.max(b.minX - x, 0, x - b.maxX);
+    const dz = Math.max(b.minZ - z, 0, z - b.maxZ);
+    const d = dx * dx + dz * dz;
+    if (d < bestD) {
+      bestD = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
 // Build (or rebuild) the world for a Level (ticket #16): world content comes
 // entirely from the level's layout, so every Level plays through the same
 // path. Also resets the puzzle, the completion flag and the bodies.
@@ -423,10 +432,17 @@ function applyLevel(nextLevel) {
   if (!assets) return;
   levelGen++;
   const gen = levelGen;
-  layout = nextLevel.layout;
-  areaConfig = nextLevel.config;
-  bounds = layout.bounds;
-  targets = layout.targets;
+  // Normalize the Level to its Areas (ticket #20): single-Area Levels yield
+  // one entry, chain Levels their Spine plus Side Area. The build loop below
+  // is identical for both - no hand-coded world logic per shape.
+  areas = levelAreas(nextLevel);
+  spineCount = Array.isArray(nextLevel.spine) ? nextLevel.spine.length : 1;
+  chainState = createChainState(spineCount);
+  puzzles = areas.map(() => createPuzzleState());
+  boundsList = areas.map((a) => a.layout.bounds);
+  targetsList = areas.map((a) => a.layout.targets);
+  areaConfig = areas[0].config;
+  bounds = boundsList[0];
 
   // Clear the previous Level's meshes (geometry disposed; the ground, sky
   // and shared kit prototypes are level-independent and stay).
@@ -436,14 +452,13 @@ function applyLevel(nextLevel) {
   worldGroup.clear();
   targetObjs.clear();
 
-  // Fresh run: puzzle unsolved, gate closed, completion booting from the
-  // persisted record (a replayed Level doesn't re-finish).
-  puzzle = createPuzzleState();
-  gateLift = 0;
-  gateGroup.position.y = 0;
+  // Fresh run: every Area's puzzle unsolved, every gate closed, completion
+  // booting from the persisted record (a replayed Level doesn't re-finish).
+  puzzleRings = [];
+  gates = [];
   levelCompleted = progress.completed.includes(nextLevel.id);
 
-  // Bodies back to this Level's spawns, on foot (the grid enumerates
+  // Bodies back to the first Area's spawns, on foot (the grid enumerates
   // LEVELS, so this must not assume level 1's street).
   player.x = areaConfig.playerSpawn.x;
   player.z = areaConfig.playerSpawn.z;
@@ -456,40 +471,60 @@ function applyLevel(nextLevel) {
   driving = false;
   viewYaw = 0;
 
-  // Puzzle target dressing: the red ring sits at the config's position.
-  puzzleTargetMesh.position.set(areaConfig.puzzleTarget.x, 1.2, areaConfig.puzzleTarget.z);
-  puzzleGlow.position.copy(puzzleTargetMesh.position);
+  // Per-Area dressing (ticket #20): the red puzzle ring, the gate, the
+  // road, the props and the shootable targets - all from the layout data.
+  areas.forEach((area, i) => {
+    const cfg = area.config;
+    const lay = area.layout;
 
-  // Gate dressing: geometry rebuilt to span this level's gate segment.
-  gate = areaConfig.gate;
-  gateMesh.geometry.dispose();
-  const gateLen = Math.hypot(gate.x2 - gate.x1, gate.z2 - gate.z1);
-  gateMesh.geometry = new THREE.BoxGeometry(0.4, 2.6, gateLen);
-  gateGroup.position.set((gate.x1 + gate.x2) / 2, 0, (gate.z1 + gate.z2) / 2);
-  gateGroup.rotation.y = Math.atan2(gate.x2 - gate.x1, gate.z2 - gate.z1);
+    // Puzzle target dressing: the red ring sits at the config's position.
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.28, 12, 32), ringMat);
+    ring.rotation.x = Math.PI / 2; // lie flat, spinning like a ring
+    ring.position.set(cfg.puzzleTarget.x, 1.2, cfg.puzzleTarget.z);
+    worldGroup.add(ring);
+    const glow = new THREE.PointLight(0xff4444, 15, 14);
+    glow.position.copy(ring.position);
+    worldGroup.add(glow);
+    puzzleRings.push({ mesh: ring, glow });
 
-  // Road spacing flows from the manifest (one source of truth): the
-  // generator emits its racing-kit targetMeters as referenceSizeMeters on
-  // roadStraight; the layout's own bounds are tiled with it.
-  const roadTiles = roadTilesForLayout(layout, assets.resolve(layout.roadTile).referenceSizeMeters);
+    // Gate dressing: geometry rebuilt to span this area's gate segment.
+    const g = cfg.gate;
+    const gateGroup = new THREE.Group();
+    const gateMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 2.6, Math.hypot(g.x2 - g.x1, g.z2 - g.z1)),
+      gateMat
+    );
+    gateMesh.position.y = 1.3;
+    gateMesh.castShadow = true;
+    gateGroup.add(gateMesh);
+    gateGroup.position.set((g.x1 + g.x2) / 2, 0, (g.z1 + g.z2) / 2);
+    gateGroup.rotation.y = Math.atan2(g.x2 - g.x1, g.z2 - g.z1);
+    worldGroup.add(gateGroup);
+    gates.push({ group: gateGroup, gate: g, lift: 0 });
 
-  // Static world geometry (ticket #6): merge placements per asset and
-  // material so draw calls scale with distinct assets, not with placements.
-  const staticBatches = groupForMerge([...roadTiles, ...layout.props]);
-  for (const batch of staticBatches) loadStaticBatch({ ...batch, gen });
+    // Road spacing flows from the manifest (one source of truth): the
+    // generator emits its racing-kit targetMeters as referenceSizeMeters on
+    // roadStraight; the layout's own bounds are tiled with it.
+    const roadTiles = roadTilesForLayout(lay, assets.resolve(lay.roadTile).referenceSizeMeters);
 
-  // Shootable markers: render each and track hit state.
-  for (const t of targets) {
-    loadScaled(t.name, (gltf, scale) => {
-      if (gen !== levelGen) return; // a newer Level started while this loaded
-      const obj = gltf.scene;
-      obj.position.set(t.x, 0, t.z);
-      obj.scale.setScalar(scale);
-      repairMaterials(obj);
-      worldGroup.add(obj);
-      targetObjs.set(t, { obj, respawnAt: 0 });
-    }, `failed to load target ${t.name}:`);
-  }
+    // Static world geometry (ticket #6): merge placements per asset and
+    // material so draw calls scale with distinct assets, not with placements.
+    const staticBatches = groupForMerge([...roadTiles, ...lay.props]);
+    for (const batch of staticBatches) loadStaticBatch({ ...batch, gen });
+
+    // Shootable markers: render each and track hit state.
+    for (const t of targetsList[i]) {
+      loadScaled(t.name, (gltf, scale) => {
+        if (gen !== levelGen) return; // a newer Level started while this loaded
+        const obj = gltf.scene;
+        obj.position.set(t.x, 0, t.z);
+        obj.scale.setScalar(scale);
+        repairMaterials(obj);
+        worldGroup.add(obj);
+        targetObjs.set(t, { obj, respawnAt: 0 });
+      }, `failed to load target ${t.name}:`);
+    }
+  });
 }
 
 // Boot into the first Level's world. If a Level was already selected from
@@ -594,20 +629,32 @@ function frame(now) {
     const prevZ = driving ? car.z : player.z;
     if (driving) {
       stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT);
-      clampCarToBounds(car, bounds);
     } else {
       stepPlayer(player, input, FIXED_DT, viewYaw);
-      clampToBounds(player, bounds);
     }
     const body = driving ? car : player;
-    const gateHit = applyGate(gate, puzzle.solved, prevX, prevZ, body.x, body.z);
-    if (gateHit.blocked) {
-      body.x = gateHit.x;
-      body.z = gateHit.z;
-      if (driving) {
-        car.vx = 0;
-        car.vz = 0;
+    // Gate blocking (ticket #5/#20): each Area's closed gate stops bodies
+    // that try to cross its segment. Runs BEFORE bounds clamping so the
+    // gate - not the next Area's edge - is what stops a fast body. Solved
+    // gates never block again - they stay open for the rest of the Level,
+    // so backtracking is free.
+    for (let i = 0; i < gates.length; i++) {
+      if (puzzles[i].solved) continue;
+      const gateHit = applyGate(gates[i].gate, false, prevX, prevZ, body.x, body.z);
+      if (gateHit.blocked) {
+        body.x = gateHit.x;
+        body.z = gateHit.z;
+        if (driving) {
+          car.vx = 0;
+          car.vz = 0;
+        }
+        break;
       }
+    }
+    if (driving) {
+      clampCarToBounds(car, boundsAt(car.x, car.z));
+    } else {
+      clampToBounds(player, boundsAt(player.x, player.z));
     }
 
     // Gun: fire from the active body's pose (ticket #4). From the car the
@@ -627,20 +674,30 @@ function frame(now) {
       }
     }
     stepProjectiles(shots, FIXED_DT);
-    const live = targets.filter((t) => !targetObjs.get(t)?.respawnAt);
-    if (!puzzle.solved) live.push(areaConfig.puzzleTarget); // shootable until solved
+    const live = targetsList.flat().filter((t) => !targetObjs.get(t)?.respawnAt);
+    for (let i = 0; i < puzzles.length; i++) {
+      if (!puzzles[i].solved) live.push(areas[i].config.puzzleTarget); // shootable until solved
+    }
     const { hits, remaining } = detectHits(shots, live);
     shots.length = 0;
     shots.push(...remaining);
     const nowS = performance.now() / 1000;
     for (const t of hits) {
-      if (t === areaConfig.puzzleTarget) {
+      const ai = puzzles.findIndex((_, i) => areas[i].config.puzzleTarget === t);
+      if (ai !== -1) {
         // Puzzle hits accumulate in the logic layer (ticket #5)
-        if (registerHit(puzzle, areaConfig.puzzleTarget)) {
+        if (registerHit(puzzles[ai], areas[ai].config.puzzleTarget)) {
           hudFlashUntil = nowS + 1; // gate opens
-          // Level finish condition (ticket #14): solving the Gate Puzzle
-          // ends the Level and opens the complete screen (ticket #17).
-          if (!levelCompleted) {
+          // Spine handoff (ticket #20): solving a Spine Area's puzzle opens
+          // its gate into the next Area; the Level finish condition (ticket
+          // #14) fires once every Spine gate is solved. Side-Area puzzles
+          // only open their own bonus gate - they never finish the Level.
+          if (
+            ai < spineCount &&
+            solveGate(chainState, ai) &&
+            nextGateIndex(chainState) === -1 &&
+            !levelCompleted
+          ) {
             levelCompleted = true;
             progress = recordLevelFinished(progress, LEVELS, level.id);
             saveProgress();
@@ -661,7 +718,7 @@ function frame(now) {
         hudFlashUntil = nowS + 0.5;
       }
     }
-    for (const t of targets) {
+    for (const t of targetsList.flat()) {
       const rec = targetObjs.get(t);
       if (rec?.respawnAt && nowS >= rec.respawnAt) {
         rec.respawnAt = 0;
@@ -675,8 +732,9 @@ function frame(now) {
       if (driving) {
         driving = false;
         const spot = exitPosition(car);
-        player.x = Math.min(Math.max(spot.x, bounds.minX), bounds.maxX);
-        player.z = Math.min(Math.max(spot.z, bounds.minZ), bounds.maxZ);
+        const exitBounds = boundsAt(car.x, car.z);
+        player.x = Math.min(Math.max(spot.x, exitBounds.minX), exitBounds.maxX);
+        player.z = Math.min(Math.max(spot.z, exitBounds.minZ), exitBounds.maxZ);
         player.heading = car.heading;
       } else if (nearCar(player, car)) {
         driving = true;
@@ -752,16 +810,27 @@ function frame(now) {
     mesh.position.set(shot.x, 1, shot.z);
   }
 
-  // Objective text + puzzle dressing (ticket #5): the red ring spins, the
-  // gate lifts out of the way once the puzzle solves. Scaled by the frame's
-  // elapsed time so animation speed is display-refresh independent.
+  // Objective text + puzzle dressing (ticket #5/#20): the red rings spin,
+  // each gate lifts out of the way once its area's puzzle solves. The HUD
+  // speaks for the Area the player is standing in - walk back through an
+  // open gate and it talks about the earlier Area again. Scaled by the
+  // frame's elapsed time so animation speed is display-refresh independent.
   if (objectiveEl) {
-    objectiveEl.textContent = objectiveText(puzzle, areaConfig.puzzleTarget, driving || nearCar(player, car));
+    const curIdx = Math.max(0, boundsList.indexOf(boundsAt(player.x, player.z)));
+    chainState.current = curIdx;
+    objectiveEl.textContent = objectiveText(
+      puzzles[curIdx],
+      areas[curIdx].config.puzzleTarget,
+      driving || nearCar(player, car)
+    );
   }
-  puzzleTargetMesh.rotation.z += elapsed * 1.2;
-  if (puzzle.solved && gateLift < 1) {
-    gateLift = Math.min(1, gateLift + elapsed * 1.2);
-    gateGroup.position.y = gateLift * 3.2;
+  for (const { mesh } of puzzleRings) mesh.rotation.z += elapsed * 1.2;
+  for (let i = 0; i < gates.length; i++) {
+    const entry = gates[i];
+    if (puzzles[i].solved && entry.lift < 1) {
+      entry.lift = Math.min(1, entry.lift + elapsed * 1.2);
+      entry.group.position.y = entry.lift * 3.2;
+    }
   }
 
   updateHud(performance.now() / 1000);
@@ -775,10 +844,14 @@ window.__game = {
   car,
   gun,
   shots,
-  get puzzle() { return puzzle; },
-  get areaConfig() { return areaConfig; },
-  get layout() { return layout; },
-  get bounds() { return bounds; },
+  get puzzle() { return puzzles[chainState.current]; },
+  get puzzles() { return puzzles; },
+  get areas() { return areas; },
+  get chainState() { return chainState; },
+  get spineCount() { return spineCount; },
+  get areaConfig() { return areas[chainState.current].config; },
+  get layout() { return areas[chainState.current].layout; },
+  get bounds() { return boundsList[chainState.current]; },
   get level() { return level; },
   get progress() { return progress; },
   get screen() { return menu.screen; },
@@ -789,7 +862,7 @@ window.__game = {
   get levelCompleted() { return levelCompleted; },
   get driving() { return driving; },
   get pointerLocked() { return desktop.locked(); },
-  get gateOpen() { return puzzle.solved; },
+  get gateOpen() { return puzzles.every((p) => p.solved); },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
 };
