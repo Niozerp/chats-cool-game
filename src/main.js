@@ -30,12 +30,26 @@ import {
   objectiveText,
   applyGate,
 } from './puzzle.js';
+import { LEVELS, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from './levels.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BOUNDS, ROAD_TILE, roadTilesFor, props, targets, areaConfig } from './streetLayout.js';
+import { BOUNDS, ROAD_TILE, roadTilesFor, props, targets } from './streetLayout.js';
 
 const FIXED_DT = 1 / 60;
+
+// Level loading (ticket #14): the shell plays LEVELS[0] and reads its Area
+// config through the same data-driven path any Level will use. Level
+// progress lives in the pure levels module; the shell only reads and writes
+// the stored string in local storage.
+const level = LEVELS[0];
+const areaConfig = level.config;
+const PROGRESS_KEY = 'chat-cool-game-progress-v1';
+let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
+
+function saveProgress() {
+  localStorage.setItem(PROGRESS_KEY, serializeProgress(progress));
+}
 
 // Area config fails loudly with named errors if the data is bad (ticket #5)
 const areaErrors = validateAreaConfig(areaConfig);
@@ -212,6 +226,7 @@ const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 // Gate puzzle (ticket #5): logic lives in puzzle.js, the shell only renders
 // the color-coded pieces and reports hits into the puzzle state.
 const puzzle = createPuzzleState();
+let levelCompleted = false; // set once the gate puzzle solves (ticket #14)
 const puzzleTargetMesh = new THREE.Mesh(
   new THREE.TorusGeometry(0.9, 0.28, 12, 32),
   new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 })
@@ -435,6 +450,15 @@ function frame(now) {
         // Puzzle hits accumulate in the logic layer (ticket #5)
         if (registerHit(puzzle, areaConfig.puzzleTarget)) {
           hudFlashUntil = nowS + 1; // gate opens
+          // Level finish condition (ticket #14): solving the Gate Puzzle
+          // ends the Level. No menus yet in this slice - completion lands
+          // in the persisted record and the console.
+          if (!levelCompleted) {
+            levelCompleted = true;
+            progress = recordLevelFinished(progress, LEVELS, level.id);
+            saveProgress();
+            console.log(`Level complete: ${level.title} (${level.id}) | progress:`, progress);
+          }
         } else {
           hudFlashUntil = nowS + 0.5;
         }
@@ -553,6 +577,9 @@ window.__game = {
   shots,
   puzzle,
   areaConfig,
+  get level() { return level; },
+  get progress() { return progress; },
+  get levelCompleted() { return levelCompleted; },
   get driving() { return driving; },
   get pointerLocked() { return desktop.locked(); },
   get gateOpen() { return puzzle.solved; },
