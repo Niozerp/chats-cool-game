@@ -11,8 +11,8 @@ import { LEVELS, createProgress, recordLevelFinished } from '../src/levels.js';
 import { areaConfig } from '../src/streetLayout.js';
 
 const TWO_LEVELS = [
-  { id: 'a', title: 'A', config: areaConfig },
-  { id: 'b', title: 'B', config: areaConfig },
+  { id: 'a', title: 'A', config: { spine: [areaConfig] } },
+  { id: 'b', title: 'B', config: { spine: [areaConfig] } },
 ];
 
 describe('menu screen state', () => {
@@ -79,9 +79,10 @@ describe('gridEntries', () => {
     });
   });
 
-  it('the shipped level list shows level 1 playable on a fresh record', () => {
+  it('the shipped level list shows level 1 playable and level 2 locked on a fresh record', () => {
     expect(gridEntries(LEVELS, createProgress(LEVELS))).toEqual([
       { id: 'level-1', title: LEVELS[0].title, status: 'unlocked', startable: true },
+      { id: 'level-2', title: LEVELS[1].title, status: 'locked', startable: false },
     ]);
   });
 });

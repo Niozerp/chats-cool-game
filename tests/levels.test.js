@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { LEVELS, validateLevel, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from '../src/levels.js';
-import { validateAreaConfig } from '../src/puzzle.js';
-import { areaConfig } from '../src/streetLayout.js';
+import { LEVELS, validateLevel, validateLevelConfig, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from '../src/levels.js';
+import { BOUNDS, props, targets, ROAD_TILE, areaConfig } from '../src/streetLayout.js';
 
 describe('validateLevel', () => {
   it('accepts a valid level', () => {
@@ -32,14 +31,14 @@ describe('progress', () => {
     let p = createProgress(LEVELS);
     p = recordLevelFinished(p, LEVELS, 'level-1');
     expect(p.completed).toEqual(['level-1']);
-    // With only one level there is no next to unlock; unlocked stays.
-    expect(p.unlocked).toEqual(['level-1']);
+    // Finishing level 1 unlocks the next Level in the list.
+    expect(p.unlocked).toEqual(['level-1', 'level-2']);
   });
 
   it('finishing the last level does not invent unlocks', () => {
     const levels = [
-      { id: 'a', title: 'A', config: areaConfig },
-      { id: 'b', title: 'B', config: areaConfig },
+      { id: 'a', title: 'A', config: { spine: [areaConfig] } },
+      { id: 'b', title: 'B', config: { spine: [areaConfig] } },
     ];
     let p = createProgress(levels);
     p = recordLevelFinished(p, levels, 'a');
@@ -58,8 +57,8 @@ describe('progress', () => {
 
   it('a locked level stays locked until its predecessor is finished', () => {
     const levels = [
-      { id: 'a', title: 'A', config: areaConfig },
-      { id: 'b', title: 'B', config: areaConfig },
+      { id: 'a', title: 'A', config: { spine: [areaConfig] } },
+      { id: 'b', title: 'B', config: { spine: [areaConfig] } },
     ];
     const p = createProgress(levels);
     // Finishing b without a finished does not unlock anything new nor mark b.
@@ -94,8 +93,9 @@ describe('LEVELS', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('level 1 config passes area-config validation', () => {
-    expect(validateAreaConfig(LEVELS[0].config)).toEqual([]);
+  it('level 1 config passes level-config validation as a one-Area Spine', () => {
+    expect(validateLevelConfig(LEVELS[0].config)).toEqual([]);
+    expect(validateLevelConfig(LEVELS[1].config)).toEqual([]);
   });
 
   it('every level in the list passes content validation', () => {
@@ -104,7 +104,38 @@ describe('LEVELS', () => {
     }
   });
 
-  it('level 1 wraps the current street config', () => {
-    expect(LEVELS[0].config).toEqual(areaConfig);
+  it('level 1 keeps its street content unchanged, played as a one-Area Spine', () => {
+    expect(LEVELS[0].config).toEqual({ spine: [areaConfig] });
+    const [area] = LEVELS[0].config.spine;
+    expect(area.playerSpawn).toEqual({ x: 0, z: 0 });
+    expect(area.carSpawn).toEqual({ x: 4, z: -8 });
+    expect(area.puzzleTarget).toEqual({ x: 0, z: 14, hitsNeeded: 3 });
+    expect(area.gate).toEqual({ x1: -8, z1: 17, x2: 8, z2: 17 });
+    // What the shell used to hard-code now rides on the Area as data.
+    expect(area.bounds).toEqual(BOUNDS);
+    expect(area.props).toEqual(props);
+    expect(area.targets).toEqual(targets);
+    expect(area.road.every((t) => t.name === ROAD_TILE)).toBe(true);
+  });
+
+  it('level 2 is the hand-authored chain proof: two joined Spine Areas and one Side Area', () => {
+    const { spine, sideArea } = LEVELS[1].config;
+    expect(spine).toHaveLength(2);
+    expect(spine[1].bounds.minZ).toBe(spine[0].bounds.maxZ);
+    // Each Area is a full chunk: its own bounds, road, props and spawns.
+    for (const area of spine) {
+      expect(area.road.length).toBeGreaterThan(0);
+      expect(area.props.length).toBeGreaterThan(0);
+      expect(area.bounds.maxZ - area.bounds.minZ).toBeGreaterThan(20);
+    }
+    expect(sideArea.bounds).toBeDefined();
+    expect(sideArea.gate).toBeUndefined();
+    expect(sideArea.targets.length).toBeGreaterThan(0);
+  });
+
+  it('every level plays through the same schema: id, title, Spine config', () => {
+    for (const lvl of LEVELS) {
+      expect(Array.isArray(lvl.config.spine)).toBe(true);
+    }
   });
 });

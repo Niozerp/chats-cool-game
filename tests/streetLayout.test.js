@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { BOUNDS, ROAD_TILE, roadTilesFor } from '../src/streetLayout.js';
+import { BOUNDS, ROAD_TILE, ROAD_TILE_M, roadTilesFor } from '../src/streetLayout.js';
 
 // Road spacing has ONE source of truth: the generator's KIT_SCALE_TARGETS
 // targetMeters, emitted as referenceSizeMeters on the roadStraight manifest
@@ -28,6 +28,12 @@ describe('roadTilesFor', () => {
     expect(tiles[tiles.length - 1].z).toBeGreaterThan(BOUNDS.maxZ - spacing);
   });
 
+  it('tiles a custom bounds box, so each Area carries its own road', () => {
+    const tiles = roadTilesFor(12, { minX: -10, maxX: 10, minZ: 16, maxZ: 52 });
+    expect(tiles.map((t) => t.z)).toEqual([22, 34, 46]);
+    expect(tiles.every((t) => t.x === 0 && t.name === ROAD_TILE)).toBe(true);
+  });
+
   it('scales the tile count with the spacing', () => {
     const wide = roadTilesFor(40);
     expect(wide).toEqual([
@@ -45,5 +51,8 @@ describe('generated manifest road spacing source', () => {
     const entry = manifest['racing-kit'].find((e) => e.name === ROAD_TILE);
     expect(entry).toBeDefined();
     expect(entry.referenceSizeMeters).toBe(12);
+    // Area configs tile their road from ROAD_TILE_M as plain data; it must
+    // stay the manifest's tile span or seams open between chunks.
+    expect(ROAD_TILE_M).toBe(entry.referenceSizeMeters);
   });
 });

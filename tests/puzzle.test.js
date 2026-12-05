@@ -5,6 +5,7 @@ import {
   registerHit,
   objectiveText,
   applyGate,
+  validateSideAreaConfig,
 } from '../src/puzzle.js';
 
 const goodConfig = {
@@ -12,6 +13,10 @@ const goodConfig = {
   carSpawn: { x: 4, z: -8 },
   puzzleTarget: { x: 0, z: 14, hitsNeeded: 3 },
   gate: { x1: -8, z1: 17, x2: 8, z2: 17 },
+  bounds: { minX: -10, maxX: 10, minZ: -20, maxZ: 20 },
+  road: [{ name: 'roadStraight', x: 0, y: 0.05, z: 0, rotY: 0 }],
+  props: [{ name: 'tree-large', x: -8, z: -14 }],
+  targets: [{ name: 'fence', x: 8, z: 17 }],
 };
 
 describe('validateAreaConfig', () => {
@@ -59,6 +64,71 @@ describe('validateAreaConfig', () => {
   it('rejects a gate with non-numeric coordinates', () => {
     const errors = validateAreaConfig({ ...goodConfig, gate: { x1: 0, z1: 0, x2: 8, z2: 'e' } });
     expect(errors).toContain('gate: x1, z1, x2 and z2 must be numbers');
+  });
+});
+
+describe('validateAreaConfig layout fields', () => {
+  it('requires bounds', () => {
+    const { bounds, ...noBounds } = goodConfig;
+    expect(validateAreaConfig(noBounds)).toEqual(['bounds: missing']);
+  });
+
+  it('rejects bounds that are not four numbers or that are inverted', () => {
+    const partial = { ...goodConfig, bounds: { minX: -10, maxX: 10, minZ: -20 } };
+    expect(validateAreaConfig(partial)).toEqual(['bounds: minX, maxX, minZ and maxZ must be numbers']);
+    const inverted = { ...goodConfig, bounds: { minX: 10, maxX: -10, minZ: -20, maxZ: 20 } };
+    expect(validateAreaConfig(inverted)).toEqual(['bounds: minX must be below maxX and minZ below maxZ']);
+  });
+
+  it('accepts an Area without optional props, targets or road', () => {
+    const { road, props, targets, ...bare } = goodConfig;
+    expect(validateAreaConfig(bare)).toEqual([]);
+  });
+
+  it('rejects a placement list that is not an array', () => {
+    expect(validateAreaConfig({ ...goodConfig, props: 'tree' })).toEqual(['props: must be an array']);
+    expect(validateAreaConfig({ ...goodConfig, targets: null })).toEqual(['targets: must be an array']);
+    expect(validateAreaConfig({ ...goodConfig, road: 3 })).toEqual(['road: must be an array']);
+  });
+
+  it('names a bad placement by list and index', () => {
+    const errors = validateAreaConfig({ ...goodConfig, targets: [{ name: 'fence', x: 8 }, { name: 7, x: 1, z: 1 }] });
+    expect(errors).toEqual(['targets[0]: x and z must be numbers', 'targets[1]: name must be a non-empty string']);
+  });
+
+  it('rejects a placement outside the Area bounds', () => {
+    const errors = validateAreaConfig({ ...goodConfig, targets: [{ name: 'fence', x: 8, z: 25 }] });
+    expect(errors).toEqual(['targets[0]: must lie inside bounds']);
+  });
+});
+
+describe('validateSideAreaConfig', () => {
+  const side = {
+    bounds: { minX: 10, maxX: 30, minZ: -4, maxZ: 8 },
+    road: [{ name: 'roadStraight', x: 20, y: 0.05, z: 2, rotY: Math.PI / 2 }],
+    props: [{ name: 'tree-small', x: 12, z: -2 }],
+    targets: [{ name: 'fence', x: 26, z: 2 }],
+  };
+
+  it('accepts a bonus-only Side Area: bounds plus optional dressing and targets', () => {
+    expect(validateSideAreaConfig(side)).toEqual([]);
+    expect(validateSideAreaConfig({ bounds: side.bounds })).toEqual([]);
+  });
+
+  it('requires bounds', () => {
+    expect(validateSideAreaConfig({ targets: [] })).toEqual(['bounds: missing']);
+  });
+
+  it('never accepts a Gate: a Side Area is optional, so it cannot gate progress', () => {
+    expect(validateSideAreaConfig({ ...side, gate: { x1: 10, z1: -4, x2: 10, z2: 8 } })).toEqual([
+      'gate: a side area must not contain a gate',
+    ]);
+  });
+
+  it('checks its placement lists like a Spine Area', () => {
+    expect(validateSideAreaConfig({ ...side, props: [{ name: 'tree', x: 'a', z: 1 }] })).toEqual([
+      'props[0]: x and z must be numbers',
+    ]);
   });
 });
 
