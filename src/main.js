@@ -176,7 +176,7 @@ function frame(now) {
   }
 
   // Contextual enter/exit button: visible when it can do something.
-  actionEl.style.display = driving || (!driving && nearCar(player, car)) ? 'block' : 'none';
+  actionEl.style.display = driving || nearCar(player, car) ? 'block' : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
 
   if (playerObj) {
