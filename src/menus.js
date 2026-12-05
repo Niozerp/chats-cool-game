@@ -3,7 +3,7 @@
 // this module decides and tests drive it headless.
 
 /**
- * @typedef {{ screen: 'title'|'select'|'playing', levelId: string|null }} MenuState
+ * @typedef {{ screen: 'title'|'select'|'playing'|'complete', levelId: string|null, nextLevelId?: string|null }} MenuState
  */
 
 /**
@@ -40,6 +40,35 @@ export function startLevel(state, levelId) {
  */
 export function leaveLevel(state) {
   return { screen: 'select', levelId: null };
+}
+
+/**
+ * The id of the level after levelId in LEVELS order, or null when levelId
+ * is the last level (or unknown).
+ * @param {import('./levels.js').Level[]} levels
+ * @param {string} levelId
+ * @returns {string|null}
+ */
+export function nextLevelId(levels, levelId) {
+  const index = levels.findIndex((lvl) => lvl.id === levelId);
+  if (index === -1) return null;
+  return levels[index + 1]?.id ?? null;
+}
+
+/**
+ * A Level's finish condition fired (ticket #17). A mid-chain level shows
+ * the complete screen with the next level's id held for the Next button;
+ * finishing the last level returns straight to the Level Select grid,
+ * which now shows the completed marker from the persisted record.
+ * @param {MenuState} state
+ * @param {import('./levels.js').Level[]} levels
+ * @param {string} levelId
+ * @returns {MenuState & { nextLevelId?: string|null }}
+ */
+export function completeLevel(state, levels, levelId) {
+  const next = nextLevelId(levels, levelId);
+  if (!next) return { screen: 'select', levelId: null };
+  return { screen: 'complete', levelId, nextLevelId: next };
 }
 
 /**

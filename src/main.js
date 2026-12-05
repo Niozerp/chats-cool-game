@@ -31,7 +31,7 @@ import {
   applyGate,
 } from './puzzle.js';
 import { LEVELS, createProgress, recordLevelFinished, serializeProgress, deserializeProgress } from './levels.js';
-import { createMenuState, play, startLevel, leaveLevel, gridEntries } from './menus.js';
+import { createMenuState, play, startLevel, leaveLevel, completeLevel, gridEntries } from './menus.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -64,12 +64,14 @@ const titleEl = document.getElementById('title-screen');
 const selectEl = document.getElementById('level-select');
 const gridEl = document.getElementById('level-grid');
 const leaveEl = document.getElementById('leave-level');
+const completeEl = document.getElementById('level-complete');
 
 function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
   selectEl.hidden = menu.screen !== 'select';
   leaveEl.hidden = menu.screen !== 'playing';
+  completeEl.hidden = menu.screen !== 'complete';
   if (menu.screen === 'select') {
     gridEl.textContent = '';
     // Grid entries come from the levels module's progress record (persisted
@@ -102,6 +104,16 @@ document.getElementById('play').addEventListener('click', () => {
 });
 leaveEl.addEventListener('click', () => {
   menu = leaveLevel(menu);
+  renderMenu();
+});
+// Level-complete buttons (ticket #17). Next starts the unlocked next Level
+// (id held by the pure completeLevel transition); Level Select returns to
+// the grid, whose completed markers come from the persisted record.
+document.getElementById('next-level').addEventListener('click', () => {
+  if (menu.screen === 'complete' && menu.nextLevelId) startLevelById(menu.nextLevelId);
+});
+document.getElementById('to-level-select').addEventListener('click', () => {
+  menu = play(menu);
   renderMenu();
 });
 renderMenu();
@@ -581,13 +593,15 @@ function frame(now) {
         if (registerHit(puzzle, areaConfig.puzzleTarget)) {
           hudFlashUntil = nowS + 1; // gate opens
           // Level finish condition (ticket #14): solving the Gate Puzzle
-          // ends the Level. No menus yet in this slice - completion lands
-          // in the persisted record and the console.
+          // ends the Level and opens the complete screen (ticket #17).
           if (!levelCompleted) {
             levelCompleted = true;
             progress = recordLevelFinished(progress, LEVELS, level.id);
             saveProgress();
-            console.log(`Level complete: ${level.title} (${level.id}) | progress:`, progress);
+            // Level-complete screen (ticket #17): mid-chain levels show it
+            // with a Next button; the last level lands back on the grid.
+            menu = completeLevel(menu, LEVELS, level.id);
+            renderMenu();
           }
         } else {
           hudFlashUntil = nowS + 0.5;
