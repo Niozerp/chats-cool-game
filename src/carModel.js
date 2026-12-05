@@ -28,6 +28,80 @@ export const DRIFT_EXIT = 0.8; // lateral m/s where grip recovers
 export const ENTER_RADIUS = 2.5; // how close on foot to enter the car
 const EXIT_DISTANCE = 2; // spawn distance from the car center on exit
 
+// ---- earned-Car variants (ticket #23) ----
+// A Gate reward grants a stat variant of one of the THREE existing
+// archetypes - never a new archetype. Earn order matches the Generator's
+// reward pick (ARCHETYPES[owned % 3]): fast, then heavy, then drifty. Each
+// variant raises at least one stat over the base, which is what makes the
+// next Ceiling reachable. Only stats are extended; the physics model is the
+// same for every Car.
+
+/** The stats the shipped (unearned) car drives with: the module constants. */
+export const BASE_CAR_STATS = {
+  archetype: null,
+  label: 'Starter',
+  maxSpeed: MAX_SPEED,
+  accel: ACCEL,
+  brake: BRAKE,
+  gripNormal: GRIP_NORMAL,
+  gripDrift: GRIP_DRIFT,
+  steerRate: STEER_RATE,
+};
+
+/**
+ * One stat variant per archetype (ticket #23):
+ * - fast: higher top speed and acceleration (timing windows become clearable)
+ * - heavy: stronger brakes and grip - push through breakables and stop hard
+ * - drifty: lower drift grip and sharper steering (drift-precision angles)
+ */
+export const CAR_VARIANTS = {
+  fast: {
+    archetype: 'fast',
+    label: 'Fast Runner',
+    maxSpeed: 26,
+    accel: 15,
+    brake: BRAKE,
+    gripNormal: GRIP_NORMAL,
+    gripDrift: GRIP_DRIFT,
+    steerRate: STEER_RATE,
+  },
+  heavy: {
+    archetype: 'heavy',
+    label: 'Heavy Hauler',
+    maxSpeed: 18,
+    accel: 11,
+    brake: 32,
+    gripNormal: 6.5,
+    gripDrift: 2.4,
+    steerRate: 2.2,
+  },
+  drifty: {
+    archetype: 'drifty',
+    label: 'Drift Specialist',
+    maxSpeed: MAX_SPEED,
+    accel: ACCEL,
+    brake: BRAKE,
+    gripNormal: GRIP_NORMAL,
+    gripDrift: 1.1,
+    steerRate: 3.0,
+  },
+};
+
+/** The earn order, matching the Generator's reward pick. */
+const VARIANT_ORDER = ['fast', 'heavy', 'drifty'];
+
+/**
+ * The stats of the Car the player currently drives, from how many Car
+ * variants they have earned. Zero owned: the base stats. More than the
+ * variant count holds the last one.
+ * @param {number} ownedCars earned-variant count
+ * @returns {typeof BASE_CAR_STATS}
+ */
+export function carStatsForOwned(ownedCars) {
+  const n = Number.isInteger(ownedCars) && ownedCars > 0 ? Math.min(ownedCars, VARIANT_ORDER.length) : 0;
+  return n === 0 ? BASE_CAR_STATS : CAR_VARIANTS[VARIANT_ORDER[n - 1]];
+}
+
 /**
  * @typedef {{
  *   x: number, z: number, heading: number,
@@ -45,12 +119,12 @@ export function createCarState(x = 0, z = 0, heading = 0) {
  * @param {{ throttle: number, steer: number }} input throttle -1..1, steer -1..1
  * @param {number} dt seconds
  */
-export function stepCar(car, input, dt) {
+export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   const speed = Math.hypot(car.vx, car.vz);
-  const speedFactor = Math.min(speed / MAX_SPEED, 1) * Math.sign(car.vz * Math.cos(car.heading) + car.vx * Math.sin(car.heading) || 0);
+  const speedFactor = Math.min(speed / stats.maxSpeed, 1) * Math.sign(car.vz * Math.cos(car.heading) + car.vx * Math.sin(car.heading) || 0);
 
   // Steering effectiveness grows with speed; reversed when backing up.
-  car.heading += input.steer * STEER_RATE * speedFactor * dt;
+  car.heading += input.steer * stats.steerRate * speedFactor * dt;
 
   // Decompose velocity relative to the (possibly rotated) nose.
   const sin = Math.sin(car.heading);
@@ -63,9 +137,9 @@ export function stepCar(car, input, dt) {
   if (throttle !== 0) {
     if (vf * throttle < 0) {
       // pushing against current motion = braking
-      vf -= Math.sign(vf) * Math.min(Math.abs(vf), BRAKE * dt);
+      vf -= Math.sign(vf) * Math.min(Math.abs(vf), stats.brake * dt);
     } else {
-      const a = throttle > 0 ? ACCEL : REVERSE_ACCEL;
+      const a = throttle > 0 ? stats.accel : REVERSE_ACCEL;
       vf += throttle * a * dt;
     }
   }
@@ -75,10 +149,10 @@ export function stepCar(car, input, dt) {
   vf -= Math.sign(vf) * Math.min(Math.abs(vf), drag);
 
   // Clamp speed limits.
-  vf = Math.max(-MAX_REVERSE, Math.min(MAX_SPEED, vf));
+  vf = Math.max(-MAX_REVERSE, Math.min(stats.maxSpeed, vf));
 
   // Grip: lateral velocity decays; less grip while drifting.
-  const grip = car.drifting ? GRIP_DRIFT : GRIP_NORMAL;
+  const grip = car.drifting ? stats.gripDrift : stats.gripNormal;
   vl -= vl * Math.min(1, grip * dt);
 
   // Drift state hysteresis. Stationary cars can't drift.

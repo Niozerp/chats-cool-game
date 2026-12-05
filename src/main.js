@@ -13,6 +13,7 @@ import {
   clampCarToBounds,
   nearCar,
   exitPosition,
+  carStatsForOwned,
 } from './carModel.js';
 import {
   createGunState,
@@ -272,6 +273,13 @@ let viewYaw = 0;
 const car = createCarState(areaConfig.carSpawn.x, areaConfig.carSpawn.z, 0);
 let carObj = null;
 let driving = false;
+// Owned-Car progression (ticket #23): solving a Spine Gate that carries a
+// `gateReward` earns that Car - a stat variant of one of the three
+// archetypes (carModel.js). The earned stats take over the driven car
+// immediately and stay for the rest of the session (persistence is #25).
+let ownedCars = 0;
+let carStats = carStatsForOwned(ownedCars);
+let carToastUntil = 0; // seconds-timestamp while an earned-Car toast shows
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -334,6 +342,8 @@ function updateHud(nowS) {
     hudEl.style.background = 'rgba(0, 0, 0, 0.45)';
   }
   if (nowS < hudFlashUntil) hudEl.textContent = 'HIT!';
+  // Earned-Car toast (ticket #23): names the variant just earned.
+  if (nowS < carToastUntil) hudEl.textContent = `Car earned: ${carStats.label}!`;
 }
 
 const loader = new GLTFLoader();
@@ -628,7 +638,7 @@ function frame(now) {
     const prevX = driving ? car.x : player.x;
     const prevZ = driving ? car.z : player.z;
     if (driving) {
-      stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT);
+      stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT, carStats);
     } else {
       stepPlayer(player, input, FIXED_DT, viewYaw);
     }
@@ -698,6 +708,17 @@ function frame(now) {
             nextGateIndex(chainState) === -1 &&
             !levelCompleted
           ) {
+            // Gate reward (ticket #23): a ceiling-raising Car is earned the
+            // tick its Gate solves - stats take over the driven car at once.
+            // Earn order is fixed (fast, heavy, drifty), so a replayed reward
+            // Level whose archetype is already the current count's Car is a
+            // no-op instead of a double-earn.
+            const reward = areas[ai].gateReward;
+            if (reward && ownedCars < 3 && carStatsForOwned(ownedCars).archetype !== reward) {
+              ownedCars += 1;
+              carStats = carStatsForOwned(ownedCars);
+              carToastUntil = nowS + 3;
+            }
             levelCompleted = true;
             progress = recordLevelFinished(progress, LEVELS, level.id);
             saveProgress();
@@ -861,6 +882,8 @@ window.__game = {
   leaveLevelToSelect() { menu = leaveLevel(menu); renderMenu(); },
   get levelCompleted() { return levelCompleted; },
   get driving() { return driving; },
+  get ownedCars() { return ownedCars; },
+  get carStats() { return carStats; },
   get pointerLocked() { return desktop.locked(); },
   get gateOpen() { return puzzles.every((p) => p.solved); },
   get drawCalls() { return renderer.info.render.calls; },
