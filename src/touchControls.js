@@ -3,7 +3,8 @@
 // The element is injected so the stick math is testable headlessly.
 
 /**
- * @param {{ moveX: number, moveZ: number, action: boolean }} state shared input state
+ * @typedef {{ moveX: number, moveZ: number, action: boolean, fire: boolean }} InputState
+ * @param {InputState} state shared input state
  * @param {HTMLElement} stickEl the draggable knob area (position: relative)
  * @param {{ addEventListener?: Function, removeEventListener?: Function }} target window for pointerup
  * @returns {{ dispose: Function }}

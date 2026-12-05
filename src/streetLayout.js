@@ -35,3 +35,11 @@ export const props = [
   { name: 'fence', x: -16, z: -18 },
   { name: 'fence', x: 16, z: 18 },
 ];
+
+// Shootable targets (ticket #4): fence markers just off the road, inside
+// bounds so both on-foot and car shots can reach them. x/z are what the
+// logic layer's hit detection checks; the shell renders the fence GLB here.
+export const targets = [
+  { name: 'fence', x: 8, z: 17 },
+  { name: 'fence', x: -8, z: -17 },
+];

@@ -4,11 +4,11 @@
 // action: one-shot edge flag (enter/exit car); consumers must reset it.
 
 /**
- * @typedef {{ moveX: number, moveZ: number, action: boolean }} InputState
+ * @typedef {{ moveX: number, moveZ: number, action: boolean, fire: boolean }} InputState
  * @returns {InputState}
  */
 export function createInputState() {
-  return { moveX: 0, moveZ: 0, action: false };
+  return { moveX: 0, moveZ: 0, action: false, fire: false };
 }
 
 /**
@@ -25,6 +25,7 @@ export function keyboardBackend(state, target = globalThis) {
     const back = held.has('KeyS') || held.has('ArrowDown');
     state.moveX = (right ? 1 : 0) - (left ? 1 : 0);
     state.moveZ = (fwd ? 1 : 0) - (back ? 1 : 0);
+    state.fire = held.has('Space') || held.has('KeyF');
   };
   const down = (e) => {
     held.add(e.code);

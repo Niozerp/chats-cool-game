@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>chat's cool game</title>
+  <title>Blink and It's Over</title>
   <style>
     body { margin: 0; overflow: hidden; touch-action: none; }
     /* Virtual stick: bottom-left thumb zone. Fire button placement is
@@ -19,7 +19,7 @@
       border: 2px solid rgba(255, 255, 255, 0.35);
       touch-action: none;
     }
-    /* Fire button: placement reserved per ticket #2; wired up in #4. */
+    /* Fire button (ticket #4): held to shoot, on foot or from the car. */
     #fire {
       position: fixed;
       right: 24px;
@@ -47,12 +47,26 @@
       touch-action: none;
       user-select: none;
     }
+    /* Ammo/cooldown readout (ticket #4), above the action button. */
+    #hud {
+      position: fixed;
+      right: 24px;
+      bottom: 224px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.45);
+      color: #fff;
+      font: bold 14px sans-serif;
+      user-select: none;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
   <div id="stick"></div>
   <div id="fire"></div>
   <button id="action"></button>
+  <div id="hud"></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>
