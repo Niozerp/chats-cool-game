@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
 import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
+import { desktopBackend } from './desktopControls.js';
 import { createPlayerState, stepPlayer, clampToBounds, HEALTH_MAX } from './player.js';
 import {
   createCarState,
@@ -79,6 +80,12 @@ const input = createInputState();
 keyboardBackend(input);
 const stickEl = document.getElementById('stick');
 if (stickEl) touchBackend(input, stickEl);
+
+// Desktop pointer-lock backend (ticket #10): writes aim deltas and mouse
+// fire into the same shared state. Click the canvas to lock, Esc releases;
+// WASD/Space come from the keyboard backend above.
+const desktop = desktopBackend(input, renderer.domElement);
+const AIM_SENS = 0.0025; // radians per pixel of mouse travel
 
 // Spawns come from the area config (ticket #5), not hardcoded numbers.
 const player = createPlayerState(areaConfig.playerSpawn.x, areaConfig.playerSpawn.z, 0);
@@ -302,6 +309,8 @@ function frame(now) {
   last = now;
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
+  // Pointer lock state is read once per frame (ticket #10)
+  const aiming = desktop.locked();
   while (acc >= FIXED_DT) {
     // Gate blocking (ticket #5): the closed gate stops bodies that try to
     // cross it; once solved, it never blocks.
@@ -327,9 +336,11 @@ function frame(now) {
 
     // Gun: fire from the active body's pose (ticket #4). From the car the
     // heading includes the drift angle, so a slide shapes where shots go.
+    // While pointer-locked (ticket #10) shots go where the crosshair points.
     stepGun(gun, FIXED_DT);
+    const fireYaw = aiming ? viewYaw : body.heading;
     if (input.fire) {
-      const shot = tryFire(gun, body.x, body.z, Math.sin(body.heading), Math.cos(body.heading));
+      const shot = tryFire(gun, body.x, body.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) shots.push(shot);
     }
     stepProjectiles(shots, FIXED_DT);
@@ -395,9 +406,18 @@ function frame(now) {
   }
 
   // Follow camera: behind and above, looking at the active body. viewYaw
-  // eases toward its heading so the camera doesn't snap on turns.
+  // eases toward its heading so the camera doesn't snap on turns. While
+  // pointer-locked (ticket #10) the mouse owns the camera yaw directly and
+  // the on-foot character faces the crosshair.
   const focus = driving ? car : player;
-  viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
+  if (aiming) {
+    viewYaw -= input.aimDX * AIM_SENS;
+    if (!driving) player.heading = viewYaw;
+  } else {
+    viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
+  }
+  input.aimDX = 0;
+  input.aimDY = 0; // no pitch in the follow cam; deltas are consumed each frame
   const camDist = 8;
   const camHeight = 5;
   camera.position.set(
@@ -450,6 +470,7 @@ window.__game = {
   puzzle,
   areaConfig,
   get driving() { return driving; },
+  get pointerLocked() { return desktop.locked(); },
   get gateOpen() { return puzzle.solved; },
   get drawCalls() { return renderer.info.render.calls; },
   scene,

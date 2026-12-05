@@ -4,11 +4,11 @@
 // action: one-shot edge flag (enter/exit car); consumers must reset it.
 
 /**
- * @typedef {{ moveX: number, moveZ: number, action: boolean, fire: boolean }} InputState
+ * @typedef {{ moveX: number, moveZ: number, action: boolean, fire: boolean, aimDX: number, aimDY: number }} InputState
  * @returns {InputState}
  */
 export function createInputState() {
-  return { moveX: 0, moveZ: 0, action: false, fire: false };
+  return { moveX: 0, moveZ: 0, action: false, fire: false, aimDX: 0, aimDY: 0 };
 }
 
 /**
