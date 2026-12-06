@@ -365,9 +365,34 @@ function releaseFire() {
 // the player heading, from the car the car heading (drift angle shapes shots).
 const gun = createGunState();
 const shots = [];
-const shotMeshes = new Map(); // projectile -> sphere mesh
-const shotGeo = new THREE.SphereGeometry(0.15, 8, 8);
-const shotMat = new THREE.MeshBasicMaterial({ color: 0xffdd44 });
+const shotMeshes = new Map(); // projectile -> bolt mesh
+// Blaster bolt (ticket #28): an elongated energy bolt aligned along its
+// travel direction, sized to read as a blaster shot at mobile scale. One
+// shared geometry + material for every bolt in flight (no per-shot alloc).
+// Geometry is pre-rotated so its long axis runs along +z, matching the
+// shot direction convention (dx = sin(yaw), dz = cos(yaw)).
+const boltGeo = new THREE.CapsuleGeometry(0.055, 0.3, 4, 8);
+boltGeo.rotateX(Math.PI / 2);
+const boltMat = new THREE.MeshBasicMaterial({ color: 0x7dff5a });
+// Muzzle origin (ticket #28): on-foot bolts leave the blaster's barrel tip,
+// not the player's body center. Computed analytically from the player pose
+// and the measured blaster layout (ticket #18): pivot at local (0.22, 0.9,
+// 0.28), barrel tip at pivot-local +z 0.45 (where the muzzle flash sits) -
+// so the tip sits at (0.22, 0.9, 0.73) in player space. Rotation is the
+// standard three.js y-rotation matching playerObj.rotation.y = heading.
+// Logic (aim, hit detection, ammo, cooldown) is untouched - this only moves
+// the 2D spawn point.
+const MUZZLE_LOCAL_X = 0.22;
+const MUZZLE_LOCAL_Z = 0.73;
+const MUZZLE_HEIGHT = 0.95;
+function muzzleOrigin() {
+  const c = Math.cos(player.heading);
+  const s = Math.sin(player.heading);
+  return {
+    x: player.x + MUZZLE_LOCAL_X * c + MUZZLE_LOCAL_Z * s,
+    z: player.z - MUZZLE_LOCAL_X * s + MUZZLE_LOCAL_Z * c,
+  };
+}
 const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 
 // Gate puzzles (ticket #5/#20): logic lives in puzzle.js/levelChains.js,
@@ -760,10 +785,13 @@ function frame(now) {
     // Gun: fire from the active body's pose (ticket #4). From the car the
     // heading includes the drift angle, so a slide shapes where shots go.
     // While pointer-locked (ticket #10) shots go where the crosshair points.
+    // On foot (ticket #28) the spawn point is the blaster barrel tip; car
+    // shots keep the body-pose origin.
     stepGun(gun, FIXED_DT);
     const fireYaw = pointerLocked ? viewYaw : body.heading;
+    const muzzle = driving ? body : muzzleOrigin();
     if (input.fire) {
-      const shot = tryFire(gun, body.x, body.z, Math.sin(fireYaw), Math.cos(fireYaw));
+      const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) {
         shots.push(shot);
         // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
@@ -920,11 +948,13 @@ function frame(now) {
   for (const shot of shots) {
     let mesh = shotMeshes.get(shot);
     if (!mesh) {
-      mesh = new THREE.Mesh(shotGeo, shotMat);
+      mesh = new THREE.Mesh(boltGeo, boltMat);
       scene.add(mesh);
       shotMeshes.set(shot, mesh);
     }
-    mesh.position.set(shot.x, 1, shot.z);
+    mesh.position.set(shot.x, MUZZLE_HEIGHT, shot.z);
+    // Long axis along the travel direction (geometry pre-rotated to +z).
+    mesh.rotation.y = Math.atan2(shot.dx, shot.dz);
   }
 
   // Objective text + puzzle dressing (ticket #5/#20): the red rings spin,
