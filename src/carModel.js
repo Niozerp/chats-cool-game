@@ -123,7 +123,8 @@ export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   const speedFactor = Math.min(speed / stats.maxSpeed, 1) * Math.sign(car.vz * Math.cos(car.heading) + car.vx * Math.sin(car.heading) || 0);
 
   // Steering effectiveness grows with speed; reversed when backing up.
-  car.heading += input.steer * stats.steerRate * speedFactor * dt;
+  // steer +1 = screen-right = world -x at camera yaw 0 = decreasing heading.
+  car.heading -= input.steer * stats.steerRate * speedFactor * dt;
 
   // Decompose velocity relative to the (possibly rotated) nose.
   const sin = Math.sin(car.heading);

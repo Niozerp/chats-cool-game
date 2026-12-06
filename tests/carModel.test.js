@@ -94,11 +94,11 @@ describe('acceleration and coasting', () => {
 });
 
 describe('steering', () => {
-  it('turns when moving, direction follows steer sign', () => {
+  it('turns when moving, steer +1 turns toward screen-right (heading decreases)', () => {
     const right = run(1, createCarState(0, 0, 0), { throttle: 1, steer: 1 });
     const left = run(1, createCarState(0, 0, 0), { throttle: 1, steer: -1 });
-    expect(right.heading).toBeGreaterThan(0.1);
-    expect(left.heading).toBeLessThan(-0.1);
+    expect(right.heading).toBeLessThan(-0.1);
+    expect(left.heading).toBeGreaterThan(0.1);
   });
 
   it('barely turns when stationary', () => {
@@ -109,7 +109,7 @@ describe('steering', () => {
   it('steering while reversing turns the nose the other way', () => {
     const car = createCarState(0, 0, 0);
     run(0.5, car, { throttle: -1, steer: 1 });
-    expect(car.heading).toBeLessThan(0);
+    expect(car.heading).toBeGreaterThan(0);
   });
 });
 

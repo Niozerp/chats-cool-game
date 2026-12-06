@@ -34,8 +34,11 @@ export function stepPlayer(p, input, dt, cameraYaw = 0) {
   // Rotate input into world space by the camera yaw.
   const cos = Math.cos(cameraYaw);
   const sin = Math.sin(cameraYaw);
-  const worldX = nx * cos + nz * sin;
-  const worldZ = -nx * sin + nz * cos;
+  // Screen-relative: the follow camera sits at -sin/-cos behind the body,
+  // so screen-right is world -x at yaw 0. Positive moveX (right) must
+  // therefore map to world -x, hence the negated lateral term.
+  const worldX = -nx * cos + nz * sin;
+  const worldZ = nx * sin + nz * cos;
 
   p.heading = turnToward(p.heading, Math.atan2(worldX, worldZ), TURN_RATE * dt);
   const speed = WALK_SPEED * len;

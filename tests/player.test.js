@@ -25,10 +25,10 @@ describe('stepPlayer', () => {
     expect(p.z).toBeCloseTo(-WALK_SPEED);
   });
 
-  it('strafes with cameraYaw 0 means world +x', () => {
+  it('strafes with cameraYaw 0 means screen-right, which is world -x', () => {
     const p = createPlayerState();
     stepPlayer(p, { moveX: 1, moveZ: 0 }, 1, 0);
-    expect(p.x).toBeCloseTo(WALK_SPEED);
+    expect(p.x).toBeCloseTo(-WALK_SPEED);
     expect(p.z).toBeCloseTo(0);
   });
 
