@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      # Freshness gate: the root index.html is the generated single-file
+      # build that GitHub Pages serves from main (AGENTS.md). If building
+      # produces a diff, the committed index.html is stale.
+      - run: git diff --exit-code index.html

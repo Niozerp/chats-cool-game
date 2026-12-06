@@ -18,6 +18,10 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
+## Before starting a spec or implement run
+
+Check for a competing run on the same spec before writing any code: `git worktree list`, `git branch -a`, `gh pr list --state all`, and recent reflog activity in the main checkout (`git reflog -20`). A prior or parallel session may already hold worktrees under `chats-cool-game-wt/` or `ccc-worktrees/` and an open PR on the same spec. If a competing run appears **while yours is mid-flight**, stop and report to the user instead of rebuilding deleted refs - the other session may close your PR and delete your branches on purpose.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
