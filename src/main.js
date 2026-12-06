@@ -377,14 +377,15 @@ const boltMat = new THREE.MeshBasicMaterial({ color: 0x7dff5a });
 // Muzzle origin (ticket #28): on-foot bolts leave the blaster's barrel tip,
 // not the player's body center. Computed analytically from the player pose
 // and the measured blaster layout (ticket #18): pivot at local (0.22, 0.9,
-// 0.28), barrel tip at pivot-local +z 0.45 (where the muzzle flash sits) -
-// so the tip sits at (0.22, 0.9, 0.73) in player space. Rotation is the
+// 0.28), muzzle flash at pivot-local +z 0.45 (just past the measured +z
+// 0.43 barrel tip) - so the flash sits at (0.22, 0.9, 0.73) in player
+// space. Rotation is the
 // standard three.js y-rotation matching playerObj.rotation.y = heading.
 // Logic (aim, hit detection, ammo, cooldown) is untouched - this only moves
 // the 2D spawn point.
 const MUZZLE_LOCAL_X = 0.22;
 const MUZZLE_LOCAL_Z = 0.73;
-const MUZZLE_HEIGHT = 0.95;
+const MUZZLE_HEIGHT = 0.9;
 function muzzleOrigin() {
   const c = Math.cos(player.heading);
   const s = Math.sin(player.heading);
