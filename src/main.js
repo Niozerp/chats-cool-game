@@ -55,6 +55,19 @@ import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roadTilesForLayout } from './levelLayouts.js';
+import { stepVertical } from './ramps.js';
+import { storyForLevel } from './story.js';
+import {
+  createRichPuzzleState,
+  stepRichPuzzle,
+  hitPuzzleNode,
+  breakPuzzleCrate,
+  updateRichPuzzlePosition,
+  richObjectiveText,
+} from './puzzleTypes.js';
+import { createSoundEngine } from './audio.js';
+import { createCharacterAnimator, findCarWheels, updateCarVisuals, makeLabelSprite } from './animations.js';
+import { createParticleSystem } from './effects.js';
 
 const FIXED_DT = 1 / 60;
 
@@ -178,6 +191,35 @@ document.getElementById('to-level-select').addEventListener('click', () => {
   menu = openLevelSelect(menu);
   renderMenu();
 });
+const newSeedBtn = document.getElementById('new-seed');
+if (newSeedBtn) {
+  newSeedBtn.addEventListener('click', () => {
+    world = createWorldState(`world-${Math.random().toString(36).slice(2, 8)}`);
+    progress = createProgress();
+    ownedCars = 0;
+    carStats = carStatsForOwned(0);
+    saveWorld();
+    saveProgress();
+    menu = openLevelSelect(menu);
+    renderMenu();
+  });
+}
+const storyBannerEl = document.getElementById('story-banner');
+const completeStoryEl = document.getElementById('complete-story');
+let storyHideAt = 0;
+if (storyBannerEl) {
+  storyBannerEl.addEventListener('click', () => { storyBannerEl.hidden = true; });
+}
+const sfx = createSoundEngine();
+const muteBtn = document.getElementById('mute-btn');
+if (muteBtn) {
+  muteBtn.addEventListener('click', () => {
+    const m = sfx.toggleMute();
+    muteBtn.textContent = m ? '🔇' : '🔊';
+  });
+}
+addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+addEventListener('keydown', () => sfx.unlock(), { once: true });
 renderMenu();
 
 // Every Level's data fails loudly with named errors if it is bad (tickets
@@ -345,6 +387,15 @@ actionEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   input.action = true;
 });
+const jumpEl = document.getElementById('jump');
+if (jumpEl) {
+  jumpEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    input.jump = true;
+  });
+}
+const stickKnobEl = document.getElementById('stick-knob');
+const particles = createParticleSystem(scene);
 
 // Fire button (ticket #4): held flag, matching the keyboard's fire keys.
 const fireEl = document.getElementById('fire');
@@ -401,6 +452,11 @@ const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 // per-Area puzzle states. One puzzle, one gate and one red ring per Area;
 // a solved Gate stays open for the rest of the Level (free backtracking).
 let puzzles = [createPuzzleState()]; // one per Area, same order as `areas`
+let richPuzzles = []; // per Area: rich puzzle state or null
+let richVisuals = []; // per Area: { nodes: [{mesh, ring}], crates: [{obj}], jumpRing, pickupObj, dropRing }
+let levelRamps = []; // all RampSpec in current level
+let npcAnimators = []; // AnimationMixers for story NPCs
+let currentStory = storyForLevel(0, world.seed);
 let puzzleRings = []; // per Area: { mesh, glow }
 let gates = []; // per Area: { group, gate }
 let spineCount = 1; // Areas 0..spineCount-1 are the Spine; the rest is bonus
@@ -535,6 +591,23 @@ function applyLevel(nextLevel) {
   spineCount = Array.isArray(nextLevel.spine) ? nextLevel.spine.length : 1;
   chainState = createChainState(spineCount);
   puzzles = areas.map(() => createPuzzleState());
+  richPuzzles = areas.map((a) => (a.puzzleSpec ? createRichPuzzleState(a.puzzleSpec) : null));
+  richVisuals = [];
+  levelRamps = areas.flatMap((a) => (Array.isArray(a.ramps) ? a.ramps : []));
+  if (currentLevelIndex === 0 && levelRamps.length === 0) {
+    // Give Level 1 a fun starter stunt ramp on the street!
+    levelRamps.push({ x: 0, z: 4, width: 4.5, length: 6, height: 1.5, dirZ: 1, asset: 'roadRamp' });
+  }
+  npcAnimators = [];
+  currentStory = nextLevel.story ?? storyForLevel(currentLevelIndex, world.seed);
+  // Apply biome sky & fog palette
+  scene.background = new THREE.Color(currentStory.biome.skyColor);
+  scene.fog = new THREE.Fog(currentStory.biome.fogColor, 60, 150);
+  if (storyBannerEl && menu.screen === 'playing') {
+    storyBannerEl.innerHTML = `<strong>${currentStory.npcName} (${currentStory.biome.name}):</strong> ${currentStory.introLine}`;
+    storyBannerEl.hidden = false;
+    storyHideAt = performance.now() / 1000 + 8;
+  }
   boundsList = areas.map((a) => a.layout.bounds);
   targetsList = areas.map((a) => a.layout.targets);
   areaConfig = areas[0].config;
@@ -573,15 +646,85 @@ function applyLevel(nextLevel) {
     const cfg = area.config;
     const lay = area.layout;
 
-    // Puzzle target dressing: the red ring sits at the config's position.
+    // Puzzle target dressing: classic red ring for Level 1 / non-rich areas;
+    // rich procedural puzzles spawn their own numbered targets, crates, ramps, or food pickups.
+    const rp = richPuzzles[i];
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.28, 12, 32), ringMat);
-    ring.rotation.x = Math.PI / 2; // lie flat, spinning like a ring
+    ring.rotation.x = Math.PI / 2;
     ring.position.set(cfg.puzzleTarget.x, 1.2, cfg.puzzleTarget.z);
+    ring.visible = !rp;
     worldGroup.add(ring);
-    const glow = new THREE.PointLight(0xff4444, 15, 14);
+    const glow = new THREE.PointLight(0xff4444, rp ? 0 : 15, 14);
     glow.position.copy(ring.position);
     worldGroup.add(glow);
     puzzleRings.push({ mesh: ring, glow });
+
+    const rv = { nodes: [], crates: [], jumpRing: null, pickupObj: null, dropRing: null };
+    richVisuals.push(rv);
+    if (rp) {
+      for (const node of rp.nodes) {
+        const nMat = new THREE.MeshStandardMaterial({ color: node.color ?? 0xff4455, emissive: node.color ?? 0xff4455, emissiveIntensity: 0.7 });
+        const nRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.24, 12, 28), nMat);
+        nRing.position.set(node.x, 1.35, node.z);
+        worldGroup.add(nRing);
+        const hex = '#' + (node.color ?? 0xff4455).toString(16).padStart(6, '0');
+        const badge = makeLabelSprite(node.label ?? '★', hex, 0.9);
+        badge.position.set(node.x, 2.8, node.z);
+        worldGroup.add(badge);
+        rv.nodes.push({ mesh: nRing, badge, mat: nMat, node });
+      }
+      for (const c of rp.crates) {
+        const box = new THREE.Group();
+        box.position.set(c.x, 0, c.z);
+        worldGroup.add(box);
+        rv.crates.push({ obj: box, crate: c });
+        loadScaled('crate-medium', (gltf, scale) => {
+          if (gen !== levelGen) return;
+          const m = gltf.scene;
+          m.scale.setScalar(scale * 1.4);
+          repairMaterials(m);
+          box.add(m);
+        });
+      }
+      if (rp.spec.jumpRing) {
+        const jr = rp.spec.jumpRing;
+        const jRing = new THREE.Mesh(
+          new THREE.TorusGeometry(2.1, 0.24, 12, 32),
+          new THREE.MeshStandardMaterial({ color: 0xffdd22, emissive: 0xffaa00, emissiveIntensity: 0.9 })
+        );
+        jRing.position.set(jr.x, jr.y, jr.z);
+        worldGroup.add(jRing);
+        rv.jumpRing = jRing;
+      }
+      if (rp.spec.pickup) {
+        const pk = rp.spec.pickup;
+        const pGroup = new THREE.Group();
+        pGroup.position.set(pk.x, 0.9, pk.z);
+        worldGroup.add(pGroup);
+        rv.pickupObj = pGroup;
+        loadScaled(pk.asset, (gltf, scale) => {
+          if (gen !== levelGen) return;
+          const m = gltf.scene;
+          m.scale.setScalar(scale * 2.2);
+          repairMaterials(m);
+          pGroup.add(m);
+        });
+      }
+      if (rp.spec.dropZone) {
+        const dz = rp.spec.dropZone;
+        const dRing = new THREE.Mesh(
+          new THREE.TorusGeometry(2.2, 0.2, 10, 32),
+          new THREE.MeshStandardMaterial({ color: 0x38e07b, emissive: 0x22cc66, emissiveIntensity: 0.9 })
+        );
+        dRing.rotation.x = Math.PI / 2;
+        dRing.position.set(dz.x, 0.18, dz.z);
+        worldGroup.add(dRing);
+        const badge = makeLabelSprite('DROP', '#22aa55', 0.85);
+        badge.position.set(dz.x, 2.2, dz.z);
+        worldGroup.add(badge);
+        rv.dropRing = dRing;
+      }
+    }
 
     // Gate dressing (Spine Areas only, per spec #19/#24): geometry rebuilt
     // to span this area's gate segment. Side Areas play gate-free - their
@@ -625,6 +768,36 @@ function applyLevel(nextLevel) {
       }, `failed to load target ${t.name}:`);
     }
   });
+
+  // Render all stunt ramps in this Level
+  for (const r of levelRamps) {
+    const rampMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(r.width, 0.25, Math.hypot(r.length, r.height)),
+      new THREE.MeshStandardMaterial({ color: 0xffaa22, roughness: 0.7 })
+    );
+    rampMesh.position.set(r.x, r.height / 2, r.z);
+    rampMesh.rotation.x = -Math.atan2(r.height, r.length) * (r.dirZ === -1 ? -1 : 1);
+    rampMesh.receiveShadow = true;
+    rampMesh.castShadow = true;
+    worldGroup.add(rampMesh);
+  }
+
+  // Spawn friendly Story NPC waving on the sidewalk near spawn
+  loadScaled(currentStory.npcAsset, (gltf, scale) => {
+    if (gen !== levelGen) return;
+    const npc = gltf.scene;
+    npc.position.set(areaConfig.playerSpawn.x - 4.2, 0, areaConfig.playerSpawn.z + 2.5);
+    npc.rotation.y = Math.PI * 0.35;
+    npc.scale.setScalar(scale);
+    repairMaterials(npc);
+    const anim = createCharacterAnimator(gltf);
+    anim.play('emote-yes', { speed: 0.85 });
+    npcAnimators.push(anim);
+    const nameTag = makeLabelSprite(currentStory.npcName, '#2563eb', 0.72);
+    nameTag.position.set(0, 2.5 / scale, 0);
+    npc.add(nameTag);
+    worldGroup.add(npc);
+  });
 }
 
 // Boot into the first Level's world. If a Level was already selected from
@@ -633,11 +806,14 @@ applyLevel(level);
 
 // Load the player character and keep the handle for the follow camera
 let blasterPivot = null; // held blaster (ticket #18), parented once both load
+let playerAnimator = null;
+let carWheels = { front: [], rear: [] };
 loadScaled('character-a', (gltf, scale) => {
   playerObj = gltf.scene;
   // 1.8m human reference comes from the manifest (blocky-characters kit).
   playerObj.scale.setScalar(scale);
   repairMaterials(playerObj);
+  playerAnimator = createCharacterAnimator(gltf);
   scene.add(playerObj);
   // The blaster may have finished loading first; attach it now if so.
   if (blasterPivot) playerObj.add(blasterPivot);
@@ -682,15 +858,11 @@ loadScaled('blaster-a', (gltf, scale) => {
 // Load the toy car (ticket #3)
 loadScaled('vehicle-suv', (gltf, scale) => {
   carObj = new THREE.Group();
-  // Kenney toy-car-kit GLBs model the nose along -z; game heading 0 faces
-  // +z (ADR-0001 convention). Rotate the model inside a pivot so the mesh
-  // nose matches the physics heading - without this, W visually reverses.
   gltf.scene.rotation.y = Math.PI;
   carObj.add(gltf.scene);
-  // Sized by the manifest's toy-car-kit scale factor (spec #7); the old
-  // ad-hoc setScalar(3) is gone.
   carObj.scale.setScalar(scale);
   repairMaterials(carObj);
+  carWheels = findCarWheels(gltf.scene);
   scene.add(carObj);
 }, 'failed to load vehicle-suv:');
 
@@ -779,8 +951,16 @@ function frame(now) {
     }
     if (driving) {
       clampCarToBounds(car, boundsAt(car.x, car.z));
+      stepVertical(car, levelRamps, FIXED_DT, { speed: Math.hypot(car.vx, car.vz), isCar: true });
+      if (car.justLaunched) { sfx.jump(); particles.spawnBurst(car.x, car.y, car.z, 0xffcc22, 8, 4, 0.45); }
+      if (car.justLanded) { sfx.land(); particles.spawnBurst(car.x, car.y, car.z, 0xd9cbb8, 6, 3, 0.35); }
     } else {
       clampToBounds(player, boundsAt(player.x, player.z));
+      const jumpNow = input.jump;
+      input.jump = false;
+      stepVertical(player, levelRamps, FIXED_DT, { jumpPressed: jumpNow, isCar: false });
+      if (player.justLaunched) sfx.jump();
+      if (player.justLanded) sfx.land();
     }
 
     // Gun: fire from the active body's pose (ticket #4). From the car the
@@ -795,6 +975,7 @@ function frame(now) {
       const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) {
         shots.push(shot);
+        sfx.shoot();
         // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
         if (!driving) {
           muzzleTimer = MUZZLE_TIME;
@@ -804,14 +985,98 @@ function frame(now) {
     }
     stepProjectiles(shots, FIXED_DT);
     const live = targetsList.flat().filter((t) => !targetObjs.get(t)?.respawnAt);
+    const richNodeMap = new Map();
+    const richCrateMap = new Map();
     for (let i = 0; i < puzzles.length; i++) {
-      if (!puzzles[i].solved) live.push(areas[i].config.puzzleTarget); // shootable until solved
+      if (puzzles[i].solved) continue;
+      const rp = richPuzzles[i];
+      if (!rp) {
+        live.push(areas[i].config.puzzleTarget);
+      } else {
+        stepRichPuzzle(rp, FIXED_DT);
+        const spatial = updateRichPuzzlePosition(rp, body.x, body.y ?? 0, body.z, !!body.airborne);
+        if (spatial.changed) {
+          if (rp.carryingPickup && !rp.delivered) sfx.pickup();
+          if (rp.jumpCleared && !spatial.solved) { sfx.hit(2); particles.spawnBurst(body.x, (body.y ?? 0) + 1, body.z, 0xffdd22, 12, 6, 0.6); }
+          if (spatial.solved) {
+            puzzles[i].solved = true;
+            sfx.gateOpen();
+            particles.spawnConfetti(body.x, (body.y ?? 0) + 2, body.z);
+            if (i < spineCount && solveGate(chainState, i) && nextGateIndex(chainState) === -1 && !levelCompleted) {
+              const earned = applyGateReward(areas[i].gateReward, ownedCars);
+              if (earned !== ownedCars) { ownedCars = earned; carStats = carStatsForOwned(ownedCars); carToastUntil = performance.now() / 1000 + 3; }
+              levelCompleted = true;
+              sfx.levelComplete();
+              if (completeStoryEl) completeStoryEl.textContent = currentStory.completeLine;
+              progress = recordLevelFinished(progress, levelsList(), level.id);
+              if (currentLevelIndex >= 1) { world = advanceWorld(world, currentLevelIndex, level); saveWorld(); }
+              saveProgress();
+              menu = completeLevel(levelsList(), level.id);
+              renderMenu();
+            }
+          }
+        }
+        rp.nodes.forEach((n, ni) => {
+          if (!n.hit) { live.push(n); richNodeMap.set(n, { ai: i, ni }); }
+        });
+        rp.crates.forEach((c, ci) => {
+          if (!c.broken) {
+            live.push(c);
+            richCrateMap.set(c, { ai: i, ci });
+            // Cars can ram straight through crates!
+            if (driving && Math.hypot(car.x - c.x, car.z - c.z) < 2.2) {
+              if (breakPuzzleCrate(rp, ci)) {
+                sfx.smash();
+                particles.spawnBurst(c.x, 0.8, c.z, 0xc88a4b, 12, 6, 0.55);
+              }
+            }
+          }
+        });
+      }
     }
     const { hits, remaining } = detectHits(shots, live);
     shots.length = 0;
     shots.push(...remaining);
     const nowS = performance.now() / 1000;
     for (const t of hits) {
+      if (richCrateMap.has(t)) {
+        const { ai, ci } = richCrateMap.get(t);
+        if (breakPuzzleCrate(richPuzzles[ai], ci)) {
+          sfx.smash();
+          particles.spawnBurst(t.x, 0.8, t.z, 0xc88a4b, 12, 6, 0.55);
+          hudFlashUntil = nowS + 0.5;
+        }
+        continue;
+      }
+      if (richNodeMap.has(t)) {
+        const { ai, ni } = richNodeMap.get(t);
+        const res = hitPuzzleNode(richPuzzles[ai], ni);
+        if (res.reset) {
+          sfx.buzz();
+        } else if (res.changed) {
+          sfx.hit(ni);
+          particles.spawnBurst(t.x, 1.3, t.z, t.color ?? 0xffdd22, 10, 5, 0.5);
+          hudFlashUntil = nowS + 0.6;
+        }
+        if (res.solved) {
+          puzzles[ai].solved = true;
+          sfx.gateOpen();
+          particles.spawnConfetti(t.x, 2, t.z);
+          if (ai < spineCount && solveGate(chainState, ai) && nextGateIndex(chainState) === -1 && !levelCompleted) {
+            const earned = applyGateReward(areas[ai].gateReward, ownedCars);
+            if (earned !== ownedCars) { ownedCars = earned; carStats = carStatsForOwned(ownedCars); carToastUntil = nowS + 3; }
+            levelCompleted = true;
+            sfx.levelComplete();
+            if (completeStoryEl) completeStoryEl.textContent = currentStory.completeLine;
+            progress = recordLevelFinished(progress, levelsList(), level.id);
+            if (currentLevelIndex >= 1) { world = advanceWorld(world, currentLevelIndex, level); saveWorld(); }
+            saveProgress();
+            menu = completeLevel(levelsList(), level.id);
+            renderMenu();
+          }
+        }
+        continue;
+      }
       const ai = puzzles.findIndex((_, i) => areas[i].config.puzzleTarget === t);
       if (ai !== -1) {
         // Puzzle hits accumulate in the logic layer (ticket #5)
@@ -895,8 +1160,31 @@ function frame(now) {
 
   if (playerObj) {
     playerObj.visible = !driving;
-    playerObj.position.set(player.x, 0, player.z);
+    playerObj.position.set(player.x, player.y ?? 0, player.z);
     playerObj.rotation.y = player.heading;
+  }
+  if (playerAnimator) {
+    const moveMag = Math.hypot(input.moveX, input.moveZ);
+    if (driving) {
+      playerAnimator.play('drive');
+    } else if (muzzleTimer > 0 || input.fire) {
+      playerAnimator.play('holding-right-shoot', { speed: 1.3 });
+    } else if (moveMag > 0.75) {
+      playerAnimator.play('sprint', { speed: 1.1 });
+    } else if (moveMag > 0.1) {
+      playerAnimator.play('walk', { speed: 1.0 });
+    } else {
+      playerAnimator.play('idle');
+    }
+    playerAnimator.update(elapsed);
+  }
+  for (const a of npcAnimators) a.update(elapsed);
+  if (stickKnobEl) {
+    stickKnobEl.style.transform = `translate(${input.moveX * 36}px, ${-input.moveZ * 36}px)`;
+  }
+  if (jumpEl) jumpEl.style.display = driving ? 'none' : 'block';
+  if (storyBannerEl && !storyBannerEl.hidden && performance.now() / 1000 > storyHideAt) {
+    storyBannerEl.hidden = true;
   }
   // Held-blaster cue decay (ticket #18): flash window and recoil ease-back,
   // scaled by frame elapsed time so the timing is display-rate independent.
@@ -909,9 +1197,14 @@ function frame(now) {
   }
   if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
   if (carObj) {
-    carObj.position.set(car.x, 0, car.z);
+    carObj.position.set(car.x, car.y ?? 0, car.z);
     carObj.rotation.y = car.heading;
+    updateCarVisuals(carObj, carWheels, car, input, elapsed);
+    if (driving && car.drifting && Math.random() < 0.45) {
+      particles.spawnSmoke(car.x, car.y ?? 0, car.z);
+    }
   }
+  particles.update(elapsed);
 
   // Follow camera: behind and above, looking at the active body. viewYaw
   // eases toward its heading so the camera doesn't snap on turns. While
@@ -932,12 +1225,13 @@ function frame(now) {
   input.aimDY = 0;
   const camDist = 8;
   const camHeight = 5;
+  const focusY = focus.y ?? 0;
   camera.position.set(
     focus.x - Math.sin(viewYaw) * camDist,
-    camHeight,
+    camHeight + focusY * 0.65,
     focus.z - Math.cos(viewYaw) * camDist
   );
-  camera.lookAt(focus.x, 1, focus.z);
+  camera.lookAt(focus.x, 1 + focusY * 0.5, focus.z);
 
   // Projectile meshes mirror the logic-layer list (ticket #4)
   for (const [shot, mesh] of shotMeshes) {
@@ -964,15 +1258,40 @@ function frame(now) {
   // open gate and it talks about the earlier Area again. Scaled by the
   // frame's elapsed time so animation speed is display-refresh independent.
   if (objectiveEl) {
-    const curIdx = Math.max(0, boundsList.indexOf(boundsAt(player.x, player.z)));
+    const curIdx = Math.max(0, boundsList.indexOf(boundsAt(focus.x, focus.z)));
     chainState.current = curIdx;
-    objectiveEl.textContent = objectiveText(
-      puzzles[curIdx],
-      areas[curIdx].config.puzzleTarget,
-      driving || nearCar(player, car)
-    );
+    const rp = richPuzzles[curIdx];
+    objectiveEl.textContent = rp
+      ? richObjectiveText(rp)
+      : objectiveText(puzzles[curIdx], areas[curIdx].config.puzzleTarget, driving || nearCar(player, car));
   }
+  const tSec = performance.now() / 1000;
   for (const { mesh } of puzzleRings) mesh.rotation.z += elapsed * 1.2;
+  richVisuals.forEach((rv, i) => {
+    const rp = richPuzzles[i];
+    if (!rp) return;
+    for (const item of rv.nodes) {
+      item.mesh.rotation.y += elapsed * 2.0;
+      item.mesh.visible = !item.node.hit;
+      item.badge.visible = !item.node.hit;
+    }
+    for (const item of rv.crates) {
+      item.obj.visible = !item.crate.broken;
+    }
+    if (rv.jumpRing) {
+      rv.jumpRing.rotation.z += elapsed * 1.6;
+      rv.jumpRing.visible = !rp.jumpCleared;
+    }
+    if (rv.pickupObj) {
+      rv.pickupObj.visible = !rp.carryingPickup && !rp.delivered;
+      rv.pickupObj.rotation.y += elapsed * 1.8;
+      rv.pickupObj.position.y = 0.9 + Math.sin(tSec * 3.2) * 0.2;
+    }
+    if (rv.dropRing) {
+      rv.dropRing.scale.setScalar(1 + Math.sin(tSec * 4) * 0.08);
+      rv.dropRing.visible = !rp.delivered;
+    }
+  });
   for (let i = 0; i < gates.length; i++) {
     const entry = gates[i];
     if (puzzles[i].solved && entry.lift < 1) {

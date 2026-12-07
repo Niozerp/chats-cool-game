@@ -8,7 +8,7 @@
  * @returns {InputState}
  */
 export function createInputState() {
-  return { moveX: 0, moveZ: 0, action: false, fire: false, aimDX: 0, aimDY: 0 };
+  return { moveX: 0, moveZ: 0, action: false, fire: false, jump: false, aimDX: 0, aimDY: 0 };
 }
 
 /**
@@ -30,6 +30,7 @@ export function keyboardBackend(state, target = globalThis) {
   const down = (e) => {
     held.add(e.code);
     if (e.code === 'KeyE') state.action = true;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyQ') state.jump = true;
     apply();
   };
   const up = (e) => {

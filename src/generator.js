@@ -32,6 +32,8 @@ import {
   MAX_HITS_PER_TYPE,
   ARCHETYPE_ORDER,
 } from './generationRules.js';
+import { storyForLevel } from './story.js';
+import { PUZZLE_KINDS, TIMED_WINDOW_SECONDS } from './puzzleTypes.js';
 
 /** Bounded retries before generation fails loudly (never a silent fallback). */
 export const MAX_GENERATION_ATTEMPTS = 8;
@@ -111,20 +113,75 @@ const LANE_OUTER = 9;
  * the far seam. `side` picks the lane, `rng` dresses it.
  * @returns {ScoredArea}
  */
-function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded) {
+function buildPuzzleSpec(rng, chunkIndex, z0, zFar, biome) {
+  const kind = PUZZLE_KINDS[(chunkIndex + rngInt(rng, PUZZLE_KINDS.length)) % PUZZLE_KINDS.length];
+  if (kind === 'sequence') {
+    return {
+      kind,
+      nodes: [
+        { x: -4, z: z0 + 16, label: '1', color: 0xff4455 },
+        { x: 4, z: z0 + 23, label: '2', color: 0xffcc22 },
+        { x: 0, z: zFar, label: '3', color: 0x33ddff },
+      ],
+    };
+  }
+  if (kind === 'timed-switches') {
+    return {
+      kind,
+      timeLimit: TIMED_WINDOW_SECONDS,
+      nodes: [
+        { x: -4.5, z: z0 + 16, label: 'A', color: 0xff9922 },
+        { x: 4.5, z: zFar, label: 'B', color: 0x33ff88 },
+      ],
+    };
+  }
+  if (kind === 'ramp-jump') {
+    const ramp = { x: 0, z: z0 + 17, width: 5, length: 8, height: 2.2, dirZ: 1, asset: 'roadRamp' };
+    return {
+      kind,
+      ramp,
+      jumpRing: { x: 0, y: 2.6, z: z0 + 24 },
+      nodes: [{ x: 0, z: zFar + 2, label: '★', color: 0xffdd33 }],
+    };
+  }
+  if (kind === 'breakable-barrier') {
+    return {
+      kind,
+      crates: [
+        { x: -2.2, z: zFar - 3.5 },
+        { x: 0, z: zFar - 3.5 },
+        { x: 2.2, z: zFar - 3.5 },
+      ],
+      nodes: [{ x: 0, z: zFar + 1, label: '!', color: 0xff44aa }],
+    };
+  }
+  // food-delivery
+  const foodLabels = { burger: 'Burger', pizza: 'Pizza', 'donut-sprinkles': 'Donut', 'cake-birthday': 'Birthday Cake' };
+  const asset = biome.foodPickup ?? 'burger';
+  return {
+    kind: 'food-delivery',
+    pickup: { x: -3.5, z: z0 + 15, asset, label: foodLabels[asset] ?? 'Snack' },
+    dropZone: { x: 3.5, z: zFar },
+    nodes: [],
+  };
+}
+
+function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded, biome) {
   const z0 = chunkIndex * CHUNK_LENGTH;
   const zMid = z0 + 14;
   const zFar = z0 + 30;
+  const landmarkPool = biome?.landmarks ?? LANDMARK_NAMES;
+  const dressingPool = biome?.dressing ?? DRESSING_NAMES;
   const landmarks = [];
   for (const z of [z0 + 8, zMid, z0 + 34]) {
     const lane = rngInt(rng, 2) === 0 ? -1 : 1;
-    const name = LANDMARK_NAMES[rngInt(rng, LANDMARK_NAMES.length)];
+    const name = landmarkPool[rngInt(rng, landmarkPool.length)];
     landmarks.push({ name, x: lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)), z });
   }
   const dressing = [];
   for (const z of [z0 + 4, z0 + 22, z0 + 37]) {
     const lane = rngInt(rng, 2) === 0 ? -1 : 1;
-    const name = DRESSING_NAMES[rngInt(rng, DRESSING_NAMES.length)];
+    const name = dressingPool[rngInt(rng, dressingPool.length)];
     dressing.push({ name, x: lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)), z });
   }
   const targets = [
@@ -137,11 +194,15 @@ function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded) {
     puzzleTarget: { x: 0, z: zFar, hitsNeeded },
     gate: { x1: -CHUNK_WIDTH / 2, z1: z0 + CHUNK_LENGTH, x2: CHUNK_WIDTH / 2, z2: z0 + CHUNK_LENGTH },
   };
+  const puzzleSpec = buildPuzzleSpec(rng, chunkIndex, z0, zFar, biome ?? { foodPickup: 'burger' });
+  const ramps = puzzleSpec.ramp ? [puzzleSpec.ramp] : [];
   return {
     config: areaConfig,
+    puzzleSpec,
+    ramps,
     layout: {
       bounds: { minX: -CHUNK_WIDTH / 2, maxX: CHUNK_WIDTH / 2, minZ: z0, maxZ: z0 + CHUNK_LENGTH },
-      roadTile: ROAD_TILE,
+      roadTile: biome?.roadTile ?? ROAD_TILE,
       props: [...landmarks, ...dressing],
       targets,
       areaConfig,
@@ -244,7 +305,8 @@ function buildSideArea(rng, spineLength) {
  * absorbed as extra hits on standing/timing Areas.
  * @returns {GeneratedLevel}
  */
-function buildCandidate(rng, levelIndex, ownedCars) {
+function buildCandidate(rng, levelIndex, ownedCars, seed) {
+  const story = storyForLevel(levelIndex, seed);
   const required = requiredSpineScore(levelIndex);
   const types = [];
   let weightSum = 0;
@@ -254,7 +316,7 @@ function buildCandidate(rng, levelIndex, ownedCars) {
     weightSum += REQUIREMENT_SCORE[type];
   }
   const hits = hitsPerArea(types, required - weightSum);
-  const spine = types.map((type, i) => buildSpineArea(rng, i, type, hits[i]));
+  const spine = types.map((type, i) => buildSpineArea(rng, i, type, hits[i], story.biome));
 
   // Gate-driven unlocks: when the next Level's requirement exceeds the
   // Ceiling the player can currently complete, this Spine's final Gate
@@ -265,7 +327,8 @@ function buildCandidate(rng, levelIndex, ownedCars) {
   }
   return {
     id: `level-${levelIndex + 1}`,
-    title: `Generated Street ${levelIndex}`,
+    title: story.title,
+    story,
     spine,
     sideArea: buildSideArea(rng, spine.length),
   };
@@ -298,7 +361,7 @@ export function generateLevel(seed, levelIndex, ownedCars, options = {}) {
   let lastErrors = ['generation: no candidate was built'];
   for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
     const rng = rngFor(seed, levelIndex, attempt);
-    const candidate = buildCandidate(rng, levelIndex, ownedCars);
+    const candidate = buildCandidate(rng, levelIndex, ownedCars, seed);
     lastErrors = gate(candidate);
     if (Array.isArray(lastErrors) && lastErrors.length === 0) return candidate;
   }

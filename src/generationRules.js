@@ -70,17 +70,47 @@ export const KIT_VOCABULARY = new Set([
   // City Kit (Suburban)
   'tree-large',
   'tree-small',
-  'tree-pine',
   'building-type-a',
   'building-type-c',
+  'building-type-f',
+  'building-type-h',
   'fence',
+  'fence-low',
+  'planter',
+  // Holiday Kit
+  'tree-pine',
   'bench',
   'bench-short',
-  'planter',
+  'cabin-corner',
+  'cabin-roof-snow',
+  'cabin-fence',
+  // Food Kit
   'barrel',
+  'burger',
+  'pizza',
+  'donut-sprinkles',
+  'cake-birthday',
+  // Racing Kit
   'lightPostModern',
+  'grandStand',
+  'pitsGarage',
+  'billboard',
+  'flagCheckers',
+  'flagGreen',
+  'overheadLights',
+  'barrierRed',
+  'barrierWhite',
+  'roadRamp',
+  // Toy Car Kit
+  'item-cone',
+  'item-coin-gold',
+  'gate-finish',
   // Blaster Kit
   'target-large',
+  'target-small',
+  'crate-small',
+  'crate-medium',
+  'crate-wide',
 ]);
 
 /** Budget-check tuning: one Area stays at roughly the street bounds scale

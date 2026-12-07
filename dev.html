@@ -5,21 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Blink and It's Over</title>
   <style>
-    body { margin: 0; overflow: hidden; touch-action: none; }
-    /* Virtual stick: bottom-left thumb zone. Fire button placement is
-       reserved per ticket #2 but not wired until shooting (#4). */
+    :root {
+      --toy-bg: rgba(14, 22, 38, 0.78);
+      --toy-border: rgba(255, 255, 255, 0.38);
+      --toy-accent: #ffcc22;
+      --toy-green: #38e07b;
+      --toy-coral: #ff5757;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; overflow: hidden; touch-action: none; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    /* Virtual stick: bottom-left thumb zone with live thumb knob */
     #stick {
       position: fixed;
       left: 24px;
       bottom: 24px;
-      width: 120px;
-      height: 120px;
+      width: 124px;
+      height: 124px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.18);
-      border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.16);
+      border: 3px solid rgba(255, 255, 255, 0.42);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
       touch-action: none;
     }
-    /* Fire button (ticket #4): held to shoot, on foot or from the car. */
+    #stick-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin-left: -24px;
+      margin-top: -24px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.62);
+      border: 2px solid #fff;
+      pointer-events: none;
+      transition: transform 0.04s linear;
+    }
+    /* Fire button: bottom-right */
     #fire {
       position: fixed;
       right: 24px;
@@ -27,11 +49,34 @@
       width: 88px;
       height: 88px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.18);
-      border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 87, 87, 0.45);
+      border: 3px solid rgba(255, 255, 255, 0.65);
+      color: #fff;
+      font: 800 15px system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       touch-action: none;
+      user-select: none;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
     }
-    /* Enter/exit car button (ticket #3), stacked above fire. */
+    /* Jump button: left of fire */
+    #jump {
+      position: fixed;
+      right: 124px;
+      bottom: 24px;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: rgba(56, 224, 123, 0.42);
+      border: 3px solid rgba(255, 255, 255, 0.6);
+      color: #fff;
+      font: 800 14px system-ui, sans-serif;
+      touch-action: none;
+      user-select: none;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+    /* Enter/exit car button, stacked above fire */
     #action {
       position: fixed;
       right: 24px;
@@ -39,44 +84,99 @@
       width: 88px;
       height: 88px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.18);
-      border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 204, 34, 0.48);
+      border: 3px solid rgba(255, 255, 255, 0.7);
       color: #fff;
-      font: bold 16px sans-serif;
+      font: 800 15px system-ui, sans-serif;
       display: none;
       touch-action: none;
       user-select: none;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
     }
-    /* Ammo/cooldown readout (ticket #4), above the action button. */
+    /* Ammo/Health/Car HUD */
     #hud {
       position: fixed;
       right: 24px;
       bottom: 224px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      background: rgba(0, 0, 0, 0.45);
+      padding: 8px 14px;
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
       color: #fff;
-      font: bold 14px sans-serif;
+      font: 700 14px system-ui, sans-serif;
       user-select: none;
       pointer-events: none;
     }
-    /* Objective text (ticket #5), top center, short and always visible. */
+    /* Top-center objective pill */
     #objective {
       position: fixed;
-      top: 16px;
+      top: 14px;
       left: 50%;
       transform: translateX(-50%);
-      padding: 8px 16px;
-      border-radius: 10px;
-      background: rgba(0, 0, 0, 0.45);
+      padding: 10px 20px;
+      border-radius: 999px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-accent);
       color: #fff;
-      font: bold 15px sans-serif;
+      font: 800 15px system-ui, sans-serif;
+      text-align: center;
+      max-width: min(560px, 76vw);
       user-select: none;
       pointer-events: none;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
     }
-    /* Menu overlays (ticket #15): title screen and Level Select grid, DOM
-       layers over the canvas. Both are plain buttons so touch and mouse
-       behave identically, sized at 56px+ for mobile touch targets. */
+    /* Story dialogue banner below objective */
+    #story-banner {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 18px;
+      border-radius: 14px;
+      background: rgba(18, 30, 52, 0.86);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      font: 600 14px/1.35 system-ui, sans-serif;
+      max-width: min(520px, 84vw);
+      text-align: center;
+      z-index: 6;
+      transition: opacity 0.3s ease;
+      cursor: pointer;
+    }
+    #story-banner strong { color: var(--toy-accent); }
+    #story-banner[hidden] { display: none; }
+    /* Desktop controls hint */
+    #controls-hint {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.42);
+      color: rgba(255, 255, 255, 0.85);
+      font: 600 12px system-ui, sans-serif;
+      pointer-events: none;
+      user-select: none;
+    }
+    @media (pointer: coarse) { #controls-hint { display: none; } }
+    /* Top-right mute button */
+    #mute-btn {
+      position: fixed;
+      right: 24px;
+      top: 14px;
+      min-width: 48px;
+      min-height: 48px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
+      color: #fff;
+      font: 700 15px system-ui, sans-serif;
+      cursor: pointer;
+      z-index: 6;
+    }
+    /* Menu overlays */
     .screen {
       position: fixed;
       inset: 0;
@@ -84,89 +184,95 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 20px;
-      background: rgba(10, 20, 30, 0.62);
+      gap: 16px;
+      background: radial-gradient(circle at top, rgba(30, 58, 95, 0.84), rgba(10, 18, 30, 0.9));
       color: #fff;
-      font-family: sans-serif;
       user-select: none;
       z-index: 10;
+      padding: 20px;
     }
     .screen[hidden] { display: none; }
-    .screen h1 { margin: 0; font-size: 32px; text-align: center; }
-    .screen h2 { margin: 0; font-size: 24px; }
+    .screen h1 { margin: 0; font-size: clamp(30px, 6vw, 48px); text-align: center; text-shadow: 0 4px 16px rgba(0,0,0,0.4); }
+    .screen .subtitle { margin: 0; max-width: 460px; text-align: center; color: #dbeafe; font-size: 16px; line-height: 1.4; }
+    .screen h2 { margin: 0; font-size: 28px; }
     .screen button {
-      min-width: 200px;
+      min-width: 220px;
       min-height: 56px;
       padding: 12px 28px;
-      border-radius: 12px;
-      border: 2px solid rgba(255, 255, 255, 0.45);
-      background: rgba(255, 255, 255, 0.16);
+      border-radius: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.5);
+      background: linear-gradient(135deg, rgba(255, 204, 34, 0.32), rgba(255, 87, 87, 0.32));
       color: #fff;
-      font: bold 20px sans-serif;
+      font: 800 19px system-ui, sans-serif;
       touch-action: manipulation;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
     }
-    .screen button:disabled {
-      opacity: 0.45;
-      font-weight: normal;
-    }
+    .screen button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+    .screen button:disabled { opacity: 0.45; font-weight: normal; cursor: default; }
     #level-grid {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      width: min(420px, 86vw);
+      gap: 10px;
+      width: min(440px, 88vw);
+      max-height: 52vh;
+      overflow-y: auto;
     }
     #level-grid button { width: 100%; }
-    /* Leave button (ticket #15): exits a Level back to the grid, top left,
-       only visible while playing. */
     #leave-level {
       position: fixed;
-      left: 24px;
-      top: 16px;
+      left: 20px;
+      top: 14px;
       padding: 10px 18px;
-      border-radius: 10px;
-      background: rgba(0, 0, 0, 0.45);
-      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
       color: #fff;
-      font: bold 15px sans-serif;
-      min-height: 56px;
+      font: 700 15px system-ui, sans-serif;
+      min-height: 48px;
       touch-action: manipulation;
       user-select: none;
-      z-index: 5;
+      cursor: pointer;
+      z-index: 6;
     }
     #leave-level[hidden] { display: none; }
-    /* HUD elements stay out of the way while a menu screen is up. */
     body:not([data-screen="playing"]) #stick,
     body:not([data-screen="playing"]) #fire,
+    body:not([data-screen="playing"]) #jump,
     body:not([data-screen="playing"]) #action,
     body:not([data-screen="playing"]) #hud,
-    body:not([data-screen="playing"]) #objective {
+    body:not([data-screen="playing"]) #objective,
+    body:not([data-screen="playing"]) #story-banner,
+    body:not([data-screen="playing"]) #controls-hint,
+    body:not([data-screen="playing"]) #mute-btn {
       display: none !important;
     }
-    /* Rotate prompt removed (user-set 2026-12-05): the game plays in both
-       portrait and landscape; no rotation required. */
   </style>
 </head>
 <body>
-  <div id="stick"></div>
-  <div id="fire"></div>
+  <div id="stick"><div id="stick-knob"></div></div>
+  <div id="fire">FIRE</div>
+  <button id="jump">JUMP</button>
   <button id="action"></button>
   <div id="hud"></div>
   <div id="objective"></div>
-  <!-- Menu overlays (ticket #15): title screen, Level Select grid, and the
-       in-level Leave button. -->
+  <div id="story-banner" hidden></div>
+  <div id="controls-hint">WASD Move · Click/Space Shoot · Shift Jump · E Enter/Exit Car</div>
+  <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
     <h1>Blink and It's Over</h1>
+    <p class="subtitle">Toy-box procedural puzzle shooter &amp; stunt drifter! Blast sequence switches, smash crates, launch off ramps, and save the neighborhood block party.</p>
     <button id="play">Play</button>
     <button id="open-level-select">Level Select</button>
   </div>
   <div id="level-select" class="screen" hidden>
     <h2>Levels</h2>
     <div id="level-grid"></div>
+    <button id="new-seed">New Random World</button>
   </div>
-  <!-- Level-complete screen (ticket #17): shown when a Level's finish
-       condition fires; Next level starts the unlocked next Level. -->
   <div id="level-complete" class="screen" hidden>
     <h2>Level Complete!</h2>
+    <p id="complete-story" class="subtitle"></p>
     <button id="next-level">Next Level</button>
     <button id="to-level-select">Level Select</button>
   </div>
