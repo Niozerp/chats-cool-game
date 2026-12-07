@@ -293,26 +293,101 @@ scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0));
   pmrem.dispose();
 }
 
+// Procedural material textures for color-only GLB materials (such as racing-kit
+// road/grass/grey/red/bark/_defaultMat) and energy rings so every asset in the
+// scene has a real surface texture.
+const surfaceTexCache = new Map();
+function surfaceTexFor(matName, hexColor) {
+  const key = `${matName}|${hexColor}`;
+  if (surfaceTexCache.has(key)) return surfaceTexCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const name = (matName || '').toLowerCase();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 128, 128);
+  // Subtle luminance-only grain multiplied by material.color so base tint stays exact.
+  if (name.includes('road')) {
+    // Asphalt aggregate grain + subtle weathered speckles
+    ctx.fillStyle = '#d4d6dc';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 2600; i++) {
+      const v = 165 + ((i * 73) % 70);
+      ctx.fillStyle = `rgb(${v},${v},${v + 4})`;
+      ctx.fillRect((i * 37) % 128, (i * 59) % 128, 2, 2);
+    }
+  } else if (name.includes('grass')) {
+    for (let i = 0; i < 1800; i++) {
+      const v = 215 + ((i * 53) % 40);
+      ctx.fillStyle = `rgb(${v - 8},${v},${v - 10})`;
+      ctx.fillRect((i * 29) % 128, (i * 47) % 128, 2, 3);
+    }
+  } else if (name.includes('bark') || name.includes('wood')) {
+    for (let x = 0; x < 128; x += 4) {
+      const v = 215 + ((x * 19) % 35);
+      ctx.fillStyle = `rgb(${v},${v - 4},${v - 10})`;
+      ctx.fillRect(x, 0, 4, 128);
+    }
+  } else {
+    // Matte concrete / painted surface micro-grain
+    for (let i = 0; i < 1400; i++) {
+      const v = 228 + ((i * 41) % 27);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect((i * 31) % 128, (i * 67) % 128, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  surfaceTexCache.set(key, tex);
+  return tex;
+}
+
+const ringEnergyTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#dddddd';
+  for (let i = 0; i < 128; i += 16) {
+    ctx.fillRect(i, 0, 8, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+
 // Kenney kits ship flat colormap materials; the character kit in particular
 // is marked unlit (KHR_materials_unlit), which GLTFLoader renders as
 // MeshBasicMaterial - it ignored the sun entirely and read as flat (ticket
 // #9). Convert those to standard materials sharing the same colormap, and
-// clamp the PBR ones to matte so the style stays consistent.
+// assign procedural surface textures to color-only materials (racing-kit).
 function repairMaterials(root) {
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
     const m = o.material;
+    const fallbackMap = m.map ?? surfaceTexFor(m.name, m.color ? m.color.getHexString() : 'ffffff');
     if (m.isMeshBasicMaterial || m.isMeshUnlitMaterial) {
       o.material = new THREE.MeshStandardMaterial({
-        map: m.map ?? null,
+        name: m.name,
+        map: fallbackMap,
         color: m.color.clone(),
         roughness: 1,
         metalness: 0,
         side: m.side,
       });
     } else {
+      if (!m.map) m.map = fallbackMap;
       m.roughness = 1;
       m.metalness = 0;
       m.needsUpdate = true;
@@ -320,38 +395,98 @@ function repairMaterials(root) {
   });
 }
 
-// Ground detail (ticket #9): the flat grass color gave no speed/position
-// cue while driving. A small procedural noise texture keeps it cheap (one
-// 128px canvas, repeated) while breaking up the expanse.
-const groundTex = (() => {
+// Ground detail (ticket #9): procedural noise texture cached per biome ground
+// color, so every biome (grass, raceway turf, snow) has a rich textured ground
+// that stretches seamlessly across the full level.
+const groundTexCache = new Map();
+function groundTexFor(hexColor) {
+  if (groundTexCache.has(hexColor)) return groundTexCache.get(hexColor);
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#7aa35c';
+  ctx.fillStyle = hexColor;
   ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 2600; i++) {
-    const shade = 92 + Math.floor(Math.random() * 40);
-    ctx.fillStyle = `rgba(${shade}, ${shade + 28}, ${shade - 10}, 0.25)`;
-    const r = 1 + Math.random() * 2.5;
+  const base = new THREE.Color(hexColor);
+  const r0 = Math.round(base.r * 255);
+  const g0 = Math.round(base.g * 255);
+  const b0 = Math.round(base.b * 255);
+  for (let i = 0; i < 2400; i++) {
+    const d = Math.floor((Math.random() - 0.5) * 34);
+    const r = Math.max(0, Math.min(255, r0 + d));
+    const g = Math.max(0, Math.min(255, g0 + d));
+    const b = Math.max(0, Math.min(255, b0 + d));
+    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.28)`;
+    const rad = 1 + Math.random() * 2.5;
     ctx.beginPath();
-    ctx.arc(Math.random() * 128, Math.random() * 128, r, 0, Math.PI * 2);
+    ctx.arc(Math.random() * 128, Math.random() * 128, rad, 0, Math.PI * 2);
     ctx.fill();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(24, 24);
+  tex.repeat.set(48, 48);
   tex.colorSpace = THREE.SRGBColorSpace;
+  groundTexCache.set(hexColor, tex);
   return tex;
-})();
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(120, 120),
-  new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, metalness: 0 })
-);
+}
+const groundMat = new THREE.MeshStandardMaterial({ map: groundTexFor('#7aa35c'), roughness: 1, metalness: 0 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundMat);
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
+
+// Procedural textures for gates and stunt ramps so no world geometry is untextured.
+const gateTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffbb00';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#332200';
+  for (let i = -128; i < 256; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 16, 0);
+    ctx.lineTo(i - 112, 128);
+    ctx.lineTo(i - 128, 128);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+const rampTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#444850';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#ffaa22';
+  ctx.fillRect(0, 0, 14, 128);
+  ctx.fillRect(114, 0, 14, 128);
+  ctx.strokeStyle = '#ffdd33';
+  ctx.lineWidth = 10;
+  for (const y of [28, 68, 108]) {
+    ctx.beginPath();
+    ctx.moveTo(28, y + 14);
+    ctx.lineTo(64, y - 14);
+    ctx.lineTo(100, y + 14);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+const rampMat = new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.75, metalness: 0.05 });
 
 // Input: both backends write one shared state
 const input = createInputState();
@@ -461,8 +596,8 @@ let puzzleRings = []; // per Area: { mesh, glow }
 let gates = []; // per Area: { group, gate }
 let spineCount = 1; // Areas 0..spineCount-1 are the Spine; the rest is bonus
 let chainState = createChainState(1); // Spine traversal (levelChains.js)
-const gateMat = new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xffbb00, emissiveIntensity: 0.8 });
-const ringMat = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 1.0 });
+const gateMat = new THREE.MeshStandardMaterial({ map: gateTex, color: 0xffdd44, emissive: 0xffaa00, emissiveIntensity: 0.45, roughness: 0.6 });
+const ringMat = new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 0.85, roughness: 0.5 });
 let levelCompleted = progress.completed.includes(level.id);
 
 // Objective HUD (ticket #5): short text, always visible, updated per frame.
@@ -522,11 +657,35 @@ function loadStaticBatch({ name, placements, gen }) {
         }
       });
       const group = new THREE.Group();
+      // Compute combined X/Z center across all meshes of the prototype so
+      // corner-pivoted kit props (e.g. racing-kit barriers/grandstands,
+      // holiday-kit fences) land cleanly at their declared (x, z) position.
+      let cx = 0;
+      let cz = 0;
+      if (!name.startsWith('road')) {
+        const protoBox = new THREE.Box3();
+        for (const protos of geoByMat.values()) {
+          for (const { geo, nodeMatrix } of protos) {
+            const tmp = geo.clone();
+            tmp.applyMatrix4(nodeMatrix);
+            tmp.computeBoundingBox();
+            if (tmp.boundingBox) protoBox.union(tmp.boundingBox);
+            tmp.dispose();
+          }
+        }
+        if (!protoBox.isEmpty()) {
+          const c = new THREE.Vector3();
+          protoBox.getCenter(c);
+          cx = c.x;
+          cz = c.z;
+        }
+      }
       for (const [mat, protos] of geoByMat) {
         // Pre-bake each node's transform once, then clone per placement.
         const protosBaked = protos.map(({ geo, nodeMatrix }) => {
           const g = geo.clone();
           g.applyMatrix4(nodeMatrix);
+          if (cx !== 0 || cz !== 0) g.translate(-cx, 0, -cz);
           return g;
         });
         const baked = [];
@@ -573,6 +732,137 @@ function boundsAt(x, z) {
   return best;
 }
 
+// Natural 360-degree sculpted terrain enclosure (hedgerows + rolling hills +
+// outer mountain/tree ridges) wrapping the level's exact footprint so players
+// never see empty flat ground stretching into infinity.
+function buildPerimeterEnclosure(bList, biome) {
+  const minX = Math.min(...bList.map((b) => b.minX));
+  const maxX = Math.max(...bList.map((b) => b.maxX));
+  const minZ = Math.min(...bList.map((b) => b.minZ));
+  const maxZ = Math.max(...bList.map((b) => b.maxZ));
+  const isInsideAny = (x, z, pad = 12) =>
+    bList.some((b) => x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad);
+
+  const hedgeGeos = [];
+  const hillGeos = [];
+  const ridgeGeos = [];
+
+  const addScaled = (arr, baseGeo, x, y, z, sx, sy, sz, rotY = 0) => {
+    const g = baseGeo.clone();
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0)),
+      new THREE.Vector3(sx, sy, sz)
+    );
+    g.applyMatrix4(m);
+    arr.push(g);
+  };
+
+  const bushBase = new THREE.DodecahedronGeometry(1, 1);
+  const hillBase = new THREE.SphereGeometry(1, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  const peakBase = new THREE.ConeGeometry(1, 1, 7);
+
+  // 1. Lush continuous hedge / tree-canopy wall directly behind the buildings
+  const hMinX = minX - 17;
+  const hMaxX = maxX + 17;
+  const hMinZ = minZ - 16;
+  const hMaxZ = maxZ + 16;
+  let hIdx = 0;
+  for (let z = hMinZ; z <= hMaxZ; z += 5.5) {
+    for (const x of [minX - 15.5, maxX + 15.5]) {
+      if (isInsideAny(x, z, 11.5)) continue;
+      const r = 3.6 + ((hIdx++ * 7) % 10) * 0.14;
+      addScaled(hedgeGeos, bushBase, x, r * 0.55, z, r * 1.1, r * 0.95, r * 1.25, hIdx * 0.7);
+    }
+  }
+  for (let x = hMinX; x <= hMaxX; x += 5.5) {
+    for (const z of [minZ - 14.5, maxZ + 14.5]) {
+      if (isInsideAny(x, z, 11.5)) continue;
+      const r = 3.8 + ((hIdx++ * 11) % 10) * 0.15;
+      addScaled(hedgeGeos, bushBase, x, r * 0.55, z, r * 1.25, r * 0.95, r * 1.1, hIdx * 0.5);
+    }
+  }
+
+  // 2. Inner ring of overlapping rolling hills completely encircling the level
+  const pMinX = minX - 28;
+  const pMaxX = maxX + 28;
+  const pMinZ = minZ - 26;
+  const pMaxZ = maxZ + 26;
+  let k = 0;
+  const placeHill = (x, z, radius, height) => {
+    if (isInsideAny(x, z, 15)) return;
+    addScaled(hillGeos, hillBase, x, -0.5, z, radius, height, radius * (0.9 + (k % 3) * 0.15), k * 0.9);
+    k++;
+  };
+  for (let z = pMinZ; z <= pMaxZ; z += 13) {
+    placeHill(pMinX, z, 15 + (k % 4) * 2.2, 8.5 + (k % 5) * 1.6);
+    placeHill(pMaxX, z, 15 + ((k + 2) % 4) * 2.2, 8.5 + ((k + 3) % 5) * 1.6);
+  }
+  for (let x = pMinX; x <= pMaxX; x += 13) {
+    placeHill(x, pMinZ, 16 + (k % 4) * 2.2, 9.5 + (k % 5) * 1.7);
+    placeHill(x, pMaxZ, 16 + ((k + 1) % 4) * 2.2, 9.5 + ((k + 2) % 5) * 1.7);
+  }
+
+  // 3. Outer skyline ridge ring sealing the horizon in all directions
+  const rMinX = minX - 44;
+  const rMaxX = maxX + 44;
+  const rMinZ = minZ - 42;
+  const rMaxZ = maxZ + 42;
+  const usePeaks = biome?.id === 'winter';
+  const placeRidge = (x, z) => {
+    const rad = 22 + (k % 5) * 3;
+    const h = (usePeaks ? 24 : 17) + (k % 4) * 3.5;
+    if (usePeaks) {
+      addScaled(ridgeGeos, peakBase, x, h * 0.45, z, rad * 0.85, h, rad * 0.85, k * 0.6);
+    } else {
+      addScaled(ridgeGeos, hillBase, x, -0.8, z, rad, h, rad * 1.1, k * 0.6);
+    }
+    k++;
+  };
+  for (let z = rMinZ; z <= rMaxZ; z += 18) {
+    placeRidge(rMinX, z);
+    placeRidge(rMaxX, z);
+  }
+  for (let x = rMinX; x <= rMaxX; x += 18) {
+    placeRidge(x, rMinZ);
+    placeRidge(x, rMaxZ);
+  }
+
+  bushBase.dispose();
+  hillBase.dispose();
+  peakBase.dispose();
+
+  const group = new THREE.Group();
+  const hedgeColor = biome?.hedgeColor ?? '#3f7634';
+  const hillColor = biome?.hillColor ?? '#5c8a47';
+  const ridgeColor = biome?.ridgeColor ?? '#487338';
+  if (hedgeGeos.length) {
+    const m = new THREE.Mesh(
+      mergeGeometries(hedgeGeos),
+      new THREE.MeshStandardMaterial({ map: groundTexFor(hedgeColor), roughness: 0.95, metalness: 0 })
+    );
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  if (hillGeos.length) {
+    const m = new THREE.Mesh(
+      mergeGeometries(hillGeos),
+      new THREE.MeshStandardMaterial({ map: groundTexFor(hillColor), roughness: 0.98, metalness: 0 })
+    );
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  if (ridgeGeos.length) {
+    const m = new THREE.Mesh(
+      mergeGeometries(ridgeGeos),
+      new THREE.MeshStandardMaterial({ map: groundTexFor(ridgeColor), roughness: 1, metalness: 0 })
+    );
+    group.add(m);
+  }
+  return group;
+}
+
 // Build (or rebuild) the world for a Level (ticket #16): world content comes
 // entirely from the level's layout, so every Level plays through the same
 // path. Also resets the puzzle, the completion flag and the bodies.
@@ -600,15 +890,19 @@ function applyLevel(nextLevel) {
   }
   npcAnimators = [];
   currentStory = nextLevel.story ?? storyForLevel(currentLevelIndex, world.seed);
-  // Apply biome sky & fog palette
+  // Apply biome sky, fog & ground palette and recenter ground under the level
   scene.background = new THREE.Color(currentStory.biome.skyColor);
-  scene.fog = new THREE.Fog(currentStory.biome.fogColor, 60, 150);
+  scene.fog = new THREE.Fog(currentStory.biome.fogColor, 48, 122);
+  groundMat.map = groundTexFor(currentStory.biome.groundColor ?? '#7aa35c');
+  groundMat.needsUpdate = true;
   if (storyBannerEl && menu.screen === 'playing') {
     storyBannerEl.innerHTML = `<strong>${currentStory.npcName} (${currentStory.biome.name}):</strong> ${currentStory.introLine}`;
     storyBannerEl.hidden = false;
     storyHideAt = performance.now() / 1000 + 8;
   }
   boundsList = areas.map((a) => a.layout.bounds);
+  const midZ = (Math.min(...boundsList.map((b) => b.minZ)) + Math.max(...boundsList.map((b) => b.maxZ))) / 2;
+  ground.position.set(0, 0, midZ);
   targetsList = areas.map((a) => a.layout.targets);
   areaConfig = areas[0].config;
   bounds = boundsList[0];
@@ -620,6 +914,9 @@ function applyLevel(nextLevel) {
   });
   worldGroup.clear();
   targetObjs.clear();
+
+  // Natural 360-degree terrain enclosure (hedges + rolling hills + skyline ridge)
+  worldGroup.add(buildPerimeterEnclosure(boundsList, currentStory.biome));
 
   // Fresh run: every Area's puzzle unsolved, every gate closed, completion
   // booting from the persisted record (a replayed Level doesn't re-finish).
@@ -663,7 +960,7 @@ function applyLevel(nextLevel) {
     richVisuals.push(rv);
     if (rp) {
       for (const node of rp.nodes) {
-        const nMat = new THREE.MeshStandardMaterial({ color: node.color ?? 0xff4455, emissive: node.color ?? 0xff4455, emissiveIntensity: 0.7 });
+        const nMat = new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: node.color ?? 0xff4455, emissive: node.color ?? 0xff4455, emissiveIntensity: 0.65, roughness: 0.5 });
         const nRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.24, 12, 28), nMat);
         nRing.position.set(node.x, 1.35, node.z);
         worldGroup.add(nRing);
@@ -690,7 +987,7 @@ function applyLevel(nextLevel) {
         const jr = rp.spec.jumpRing;
         const jRing = new THREE.Mesh(
           new THREE.TorusGeometry(2.1, 0.24, 12, 32),
-          new THREE.MeshStandardMaterial({ color: 0xffdd22, emissive: 0xffaa00, emissiveIntensity: 0.9 })
+          new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: 0xffdd22, emissive: 0xffaa00, emissiveIntensity: 0.85, roughness: 0.5 })
         );
         jRing.position.set(jr.x, jr.y, jr.z);
         worldGroup.add(jRing);
@@ -714,7 +1011,7 @@ function applyLevel(nextLevel) {
         const dz = rp.spec.dropZone;
         const dRing = new THREE.Mesh(
           new THREE.TorusGeometry(2.2, 0.2, 10, 32),
-          new THREE.MeshStandardMaterial({ color: 0x38e07b, emissive: 0x22cc66, emissiveIntensity: 0.9 })
+          new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: 0x38e07b, emissive: 0x22cc66, emissiveIntensity: 0.85, roughness: 0.5 })
         );
         dRing.rotation.x = Math.PI / 2;
         dRing.position.set(dz.x, 0.18, dz.z);
@@ -773,7 +1070,7 @@ function applyLevel(nextLevel) {
   for (const r of levelRamps) {
     const rampMesh = new THREE.Mesh(
       new THREE.BoxGeometry(r.width, 0.25, Math.hypot(r.length, r.height)),
-      new THREE.MeshStandardMaterial({ color: 0xffaa22, roughness: 0.7 })
+      rampMat
     );
     rampMesh.position.set(r.x, r.height / 2, r.z);
     rampMesh.rotation.x = -Math.atan2(r.height, r.length) * (r.dirZ === -1 ? -1 : 1);

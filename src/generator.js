@@ -166,24 +166,78 @@ function buildPuzzleSpec(rng, chunkIndex, z0, zFar, biome) {
   };
 }
 
-function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded, biome) {
+function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded, biome, spineLength = 1, sideBranch = null) {
   const z0 = chunkIndex * CHUNK_LENGTH;
-  const zMid = z0 + 14;
   const zFar = z0 + 30;
   const landmarkPool = biome?.landmarks ?? LANDMARK_NAMES;
   const dressingPool = biome?.dressing ?? DRESSING_NAMES;
-  const landmarks = [];
-  for (const z of [z0 + 8, zMid, z0 + 34]) {
-    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
-    const name = landmarkPool[rngInt(rng, landmarkPool.length)];
-    landmarks.push({ name, x: lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)), z });
+  const borderAsset = biome?.borderAsset ?? 'fence';
+  const borderAlt = biome?.borderAlt ?? borderAsset;
+  const borderStep = biome?.borderStep ?? 4;
+  const borderScale = biome?.borderScale ?? 1;
+  const skylineX = biome?.skylineOffset ?? 16.8;
+  const props = [];
+
+  const isBranchOpening = (lane, z) =>
+    sideBranch && sideBranch.chunkIndex === chunkIndex && sideBranch.side === lane && z >= z0 + 1 && z <= z0 + 19;
+
+  // 1. Outer skyline row on both sides (natural corridor walls facing the road)
+  for (const lane of [-1, 1]) {
+    const rotY = lane === -1 ? Math.PI / 2 : -Math.PI / 2;
+    for (const dz of [5, 15, 25, 35]) {
+      const z = z0 + dz;
+      if (isBranchOpening(lane, z)) continue;
+      const name = landmarkPool[rngInt(rng, landmarkPool.length)];
+      props.push({ name, x: lane * skylineX, z, rotY });
+    }
   }
-  const dressing = [];
-  for (const z of [z0 + 4, z0 + 22, z0 + 37]) {
-    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
-    const name = dressingPool[rngInt(rng, dressingPool.length)];
-    dressing.push({ name, x: lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)), z });
+
+  // 2. Continuous zero-gap perimeter border right along both playable edges (|x| = 10.2)
+  for (const lane of [-1, 1]) {
+    let idx = 0;
+    for (let dz = 2; dz <= CHUNK_LENGTH - 1; dz += borderStep, idx++) {
+      const z = z0 + dz;
+      if (isBranchOpening(lane, z)) continue;
+      const name = idx % 2 === 0 ? borderAsset : borderAlt;
+      props.push({ name, x: lane * 10.2, z, rotY: Math.PI / 2, ...(borderScale !== 1 ? { scale: borderScale } : {}) });
+    }
   }
+
+  // 3. Curbside dressing cleanly outside the 12m road (|x| = 8.4) and clear of carSpawn (x=4, z=z0+6)
+  for (const lane of [-1, 1]) {
+    for (const dz of [6, 14, 22, 30, 36]) {
+      const z = z0 + dz;
+      if (isBranchOpening(lane, z)) continue;
+      const name = dressingPool[rngInt(rng, dressingPool.length)];
+      props.push({ name, x: lane * 8.4, z, rotY: lane === -1 ? Math.PI / 2 : -Math.PI / 2 });
+    }
+  }
+
+  // 4. Solid natural cul-de-sac cap behind spawn on the first chunk
+  if (chunkIndex === 0) {
+    let idx = 0;
+    for (let x = -10; x <= 10; x += borderStep, idx++) {
+      const name = idx % 2 === 0 ? borderAsset : borderAlt;
+      props.push({ name, x, z: z0 - 1.5, ...(borderScale !== 1 ? { scale: borderScale } : {}) });
+    }
+    for (const x of [-11, -5.5, 5.5, 11]) {
+      props.push({ name: dressingPool[rngInt(rng, dressingPool.length)], x, z: z0 - 4.5 });
+    }
+    props.push({ name: landmarkPool[0], x: -13, z: z0 - 11, rotY: 0 });
+    props.push({ name: landmarkPool[Math.min(1, landmarkPool.length - 1)], x: 0, z: z0 - 11, rotY: 0 });
+    props.push({ name: landmarkPool[landmarkPool.length - 1], x: 13, z: z0 - 11, rotY: 0 });
+  }
+
+  // 5. Solid destination backdrop beyond the final gate (seals the far horizon)
+  if (chunkIndex === spineLength - 1) {
+    for (const x of [-12, -7.5, -3.5, 3.5, 7.5, 12]) {
+      props.push({ name: dressingPool[rngInt(rng, dressingPool.length)], x, z: z0 + CHUNK_LENGTH + 4 });
+    }
+    props.push({ name: landmarkPool[0], x: -13, z: z0 + CHUNK_LENGTH + 11, rotY: Math.PI });
+    props.push({ name: landmarkPool[Math.min(1, landmarkPool.length - 1)], x: 0, z: z0 + CHUNK_LENGTH + 11, rotY: Math.PI });
+    props.push({ name: landmarkPool[landmarkPool.length - 1], x: 13, z: z0 + CHUNK_LENGTH + 11, rotY: Math.PI });
+  }
+
   const targets = [
     { name: 'target-large', x: -6, z: z0 + 10 + rngInt(rng, 20) },
     { name: 'target-large', x: 6, z: z0 + 10 + rngInt(rng, 20) },
@@ -203,7 +257,7 @@ function buildSpineArea(rng, chunkIndex, requirementType, hitsNeeded, biome) {
     layout: {
       bounds: { minX: -CHUNK_WIDTH / 2, maxX: CHUNK_WIDTH / 2, minZ: z0, maxZ: z0 + CHUNK_LENGTH },
       roadTile: biome?.roadTile ?? ROAD_TILE,
-      props: [...landmarks, ...dressing],
+      props,
       targets,
       areaConfig,
     },
@@ -248,25 +302,47 @@ function hitsPerArea(types, remainder) {
  * @param {number} spineLength
  * @returns {ScoredArea}
  */
-function buildSideArea(rng, spineLength) {
-  const chunkIndex = rngInt(rng, spineLength);
-  const side = rngInt(rng, 2) === 0 ? 1 : -1; // branch east or west off the strip
+function buildSideArea(rng, chunkIndex, side, biome) {
   const z0 = chunkIndex * CHUNK_LENGTH;
   const zMid = z0 + 10;
   const xInner = 10; // the Spine strip spans x in [-10, 10]; the branch starts at its edge
   const xOuter = 34;
-  const landmarks = [];
-  for (const x of [xInner + 4, 20, xOuter - 2]) {
-    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
-    const name = LANDMARK_NAMES[rngInt(rng, LANDMARK_NAMES.length)];
-    landmarks.push({ name, x, z: zMid + lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)) });
+  const landmarkPool = biome?.landmarks ?? LANDMARK_NAMES;
+  const dressingPool = biome?.dressing ?? DRESSING_NAMES;
+  const borderAsset = biome?.borderAsset ?? 'fence';
+  const borderAlt = biome?.borderAlt ?? borderAsset;
+  const borderStep = biome?.borderStep ?? 4;
+  const borderScale = biome?.borderScale ?? 1;
+  const skylineOffset = biome?.skylineOffset ?? 16.8;
+  const props = [];
+
+  // Outer skyline walls along north & south edges of the side branch
+  for (const lane of [-1, 1]) {
+    const rotY = lane === -1 ? 0 : Math.PI;
+    for (const dx of [5, 14, 23]) {
+      props.push({ name: landmarkPool[rngInt(rng, landmarkPool.length)], x: side * (xInner + dx), z: zMid + lane * skylineOffset, rotY });
+    }
+    // Zero-gap continuous border along the playable edges
+    let idx = 0;
+    for (let dx = 2; dx <= 24; dx += borderStep, idx++) {
+      const name = idx % 2 === 0 ? borderAsset : borderAlt;
+      props.push({ name, x: side * (xInner + dx), z: zMid + lane * 10.2, ...(borderScale !== 1 ? { scale: borderScale } : {}) });
+    }
+    // Curbside dressing cleanly outside the 12m road
+    for (const dx of [6, 15, 22]) {
+      props.push({ name: dressingPool[rngInt(rng, dressingPool.length)], x: side * (xInner + dx), z: zMid + lane * 8.4 });
+    }
   }
-  const dressing = [];
-  for (const x of [xInner + 7, 23, xOuter - 4]) {
-    const lane = rngInt(rng, 2) === 0 ? -1 : 1;
-    const name = DRESSING_NAMES[rngInt(rng, DRESSING_NAMES.length)];
-    dressing.push({ name, x, z: zMid + lane * (LANE_INNER + rngInt(rng, LANE_OUTER - LANE_INNER + 1)) });
+  // Solid dead-end cap at the far end of the branch
+  let idx = 0;
+  for (let dz = -10; dz <= 10; dz += borderStep, idx++) {
+    const name = idx % 2 === 0 ? borderAsset : borderAlt;
+    props.push({ name, x: side * (xOuter + 1.5), z: zMid + dz, rotY: Math.PI / 2, ...(borderScale !== 1 ? { scale: borderScale } : {}) });
   }
+  props.push({ name: landmarkPool[0], x: side * (xOuter + 9), z: zMid - 10, rotY: side === 1 ? -Math.PI / 2 : Math.PI / 2 });
+  props.push({ name: landmarkPool[Math.min(1, landmarkPool.length - 1)], x: side * (xOuter + 9), z: zMid, rotY: side === 1 ? -Math.PI / 2 : Math.PI / 2 });
+  props.push({ name: landmarkPool[landmarkPool.length - 1], x: side * (xOuter + 9), z: zMid + 10, rotY: side === 1 ? -Math.PI / 2 : Math.PI / 2 });
+
   const areaConfig = {
     playerSpawn: { x: side * (xInner + 4), z: zMid },
     carSpawn: { x: side * (xInner + 6), z: zMid - 4 },
@@ -282,9 +358,9 @@ function buildSideArea(rng, spineLength) {
         minZ: z0,
         maxZ: z0 + 20,
       },
-      roadTile: ROAD_TILE,
+      roadTile: biome?.roadTile ?? ROAD_TILE,
       roadAxis: 'x',
-      props: [...landmarks, ...dressing],
+      props,
       targets: [
         { name: 'target-large', x: side * (xInner + 10), z: zMid + 4 },
         { name: 'target-large', x: side * (xOuter - 8), z: zMid - 4 },
@@ -316,7 +392,8 @@ function buildCandidate(rng, levelIndex, ownedCars, seed) {
     weightSum += REQUIREMENT_SCORE[type];
   }
   const hits = hitsPerArea(types, required - weightSum);
-  const spine = types.map((type, i) => buildSpineArea(rng, i, type, hits[i], story.biome));
+  const sideBranch = types.length > 0 ? { chunkIndex: rngInt(rng, types.length), side: rngInt(rng, 2) === 0 ? 1 : -1 } : null;
+  const spine = types.map((type, i) => buildSpineArea(rng, i, type, hits[i], story.biome, types.length, sideBranch));
 
   // Gate-driven unlocks: when the next Level's requirement exceeds the
   // Ceiling the player can currently complete, this Spine's final Gate
@@ -330,7 +407,7 @@ function buildCandidate(rng, levelIndex, ownedCars, seed) {
     title: story.title,
     story,
     spine,
-    sideArea: buildSideArea(rng, spine.length),
+    sideArea: sideBranch ? buildSideArea(rng, sideBranch.chunkIndex, sideBranch.side, story.biome) : null,
   };
 }
 
