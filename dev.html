@@ -160,10 +160,9 @@
       user-select: none;
     }
     @media (pointer: coarse) { #controls-hint { display: none; } }
-    /* Top-right mute button */
-    #mute-btn {
+    /* Top-right mute and stats buttons */
+    #mute-btn, #stats-btn {
       position: fixed;
-      right: 24px;
       top: 14px;
       min-width: 48px;
       min-height: 48px;
@@ -173,8 +172,85 @@
       border: 2px solid var(--toy-border);
       color: #fff;
       font: 700 15px system-ui, sans-serif;
+      touch-action: manipulation;
+      user-select: none;
       cursor: pointer;
       z-index: 6;
+    }
+    #mute-btn { right: 24px; }
+    #stats-btn { right: 82px; }
+    /* Live level count-up timer */
+    #level-timer {
+      position: fixed;
+      left: 20px;
+      top: 70px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-accent);
+      color: #fff;
+      font: 800 16px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+      pointer-events: none;
+      z-index: 6;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    }
+    /* Stats modal & cards */
+    #stats-modal { z-index: 20; }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      width: min(600px, 92vw);
+    }
+    .stat-card {
+      padding: 16px 14px;
+      border-radius: 16px;
+      background: rgba(14, 22, 38, 0.88);
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      text-align: center;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    }
+    .stat-label {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #bfdbfe;
+      margin-bottom: 6px;
+    }
+    .stat-value {
+      font-size: 30px;
+      font-weight: 800;
+      color: var(--toy-accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-sub {
+      margin-top: 6px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.8);
+    }
+    .stats-summary {
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: rgba(14, 22, 38, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #e0f2fe;
+      font: 700 14px system-ui, sans-serif;
+      text-align: center;
+      max-width: min(560px, 92vw);
+    }
+    .stats-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+    }
+    .screen button.secondary-btn {
+      min-width: 150px;
+      background: rgba(255, 255, 255, 0.14);
+      font-size: 16px;
     }
     /* Menu overlays */
     .screen {
@@ -244,7 +320,9 @@
     body:not([data-screen="playing"]) #objective,
     body:not([data-screen="playing"]) #story-banner,
     body:not([data-screen="playing"]) #controls-hint,
-    body:not([data-screen="playing"]) #mute-btn {
+    body:not([data-screen="playing"]) #mute-btn,
+    body:not([data-screen="playing"]) #stats-btn,
+    body:not([data-screen="playing"]) #level-timer {
       display: none !important;
     }
   </style>
@@ -257,24 +335,55 @@
   <div id="hud"></div>
   <div id="objective"></div>
   <div id="story-banner" hidden></div>
-  <div id="controls-hint">WASD Move · Click/Space Shoot · Shift Jump · E Enter/Exit Car</div>
+  <div id="controls-hint">WASD Move · Click/Space Shoot · Shift Jump · E Enter/Exit Car · Tab Stats</div>
+  <div id="level-timer">0:00.0</div>
+  <button id="stats-btn" title="View stats (Tab)">Stats</button>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
     <h1>Blink and It's Over</h1>
     <p class="subtitle">Toy-box procedural puzzle shooter &amp; stunt drifter! Blast sequence switches, smash crates, launch off ramps, and save the neighborhood block party.</p>
     <button id="play">Play</button>
     <button id="open-level-select">Level Select</button>
+    <button class="open-stats secondary-btn">Stats</button>
   </div>
   <div id="level-select" class="screen" hidden>
     <h2>Levels</h2>
     <div id="level-grid"></div>
     <button id="new-seed">New Random World</button>
+    <button class="open-stats secondary-btn">Stats</button>
   </div>
   <div id="level-complete" class="screen" hidden>
     <h2>Level Complete!</h2>
     <p id="complete-story" class="subtitle"></p>
+    <div id="complete-stats" class="stats-summary"></div>
     <button id="next-level">Next Level</button>
     <button id="to-level-select">Level Select</button>
+    <button class="open-stats secondary-btn">Stats</button>
+  </div>
+  <div id="stats-modal" class="screen" hidden>
+    <h2>Player Stats</h2>
+    <div id="stat-run-bar" class="stats-summary" hidden></div>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Avg Level Time</div>
+        <div id="stat-avg-time" class="stat-value">—</div>
+        <div id="stat-time-sub" class="stat-sub">0 levels cleared</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Accuracy</div>
+        <div id="stat-accuracy" class="stat-value">—</div>
+        <div id="stat-accuracy-sub" class="stat-sub">0 / 0 hits</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Driving Score</div>
+        <div id="stat-driving" class="stat-value">—</div>
+        <div id="stat-driving-sub" class="stat-sub">No driving yet</div>
+      </div>
+    </div>
+    <div class="stats-actions">
+      <button id="close-stats">Close</button>
+      <button id="reset-stats" class="secondary-btn">Reset Stats</button>
+    </div>
   </div>
   <button id="leave-level" hidden>Leave</button>
   <script type="module" src="/src/main.js"></script>

@@ -68,6 +68,25 @@ import {
 import { createSoundEngine } from './audio.js';
 import { createCharacterAnimator, findCarWheels, updateCarVisuals, makeLabelSprite } from './animations.js';
 import { createParticleSystem } from './effects.js';
+import {
+  STATS_STORAGE_KEY,
+  createStatsRecord,
+  createRunStats,
+  serializeStats,
+  deserializeStats,
+  stepLevelTimer,
+  recordShotFired,
+  recordShotHit,
+  isOnRoad,
+  hitStaticProp,
+  stepDrivingStats,
+  recordLevelCompletion,
+  averageCompletionTime,
+  accuracyPercent,
+  onRoadPercent,
+  drivingScore,
+  formatTime,
+} from './stats.js';
 
 const FIXED_DT = 1 / 60;
 
@@ -114,6 +133,16 @@ function levelsList() {
 
 function saveProgress() {
   localStorage.setItem(PROGRESS_KEY, serializeProgress(progress));
+}
+
+// Player performance stats (speed, accuracy, driving score), persisted in localStorage.
+let stats = deserializeStats(localStorage.getItem(STATS_STORAGE_KEY) ?? '');
+let runStats = createRunStats();
+let statsOpen = false;
+let lastStatsSaveS = 0;
+
+function saveStats() {
+  localStorage.setItem(STATS_STORAGE_KEY, serializeStats(stats));
 }
 
 // Menus (ticket #15): the screen machine is pure (src/menus.js); the shell
@@ -178,6 +207,8 @@ document.getElementById('open-level-select').addEventListener('click', () => {
   renderMenu();
 });
 leaveEl.addEventListener('click', () => {
+  saveStats();
+  closeStats();
   menu = leaveLevel(menu);
   renderMenu();
 });
@@ -206,6 +237,102 @@ if (newSeedBtn) {
 }
 const storyBannerEl = document.getElementById('story-banner');
 const completeStoryEl = document.getElementById('complete-story');
+const completeStatsEl = document.getElementById('complete-stats');
+const levelTimerEl = document.getElementById('level-timer');
+const statsModalEl = document.getElementById('stats-modal');
+const statRunBarEl = document.getElementById('stat-run-bar');
+const statAvgTimeEl = document.getElementById('stat-avg-time');
+const statTimeSubEl = document.getElementById('stat-time-sub');
+const statAccuracyEl = document.getElementById('stat-accuracy');
+const statAccuracySubEl = document.getElementById('stat-accuracy-sub');
+const statDrivingEl = document.getElementById('stat-driving');
+const statDrivingSubEl = document.getElementById('stat-driving-sub');
+
+function formatPct(val, decimals = 0) {
+  if (val === null || val === undefined) return '—';
+  return `${decimals > 0 ? val.toFixed(decimals) : Math.round(val)}%`;
+}
+
+function renderStatsModal() {
+  if (!statsModalEl) return;
+  const avg = averageCompletionTime(stats);
+  const accPct = accuracyPercent(stats);
+  const drvScore = drivingScore(stats);
+  const roadPct = onRoadPercent(stats);
+  if (statAvgTimeEl) statAvgTimeEl.textContent = formatTime(avg);
+  if (statTimeSubEl) {
+    const n = stats.levelsCompleted;
+    const cleared = `${n} level${n === 1 ? '' : 's'} cleared`;
+    statTimeSubEl.textContent =
+      stats.bestCompletionTime !== null
+        ? `${cleared} · Best: ${formatTime(stats.bestCompletionTime)}`
+        : cleared;
+  }
+  if (statAccuracyEl) statAccuracyEl.textContent = formatPct(accPct, 1);
+  if (statAccuracySubEl) statAccuracySubEl.textContent = `${stats.shotsHit} / ${stats.shotsFired} hits`;
+  if (statDrivingEl) statDrivingEl.textContent = formatPct(drvScore, 0);
+  if (statDrivingSubEl) {
+    statDrivingSubEl.textContent =
+      roadPct === null && stats.collisions === 0
+        ? 'No driving yet'
+        : `On-road ${formatPct(roadPct, 0)} · ${stats.collisions} collision${stats.collisions === 1 ? '' : 's'}`;
+  }
+  if (statRunBarEl) {
+    if (menu.screen === 'playing') {
+      const rAcc = formatPct(accuracyPercent(runStats), 1);
+      const rDrv = formatPct(drivingScore(runStats), 0);
+      statRunBarEl.textContent = `Current Level — Time: ${formatTime(runStats.elapsed)} · Accuracy: ${rAcc} · Driving: ${rDrv}`;
+      statRunBarEl.hidden = false;
+    } else {
+      statRunBarEl.hidden = true;
+    }
+  }
+}
+
+function openStats() {
+  statsOpen = true;
+  saveStats();
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  renderStatsModal();
+  if (statsModalEl) statsModalEl.hidden = false;
+}
+
+function closeStats() {
+  statsOpen = false;
+  if (statsModalEl) statsModalEl.hidden = true;
+}
+
+function toggleStats() {
+  if (statsOpen) closeStats();
+  else openStats();
+}
+
+const statsBtn = document.getElementById('stats-btn');
+if (statsBtn) statsBtn.addEventListener('click', openStats);
+for (const btn of document.querySelectorAll('.open-stats')) {
+  btn.addEventListener('click', openStats);
+}
+const closeStatsBtn = document.getElementById('close-stats');
+if (closeStatsBtn) closeStatsBtn.addEventListener('click', closeStats);
+const resetStatsBtn = document.getElementById('reset-stats');
+if (resetStatsBtn) {
+  resetStatsBtn.addEventListener('click', () => {
+    stats = createStatsRecord();
+    runStats = createRunStats();
+    if (levelTimerEl) levelTimerEl.textContent = formatTime(0);
+    saveStats();
+    renderStatsModal();
+  });
+}
+addEventListener('keydown', (e) => {
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    toggleStats();
+  } else if (e.code === 'Escape' && statsOpen) {
+    closeStats();
+  }
+});
+
 let storyHideAt = 0;
 if (storyBannerEl) {
   storyBannerEl.addEventListener('click', () => { storyBannerEl.hidden = true; });
@@ -608,6 +735,11 @@ const hudEl = document.getElementById('hud');
 let hudFlashUntil = 0;
 
 function updateHud(nowS) {
+  if (levelTimerEl) levelTimerEl.textContent = formatTime(runStats.elapsed);
+  if (menu.screen === 'playing' && !statsOpen && nowS - lastStatsSaveS >= 2) {
+    lastStatsSaveS = nowS;
+    saveStats();
+  }
   if (!hudEl) return;
   if (gun.reloadTimer > 0) {
     const pct = Math.round((1 - gun.reloadTimer / RELOAD_TIME) * 100);
@@ -923,6 +1055,8 @@ function applyLevel(nextLevel) {
   puzzleRings = [];
   gates = [];
   levelCompleted = progress.completed.includes(nextLevel.id);
+  runStats = createRunStats();
+  if (levelTimerEl) levelTimerEl.textContent = formatTime(0);
 
   // Bodies back to the first Area's spawns, on foot (the grid enumerates
   // the world's known levels, so this must not assume level 1's street).
@@ -1195,6 +1329,33 @@ function respawnCurrentArea() {
   viewYaw = 0;
 }
 
+function finishCurrentLevel(areaIndex, nowS) {
+  const earned = applyGateReward(areas[areaIndex].gateReward, ownedCars);
+  if (earned !== ownedCars) {
+    ownedCars = earned;
+    carStats = carStatsForOwned(ownedCars);
+    carToastUntil = nowS + 3;
+  }
+  levelCompleted = true;
+  sfx.levelComplete();
+  recordLevelCompletion(stats, runStats);
+  saveStats();
+  if (completeStoryEl) completeStoryEl.textContent = currentStory.completeLine;
+  if (completeStatsEl) {
+    const runAcc = formatPct(accuracyPercent(runStats), 1);
+    const runDrv = formatPct(drivingScore(runStats), 0);
+    completeStatsEl.textContent = `Time: ${formatTime(runStats.elapsed)} · Accuracy: ${runAcc} · Driving Score: ${runDrv}`;
+  }
+  progress = recordLevelFinished(progress, levelsList(), level.id);
+  if (currentLevelIndex >= 1) {
+    world = advanceWorld(world, currentLevelIndex, level);
+    saveWorld();
+  }
+  saveProgress();
+  menu = completeLevel(levelsList(), level.id);
+  renderMenu();
+}
+
 function shortestAngle(from, to) {
   let diff = to - from;
   while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1214,14 +1375,16 @@ function frame(now) {
   // Pointer lock state is read once per frame (ticket #10). NOTE: despite
   // the name history, this is pointer-lock state, not aiming.
   const pointerLocked = desktop.locked();
-  // The sim only runs while a Level is being played (ticket #15); menu
-  // screens freeze the world and drop any accumulated time.
-  if (menu.screen !== 'playing') acc = 0;
+  // The sim only runs while a Level is being played and the stats modal is
+  // closed (ticket #15); menu screens and stats overlay freeze the world.
+  if (menu.screen !== 'playing' || statsOpen) acc = 0;
   while (acc >= FIXED_DT) {
+    stepLevelTimer(runStats, FIXED_DT);
     // Gate blocking (ticket #5): the closed gate stops bodies that try to
     // cross it; once solved, it never blocks.
     const prevX = driving ? car.x : player.x;
     const prevZ = driving ? car.z : player.z;
+    let carCollided = false;
     if (driving) {
       stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT, carStats);
     } else {
@@ -1242,13 +1405,27 @@ function frame(now) {
         if (driving) {
           car.vx = 0;
           car.vz = 0;
+          carCollided = true;
         }
         break;
       }
     }
     if (driving) {
-      clampCarToBounds(car, boundsAt(car.x, car.z));
-      stepVertical(car, levelRamps, FIXED_DT, { speed: Math.hypot(car.vx, car.vz), isCar: true });
+      const curBounds = boundsAt(car.x, car.z);
+      const preClampX = car.x;
+      const preClampZ = car.z;
+      clampCarToBounds(car, curBounds);
+      if (car.x !== preClampX || car.z !== preClampZ) carCollided = true;
+      const carSpeed = Math.hypot(car.vx, car.vz);
+      const curAreaIdx = Math.max(0, boundsList.indexOf(curBounds));
+      const curArea = areas[curAreaIdx];
+      const roadHalfW = (assets?.resolve?.(curArea.layout.roadTile)?.referenceSizeMeters ?? 12) / 2;
+      const onRoad = isOnRoad(car.x, car.z, curBounds, curArea.layout.roadAxis, roadHalfW);
+      if (!carCollided && carSpeed >= 0.25 && hitStaticProp(car.x, car.z, curArea.layout.props)) {
+        carCollided = true;
+      }
+      stepDrivingStats(stats, runStats, { dt: FIXED_DT, speed: carSpeed, onRoad, collided: carCollided });
+      stepVertical(car, levelRamps, FIXED_DT, { speed: carSpeed, isCar: true });
       if (car.justLaunched) { sfx.jump(); particles.spawnBurst(car.x, car.y, car.z, 0xffcc22, 8, 4, 0.45); }
       if (car.justLanded) { sfx.land(); particles.spawnBurst(car.x, car.y, car.z, 0xd9cbb8, 6, 3, 0.35); }
     } else {
@@ -1272,6 +1449,7 @@ function frame(now) {
       const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) {
         shots.push(shot);
+        recordShotFired(stats, runStats);
         sfx.shoot();
         // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
         if (!driving) {
@@ -1300,16 +1478,7 @@ function frame(now) {
             sfx.gateOpen();
             particles.spawnConfetti(body.x, (body.y ?? 0) + 2, body.z);
             if (i < spineCount && solveGate(chainState, i) && nextGateIndex(chainState) === -1 && !levelCompleted) {
-              const earned = applyGateReward(areas[i].gateReward, ownedCars);
-              if (earned !== ownedCars) { ownedCars = earned; carStats = carStatsForOwned(ownedCars); carToastUntil = performance.now() / 1000 + 3; }
-              levelCompleted = true;
-              sfx.levelComplete();
-              if (completeStoryEl) completeStoryEl.textContent = currentStory.completeLine;
-              progress = recordLevelFinished(progress, levelsList(), level.id);
-              if (currentLevelIndex >= 1) { world = advanceWorld(world, currentLevelIndex, level); saveWorld(); }
-              saveProgress();
-              menu = completeLevel(levelsList(), level.id);
-              renderMenu();
+              finishCurrentLevel(i, performance.now() / 1000);
             }
           }
         }
@@ -1334,6 +1503,7 @@ function frame(now) {
     const { hits, remaining } = detectHits(shots, live);
     shots.length = 0;
     shots.push(...remaining);
+    if (hits.length > 0) recordShotHit(stats, runStats, hits.length);
     const nowS = performance.now() / 1000;
     for (const t of hits) {
       if (richCrateMap.has(t)) {
@@ -1360,16 +1530,7 @@ function frame(now) {
           sfx.gateOpen();
           particles.spawnConfetti(t.x, 2, t.z);
           if (ai < spineCount && solveGate(chainState, ai) && nextGateIndex(chainState) === -1 && !levelCompleted) {
-            const earned = applyGateReward(areas[ai].gateReward, ownedCars);
-            if (earned !== ownedCars) { ownedCars = earned; carStats = carStatsForOwned(ownedCars); carToastUntil = nowS + 3; }
-            levelCompleted = true;
-            sfx.levelComplete();
-            if (completeStoryEl) completeStoryEl.textContent = currentStory.completeLine;
-            progress = recordLevelFinished(progress, levelsList(), level.id);
-            if (currentLevelIndex >= 1) { world = advanceWorld(world, currentLevelIndex, level); saveWorld(); }
-            saveProgress();
-            menu = completeLevel(levelsList(), level.id);
-            renderMenu();
+            finishCurrentLevel(ai, nowS);
           }
         }
         continue;
@@ -1393,26 +1554,7 @@ function frame(now) {
             // layer (applyGateReward, levels.js) - the shell only applies
             // the result: stats take over the driven car at once, a toast
             // names the earned variant.
-            const earned = applyGateReward(areas[ai].gateReward, ownedCars);
-            if (earned !== ownedCars) {
-              ownedCars = earned;
-              carStats = carStatsForOwned(ownedCars);
-              carToastUntil = nowS + 3;
-            }
-            levelCompleted = true;
-            // World advancement (ticket #25): solving a generated Level's
-            // final Gate moves the persisted world forward - the next Play
-            // continues one step further, with the gate-reward Cars earned.
-            progress = recordLevelFinished(progress, levelsList(), level.id);
-            if (currentLevelIndex >= 1) {
-              world = advanceWorld(world, currentLevelIndex, level);
-              saveWorld();
-            }
-            saveProgress();
-            // Level-complete screen (ticket #17): mid-chain levels show it
-            // with a Next button; the last level lands back on the grid.
-            menu = completeLevel(levelsList(), level.id);
-            renderMenu();
+            finishCurrentLevel(ai, nowS);
           }
         } else {
           hudFlashUntil = nowS + 0.5;
@@ -1618,6 +1760,10 @@ window.__game = {
   get bounds() { return boundsList[chainState.current]; },
   get level() { return level; },
   get progress() { return progress; },
+  get stats() { return stats; },
+  get runStats() { return runStats; },
+  openStats,
+  closeStats,
   get screen() { return menu.screen; },
   get menu() { return menu; },
   startLevelById,
