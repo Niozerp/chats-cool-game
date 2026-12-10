@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { createPlayerOnSphere, stepPlayerOnSphere, WALK_SPEED } from '../src/player.js';
-import { createCarOnSphere, nearCarOnSphere, ENTER_RADIUS } from '../src/carModel.js';
-import { createSmoothPlanet, planetDebugLine } from '../src/planet.js';
+import { createCarOnSphere, stepCarOnSphere, nearCarOnSphere, ENTER_RADIUS, MAX_SPEED } from '../src/carModel.js';
+import { createSmoothPlanet, createPlanet, planetDebugLine } from '../src/planet.js';
+import { sampleTerrainHeight, updateChunkRing } from '../src/terrain.js';
 import { resolveGunAimOnSphere } from '../src/aim.js';
 import { createGunState, tryFireOnSphere, stepProjectilesOnSphere, detectHitsOnSphere } from '../src/gun.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere, RETICLE_DISTANCE } from '../src/reticle.js';
@@ -121,5 +122,50 @@ describe('Gun, aim, and reticle on the sphere', () => {
     const offRay = { pos: moveOnSphere(origin, { x: 5, y: 0, z: 10 }) };
     expect(rayTargetHitOnSphere(origin, dir, [onRay])).toBe(true);
     expect(rayTargetHitOnSphere(origin, dir, [offRay])).toBe(false);
+  });
+});
+
+describe('Seeded hilly Planet (ticket #43)', () => {
+  it('creates a deterministic hilly Planet from a Seed and lets the Car lap over hills without getting stuck', () => {
+    const p1 = createPlanet({ seed: 101 });
+    const p2 = createPlanet({ seed: 101 });
+    const p3 = createPlanet({ seed: 202 });
+    expect(p1.seed).toBe(101);
+    expect(sampleTerrainHeight(p1.terrain, p1.startPos)).toBe(sampleTerrainHeight(p2.terrain, p2.startPos));
+    expect(sampleTerrainHeight(p1.terrain, p1.startPos)).not.toBe(sampleTerrainHeight(p3.terrain, p3.startPos));
+
+    // Drive a full circumference over hills: Car keeps moving at speed and returns to start.
+    const car = createCarOnSphere(p1.carSpawn.pos, p1.carSpawn.forward);
+    const start = { ...car.pos };
+    let activeChunks = new Set();
+    let minH = Infinity;
+    let maxH = -Infinity;
+    let maxDist = 0;
+    const dt = 1 / 60;
+    const ticks = Math.round(((2 * Math.PI * PLANET_RADIUS) / MAX_SPEED) * 60) + 300;
+    let returnedNearStart = false;
+    let minCruiseSpeed = Infinity;
+    for (let i = 0; i < ticks; i++) {
+      stepCarOnSphere(car, { throttle: 1, steer: 0 }, dt, undefined, PLANET_RADIUS, p1.terrain);
+      if (i > 240 && car.vf < minCruiseSpeed) minCruiseSpeed = car.vf;
+      if (i % 60 === 0) {
+        const h = sampleTerrainHeight(p1.terrain, car.pos);
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+        activeChunks = updateChunkRing(activeChunks, car.pos).active;
+        expect(activeChunks.size).toBeGreaterThan(10);
+        expect(activeChunks.size).toBeLessThan(80);
+      }
+      const d = greatCircleDistance(start, car.pos, PLANET_RADIUS);
+      if (d > maxDist) maxDist = d;
+      if (maxDist > 2000 && d < 30) {
+        returnedNearStart = true;
+        break;
+      }
+    }
+    expect(maxH - minH).toBeGreaterThan(15);
+    // Gentle hills never stall the Car: cruise speed stays well above half top speed.
+    expect(minCruiseSpeed).toBeGreaterThan(MAX_SPEED * 0.5);
+    expect(returnedNearStart).toBe(true);
   });
 });
