@@ -245,3 +245,24 @@ describe('desktopToCommands mapping', () => {
     expect(cmd.aimActive).toBe(false);
   });
 });
+
+describe('desktopBackend activity signal (ticket #41)', () => {
+  it('reports activity on keydown and mouse click, not on mouse move or touch pointer', () => {
+    const state = createDesktopState();
+    const win = fakeWindow();
+    let activity = 0;
+    desktopBackend(state, fakeCanvas(), win, { onActivity: () => { activity++; } });
+
+    win.fire('pointermove', { clientX: 200, clientY: 150, pointerType: 'mouse' });
+    expect(activity).toBe(0);
+
+    win.fire('pointerdown', { pointerType: 'touch' });
+    expect(activity).toBe(0);
+
+    win.fire('pointerdown', { pointerType: 'mouse' });
+    expect(activity).toBe(1);
+
+    win.fire('keydown', { code: 'KeyW' });
+    expect(activity).toBe(2);
+  });
+});

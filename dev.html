@@ -106,6 +106,28 @@
       border-color: var(--toy-coral);
       box-shadow: 0 0 10px var(--toy-coral);
     }
+    /* DRIFT button beside the left stick (ticket #41): holds Handbrake while driving. */
+    #drift {
+      position: fixed;
+      left: 164px;
+      bottom: 28px;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: rgba(255, 138, 36, 0.48);
+      border: 3px solid rgba(255, 255, 255, 0.68);
+      color: #fff;
+      font: 800 13px system-ui, sans-serif;
+      display: none;
+      touch-action: none;
+      user-select: none;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      z-index: 4;
+    }
+    #drift.active {
+      background: rgba(255, 87, 87, 0.78);
+      transform: scale(0.95);
+    }
     /* Jump button: left of fire */
     #jump {
       position: fixed;
@@ -171,7 +193,23 @@
       pointer-events: none;
       user-select: none;
     }
-    @media (pointer: coarse) { #controls-hint { display: none; } }
+    /* Top-right Controls setting button while playing (ticket #41) */
+    #controls-btn {
+      position: fixed;
+      top: 14px;
+      right: 86px;
+      min-height: 48px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
+      color: #fff;
+      font: 700 14px system-ui, sans-serif;
+      touch-action: manipulation;
+      user-select: none;
+      cursor: pointer;
+      z-index: 6;
+    }
     /* Top-right mute button */
     #mute-btn {
       position: fixed;
@@ -223,6 +261,36 @@
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
     }
     .screen button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
+    /* Controls setting picker on the title screen (ticket #41) */
+    .controls-picker {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .controls-label {
+      font: 700 13px system-ui, sans-serif;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #bfdbfe;
+    }
+    .controls-options {
+      display: flex;
+      gap: 8px;
+    }
+    .controls-options button {
+      min-width: 96px;
+      min-height: 48px;
+      padding: 10px 16px;
+      font-size: 15px;
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+    .controls-options button.active {
+      background: linear-gradient(135deg, rgba(56, 224, 123, 0.42), rgba(56, 189, 248, 0.42));
+      border-color: var(--toy-green);
+    }
     #leave-level {
       position: fixed;
       left: 20px;
@@ -241,6 +309,7 @@
     }
     #leave-level[hidden] { display: none; }
     body:not([data-screen="playing"]) #stick,
+    body:not([data-screen="playing"]) #drift,
     body:not([data-screen="playing"]) #aim-zone,
     body:not([data-screen="playing"]) #aim-base,
     body:not([data-screen="playing"]) #reticle,
@@ -248,11 +317,13 @@
     body:not([data-screen="playing"]) #action,
     body:not([data-screen="playing"]) #debug-line,
     body:not([data-screen="playing"]) #controls-hint,
+    body:not([data-screen="playing"]) #controls-btn,
     body:not([data-screen="playing"]) #mute-btn {
       display: none !important;
     }
-    /* Hide touch overlays while Desktop Input backend is active (ADR-0005, ticket #40). */
+    /* Hide touch overlays while Desktop Input backend is active (ADR-0005, ticket #40/#41). */
     body[data-input-backend="desktop"] #stick,
+    body[data-input-backend="desktop"] #drift,
     body[data-input-backend="desktop"] #aim-zone,
     body[data-input-backend="desktop"] #aim-base,
     body[data-input-backend="desktop"] #jump,
@@ -266,6 +337,7 @@
 </head>
 <body>
   <div id="stick"><div id="stick-knob"></div></div>
+  <button id="drift">DRIFT</button>
   <div id="aim-zone"></div>
   <div id="aim-base"><div id="aim-knob"></div></div>
   <div id="reticle"></div>
@@ -273,11 +345,20 @@
   <button id="action"></button>
   <div id="debug-line"></div>
   <div id="controls-hint">WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit Car</div>
+  <button id="controls-btn" title="Switch Controls setting">Controls: Auto</button>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
     <h1>Blink and It's Over</h1>
     <p class="subtitle">A toy-box delivery roguelite: drive food across a small zombie-infested planet, get out to hand it over, and come back stronger next Run.</p>
     <button id="play">Play</button>
+    <div class="controls-picker" role="group" aria-label="Controls">
+      <span class="controls-label">Controls</span>
+      <div class="controls-options">
+        <button type="button" data-controls-mode="auto">Auto</button>
+        <button type="button" data-controls-mode="touch">Touch</button>
+        <button type="button" data-controls-mode="desktop">Desktop</button>
+      </div>
+    </div>
   </div>
   <button id="leave-level" hidden>Leave</button>
   <script type="module" src="/src/main.js"></script>

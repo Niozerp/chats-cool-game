@@ -49,6 +49,17 @@ describe('the test plain (ticket #38)', () => {
       expect(inside(plain.bounds, car)).toBe(true);
     }
   });
+
+  it('places placeholder targets inside the plain and clear of the spawns (ticket #41)', () => {
+    const plain = createTestPlain();
+    expect(Array.isArray(plain.targets)).toBe(true);
+    expect(plain.targets.length).toBeGreaterThanOrEqual(3);
+    for (const t of plain.targets) {
+      expect(inside(plain.bounds, t)).toBe(true);
+      expect(Math.hypot(t.x - plain.playerSpawn.x, t.z - plain.playerSpawn.z)).toBeGreaterThan(5);
+      expect(Math.hypot(t.x - plain.carSpawn.x, t.z - plain.carSpawn.z)).toBeGreaterThan(5);
+    }
+  });
 });
 
 describe("the plain's debug line (ticket #38: the only HUD)", () => {
