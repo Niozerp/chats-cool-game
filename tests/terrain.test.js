@@ -9,6 +9,7 @@ import {
   chunkId,
   buildChunkGeometryData,
   TERRAIN_HILL_AMPLITUDE,
+  CHUNK_SIZE,
   CHUNKS_PER_FACE,
   CHUNK_LOAD_RADIUS,
   CHUNK_DROP_RADIUS,
@@ -86,10 +87,10 @@ describe('Seeded terrain height (ticket #43)', () => {
     const terrain = createTerrain(777);
     const pos = { x: 0, y: 1, z: 0 };
     const h = sampleTerrainHeight(terrain, pos);
-    const pt = terrainSurfacePoint(terrain, pos, PLANET_RADIUS, 2.5);
+    const pt = terrainSurfacePoint(terrain, pos, 2.5);
     expect(Math.hypot(pt.x, pt.y, pt.z)).toBeCloseTo(PLANET_RADIUS + h + 2.5, 6);
 
-    const n = sampleTerrainNormal(terrain, pos, PLANET_RADIUS);
+    const n = sampleTerrainNormal(terrain, pos);
     expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 9);
     // Outward normal on a gentle hill stays closely aligned with radial up.
     const dotUp = n.x * pos.x + n.y * pos.y + n.z * pos.z;
@@ -129,6 +130,7 @@ describe('Streaming terrain chunk ring (ticket #43)', () => {
     const nudged = moveOnSphere(start, { x: 0, y: 0, z: 25 }, PLANET_RADIUS);
     const next = updateChunkRing(first.active, nudged);
     expect(next.toDrop).toEqual([]);
+    expect(CHUNK_SIZE).toBeGreaterThan(50);
     expect(CHUNKS_PER_FACE).toBeGreaterThanOrEqual(12);
   });
 

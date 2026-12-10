@@ -142,10 +142,12 @@ describe('Seeded hilly Planet (ticket #43)', () => {
     let maxH = -Infinity;
     let maxDist = 0;
     const dt = 1 / 60;
-    const ticks = Math.round(((2 * Math.PI * PLANET_RADIUS) / MAX_SPEED) * 60) + 120;
+    const ticks = Math.round(((2 * Math.PI * PLANET_RADIUS) / MAX_SPEED) * 60) + 300;
     let returnedNearStart = false;
+    let minCruiseSpeed = Infinity;
     for (let i = 0; i < ticks; i++) {
-      stepCarOnSphere(car, { throttle: 1, steer: 0 }, dt);
+      stepCarOnSphere(car, { throttle: 1, steer: 0 }, dt, undefined, PLANET_RADIUS, p1.terrain);
+      if (i > 240 && car.vf < minCruiseSpeed) minCruiseSpeed = car.vf;
       if (i % 60 === 0) {
         const h = sampleTerrainHeight(p1.terrain, car.pos);
         if (h < minH) minH = h;
@@ -162,6 +164,8 @@ describe('Seeded hilly Planet (ticket #43)', () => {
       }
     }
     expect(maxH - minH).toBeGreaterThan(15);
+    // Gentle hills never stall the Car: cruise speed stays well above half top speed.
+    expect(minCruiseSpeed).toBeGreaterThan(MAX_SPEED * 0.5);
     expect(returnedNearStart).toBe(true);
   });
 });

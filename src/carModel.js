@@ -20,6 +20,7 @@ import {
   moveOnSphere,
   greatCircleDistance,
 } from './sphere.js';
+import { sampleTerrainHeight } from './terrain.js';
 
 export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
 
@@ -266,7 +267,10 @@ export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, 
  * @param {typeof BASE_CAR_STATS} [stats]
  * @param {number} [planetRadius]
  */
-export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRadius = PLANET_RADIUS) {
+const HILL_SLOPE_GRAVITY = 4.0; // m/s^2 gentle grade pull so hills feel tactile without stalling
+const HILL_SLOPE_STEP = 1.0; // meters ahead/behind for forward grade check
+
+export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRadius = PLANET_RADIUS, terrain = null) {
   const speed = Math.hypot(car.vf, car.vl);
   const speedFactor = Math.min(speed / stats.maxSpeed, 1) * Math.sign(car.vf || 0);
 
@@ -286,6 +290,21 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
 
   // Local left axis = up x forward = -right (matches flat vl sign).
   const frame = localFrame(car.pos, rotatedForward);
+  if (terrain) {
+    const eps = HILL_SLOPE_STEP / planetRadius;
+    const hAhead = sampleTerrainHeight(terrain, {
+      x: frame.up.x + frame.forward.x * eps,
+      y: frame.up.y + frame.forward.y * eps,
+      z: frame.up.z + frame.forward.z * eps,
+    });
+    const hBehind = sampleTerrainHeight(terrain, {
+      x: frame.up.x - frame.forward.x * eps,
+      y: frame.up.y - frame.forward.y * eps,
+      z: frame.up.z - frame.forward.z * eps,
+    });
+    const grade = (hAhead - hBehind) / (2 * HILL_SLOPE_STEP);
+    car.vf = Math.max(-MAX_REVERSE, Math.min(stats.maxSpeed, car.vf - grade * HILL_SLOPE_GRAVITY * dt));
+  }
   const disp = {
     x: (frame.forward.x * car.vf - frame.right.x * car.vl) * dt,
     y: (frame.forward.y * car.vf - frame.right.y * car.vl) * dt,

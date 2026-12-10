@@ -5,8 +5,10 @@ import { PLANET_RADIUS, normalize, localFrame, surfacePoint } from './sphere.js'
 
 /** Nominal peak amplitude of Planet hills, in meters. */
 export const TERRAIN_HILL_AMPLITUDE = 28;
-/** Cube-sphere grid resolution per face (each chunk is ~130 m across at face centers). */
-export const CHUNKS_PER_FACE = 18;
+/** Nominal mean chunk width in meters (cube-sphere face arc / CHUNKS_PER_FACE; ~166 m at face center, ~118 m at corners). */
+export const CHUNK_SIZE = 130;
+/** Cube-sphere grid subdivisions per face derived from CHUNK_SIZE. */
+export const CHUNKS_PER_FACE = Math.max(1, Math.round((Math.PI * PLANET_RADIUS) / (2 * CHUNK_SIZE)));
 /** Vertex grid subdivisions per chunk side. */
 export const CHUNK_SEGMENTS = 12;
 /** Great-circle radius from active body within which chunks are built (well past fog). */
@@ -103,7 +105,7 @@ function noise3D(perm, x, y, z) {
  * Create a deterministic terrain sampler for a Planet Seed.
  * @param {number} [seed]
  */
-export function createTerrain(seed = 1) {
+export function createTerrain(seed = 1, radius = PLANET_RADIUS) {
   const normalizedSeed = (Math.trunc(Number(seed)) >>> 0);
   const perm = buildPermTable(normalizedSeed);
   const rand = mulberry32(normalizedSeed ^ 0x9e3779b9);
@@ -113,7 +115,7 @@ export function createTerrain(seed = 1) {
     y: (rand() - 0.5) * 100,
     z: (rand() - 0.5) * 100,
   };
-  return { seed: normalizedSeed, perm, offset, amplitude: TERRAIN_HILL_AMPLITUDE };
+  return { seed: normalizedSeed, radius, perm, offset, amplitude: TERRAIN_HILL_AMPLITUDE };
 }
 
 /**
@@ -147,9 +149,9 @@ export function sampleTerrainHeight(terrain, pos) {
  * @param {number} [altitude]
  * @returns {{ x: number, y: number, z: number }}
  */
-export function terrainSurfacePoint(terrain, pos, planetRadius = PLANET_RADIUS, altitude = 0) {
+export function terrainSurfacePoint(terrain, pos, altitude = 0) {
   const h = sampleTerrainHeight(terrain, pos);
-  return surfacePoint(pos, planetRadius, h + altitude);
+  return surfacePoint(pos, terrain.radius, h + altitude);
 }
 
 const NORMAL_STEP = 1.0; // meters in tangent plane for finite-difference normal
@@ -160,13 +162,12 @@ const NORMAL_STEP = 1.0; // meters in tangent plane for finite-difference normal
  * chunks share identical normals at shared boundary vertices.
  * @param {ReturnType<typeof createTerrain>} terrain
  * @param {{ x: number, y: number, z: number }} pos
- * @param {number} [planetRadius]
  * @returns {{ x: number, y: number, z: number }}
  */
-export function sampleTerrainNormal(terrain, pos, planetRadius = PLANET_RADIUS) {
+export function sampleTerrainNormal(terrain, pos) {
   const frame = localFrame(pos);
   const { up, forward, right } = frame;
-  const eps = NORMAL_STEP / planetRadius;
+  const eps = NORMAL_STEP / terrain.radius;
   const hF1 = sampleTerrainHeight(terrain, {
     x: up.x + forward.x * eps, y: up.y + forward.y * eps, z: up.z + forward.z * eps,
   });
@@ -223,43 +224,37 @@ export function chunkCenter(id, chunksPerFace = CHUNKS_PER_FACE) {
   return cubeFacePoint(face, u, v);
 }
 
-// Cache precomputed unit centers per chunksPerFace so streaming checks are O(1) dot products.
-const chunkGridCache = new Map();
-function getChunkGrid(chunksPerFace) {
-  let grid = chunkGridCache.get(chunksPerFace);
-  if (grid) return grid;
-  grid = [];
+// Precomputed unit centers for the cube-sphere grid so streaming checks are fast dot products.
+let defaultChunkGrid = null;
+function getChunkGrid() {
+  if (defaultChunkGrid) return defaultChunkGrid;
+  defaultChunkGrid = [];
   for (let face = 0; face < 6; face++) {
-    for (let iy = 0; iy < chunksPerFace; iy++) {
-      for (let ix = 0; ix < chunksPerFace; ix++) {
+    for (let iy = 0; iy < CHUNKS_PER_FACE; iy++) {
+      for (let ix = 0; ix < CHUNKS_PER_FACE; ix++) {
         const id = chunkId(face, ix, iy);
-        const center = chunkCenter({ face, ix, iy }, chunksPerFace);
-        grid.push({ id, face, ix, iy, center });
+        const center = chunkCenter({ face, ix, iy });
+        defaultChunkGrid.push({ id, center });
       }
     }
   }
-  chunkGridCache.set(chunksPerFace, grid);
-  return grid;
+  return defaultChunkGrid;
 }
 
 /**
  * Compute streaming chunk ring transitions around unit position `pos`.
- * Chunks within `loadRadius` are added; active chunks beyond `dropRadius` are dropped.
+ * Chunks within CHUNK_LOAD_RADIUS are added; active chunks beyond CHUNK_DROP_RADIUS are dropped.
  * @param {Set<string>} activeIds
  * @param {{ x: number, y: number, z: number }} pos
- * @param {{ planetRadius?: number, loadRadius?: number, dropRadius?: number, chunksPerFace?: number }} [opts]
+ * @param {number} [planetRadius]
  * @returns {{ active: Set<string>, toLoad: string[], toDrop: string[] }}
  */
-export function updateChunkRing(activeIds, pos, opts = {}) {
-  const planetRadius = opts.planetRadius ?? PLANET_RADIUS;
-  const loadRadius = opts.loadRadius ?? CHUNK_LOAD_RADIUS;
-  const dropRadius = opts.dropRadius ?? CHUNK_DROP_RADIUS;
-  const chunksPerFace = opts.chunksPerFace ?? CHUNKS_PER_FACE;
+export function updateChunkRing(activeIds, pos, planetRadius = PLANET_RADIUS) {
   const u = normalize(pos);
-  const loadCos = Math.cos(loadRadius / planetRadius);
-  const dropCos = Math.cos(dropRadius / planetRadius);
+  const loadCos = Math.cos(CHUNK_LOAD_RADIUS / planetRadius);
+  const dropCos = Math.cos(CHUNK_DROP_RADIUS / planetRadius);
 
-  const grid = getChunkGrid(chunksPerFace);
+  const grid = getChunkGrid();
   const active = new Set(activeIds);
   const toLoad = [];
   const toDrop = [];
@@ -291,8 +286,7 @@ export function updateChunkRing(activeIds, pos, opts = {}) {
  * @param {{ planetRadius?: number, chunksPerFace?: number, segments?: number }} [opts]
  */
 export function buildChunkGeometryData(terrain, id, opts = {}) {
-  const planetRadius = opts.planetRadius ?? PLANET_RADIUS;
-  const chunksPerFace = opts.chunksPerFace ?? CHUNKS_PER_FACE;
+  const planetRadius = terrain.radius;
   const segments = opts.segments ?? CHUNK_SEGMENTS;
   const { face, ix, iy } = parseChunkId(id);
 
@@ -303,10 +297,10 @@ export function buildChunkGeometryData(terrain, id, opts = {}) {
   const colors = new Float32Array(vertCount * 3);
   const indices = new Uint16Array(segments * segments * 6);
 
-  const u0 = -1 + (ix * 2) / chunksPerFace;
-  const u1 = -1 + ((ix + 1) * 2) / chunksPerFace;
-  const v0 = -1 + (iy * 2) / chunksPerFace;
-  const v1 = -1 + ((iy + 1) * 2) / chunksPerFace;
+  const u0 = -1 + (ix * 2) / CHUNKS_PER_FACE;
+  const u1 = -1 + ((ix + 1) * 2) / CHUNKS_PER_FACE;
+  const v0 = -1 + (iy * 2) / CHUNKS_PER_FACE;
+  const v1 = -1 + ((iy + 1) * 2) / CHUNKS_PER_FACE;
 
   let vi = 0;
   for (let row = 0; row <= segments; row++) {
@@ -318,7 +312,7 @@ export function buildChunkGeometryData(terrain, id, opts = {}) {
       const dir = cubeFacePoint(face, u, v);
       const h = sampleTerrainHeight(terrain, dir);
       const r = planetRadius + h;
-      const n = sampleTerrainNormal(terrain, dir, planetRadius);
+      const n = sampleTerrainNormal(terrain, dir);
 
       positions[vi] = dir.x * r;
       positions[vi + 1] = dir.y * r;

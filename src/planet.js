@@ -51,7 +51,7 @@ export function createSmoothPlanet(radius = PLANET_RADIUS) {
  */
 export function createPlanet({ seed = 1, radius = PLANET_RADIUS } = {}) {
   const base = createSmoothPlanet(radius);
-  const terrain = createTerrain(seed);
+  const terrain = createTerrain(seed, radius);
   return {
     ...base,
     seed: terrain.seed,

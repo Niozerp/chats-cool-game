@@ -66,12 +66,11 @@ import { createParticleSystem } from './effects.js';
 const FIXED_DT = 1 / 60;
 
 // The world Play opens (ADR-0004, ticket #43): a seeded hilly spherical Planet
-// of radius 1,500 m. Optional ?seed=<n> overrides the fresh per-Run Seed.
-const seedParam = new URLSearchParams(location.search).get('seed');
-const initialSeed = seedParam !== null && Number.isFinite(Number(seedParam))
-  ? Number(seedParam)
-  : (Math.floor(Math.random() * 0x100000000) >>> 0);
-const planet = createPlanet({ seed: initialSeed });
+// of radius 1,500 m, generated fresh from a new Seed on every Run.
+function freshSeed() {
+  return (Math.floor(Math.random() * 0x100000000) >>> 0);
+}
+let planet = createPlanet({ seed: freshSeed() });
 
 // Menus (ticket #15): the screen machine is pure (src/menus.js); the shell
 // renders the DOM overlays and forwards clicks. The sim only steps while
@@ -86,10 +85,11 @@ function renderMenu() {
   leaveEl.hidden = menu.screen !== 'playing';
 }
 
-// Play opens the smooth spherical Planet (ticket #42): bodies reset to
-// their spawns, On foot.
+// Play opens a freshly seeded hilly Planet (ticket #43): new Seed per Run,
+// terrain rebuilt, bodies reset to their spawns On foot.
 function playPlanet() {
   menu = play(menu);
+  planet = createPlanet({ seed: freshSeed() });
   applyPlanet();
   renderMenu();
 }
@@ -171,9 +171,9 @@ function setSurfaceQuaternion(obj, surfaceUp, forward) {
 }
 
 function orientOnTerrain(obj, pos, forward, altitude = 0, alignToSlope = false) {
-  const pt = terrainSurfacePoint(planet.terrain, pos, planet.radius, altitude);
+  const pt = terrainSurfacePoint(planet.terrain, pos, altitude);
   obj.position.set(pt.x, pt.y, pt.z);
-  const up = alignToSlope ? sampleTerrainNormal(planet.terrain, pos, planet.radius) : pos;
+  const up = alignToSlope ? sampleTerrainNormal(planet.terrain, pos) : pos;
   setSurfaceQuaternion(obj, up, forward);
 }
 
@@ -184,7 +184,7 @@ let sunRefForward = { ...planet.playerSpawn.forward };
 function updateShadowRig(focus) {
   const frame = localFrame(focus.pos, sunRefForward);
   sunRefForward = frame.forward;
-  const pt = terrainSurfacePoint(planet.terrain, focus.pos, planet.radius, 0);
+  const pt = terrainSurfacePoint(planet.terrain, focus.pos, 0);
   const sx = frame.up.x * SUN_OFFSET.y + frame.forward.x * SUN_OFFSET.z - frame.right.x * SUN_OFFSET.x;
   const sy = frame.up.y * SUN_OFFSET.y + frame.forward.y * SUN_OFFSET.z - frame.right.y * SUN_OFFSET.x;
   const sz = frame.up.z * SUN_OFFSET.y + frame.forward.z * SUN_OFFSET.z - frame.right.z * SUN_OFFSET.x;
@@ -395,8 +395,19 @@ let lastChunkUpdatePos = null;
 const CHUNK_BUILD_BUDGET_PER_FRAME = 1;
 const CHUNK_REQUERY_DISTANCE = 12;
 
+function clearTerrainChunks() {
+  for (const mesh of chunkMeshes.values()) {
+    terrainGroup.remove(mesh);
+    mesh.geometry.dispose();
+  }
+  chunkMeshes.clear();
+  activeChunkIds = new Set();
+  pendingChunkQueue = [];
+  lastChunkUpdatePos = null;
+}
+
 function buildChunkMesh(id) {
-  const data = buildChunkGeometryData(planet.terrain, id, { planetRadius: planet.radius });
+  const data = buildChunkGeometryData(planet.terrain, id);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
@@ -412,7 +423,7 @@ function buildChunkMesh(id) {
 
 function syncTerrainChunks(pos, immediate = false) {
   if (immediate || !lastChunkUpdatePos || greatCircleDistance(lastChunkUpdatePos, pos, planet.radius) >= CHUNK_REQUERY_DISTANCE) {
-    const { active, toLoad, toDrop } = updateChunkRing(activeChunkIds, pos, { planetRadius: planet.radius });
+    const { active, toLoad, toDrop } = updateChunkRing(activeChunkIds, pos, planet.radius);
     activeChunkIds = active;
     lastChunkUpdatePos = { ...pos };
     if (toDrop.length > 0) {
@@ -721,6 +732,12 @@ function placeBodiesAtSpawns(playerSpawn, carSpawn) {
 // Reset the seeded hilly Planet and build the initial chunk ring (ticket #43).
 function applyPlanet() {
   scene.background = new THREE.Color(PLANET_SKY_COLOR);
+  liveTargets = planet.targets;
+  clearTerrainChunks();
+  for (let i = 0; i < targetGroup.children.length && i < planet.targets.length; i++) {
+    const t = planet.targets[i];
+    orientOnTerrain(targetGroup.children[i], t.pos, localFrame(t.pos).forward, 0, false);
+  }
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   syncTerrainChunks(planet.playerSpawn.pos, true);
 }
@@ -880,7 +897,7 @@ function frame(now) {
     const cmd = backend.commands();
 
     if (driving) {
-      stepCarOnSphere(car, cmd.drive, FIXED_DT, carStats, planet.radius);
+      stepCarOnSphere(car, cmd.drive, FIXED_DT, carStats, planet.radius, planet.terrain);
     } else {
       stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius);
       const jumpNow = cmd.jump;
@@ -917,7 +934,7 @@ function frame(now) {
         shots.length = 0;
         shots.push(...remaining);
         for (const hit of hits) {
-          const hpt = terrainSurfacePoint(planet.terrain, hit.pos, planet.radius, MUZZLE_HEIGHT);
+          const hpt = terrainSurfacePoint(planet.terrain, hit.pos, MUZZLE_HEIGHT);
           particles.spawnSmoke(hpt.x, hpt.y, hpt.z, hit.pos);
           sfx.hit();
         }
@@ -985,7 +1002,7 @@ function frame(now) {
     orientOnTerrain(carObj, car.pos, car.forward, 0, true);
     updateCarVisuals(carTiltGroup, carWheels, car, frameCmd.drive, elapsed);
     if (driving && car.drifting && Math.random() < 0.45) {
-      const cpt = terrainSurfacePoint(planet.terrain, car.pos, planet.radius, 0);
+      const cpt = terrainSurfacePoint(planet.terrain, car.pos, 0);
       particles.spawnSmoke(cpt.x, cpt.y, cpt.z, car.pos);
     }
   }
@@ -1054,7 +1071,7 @@ function frame(now) {
       const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rOrigin, liveTargets, viewForward, planet.radius);
       const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir);
       const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;
-      const rWorld = terrainSurfacePoint(planet.terrain, rSpherePos, planet.radius, rAlt);
+      const rWorld = terrainSurfacePoint(planet.terrain, rSpherePos, rAlt);
       const rPt = new THREE.Vector3(rWorld.x, rWorld.y, rWorld.z);
       const v = rPt.project(camera);
       if (v.z < 1) {
@@ -1097,7 +1114,7 @@ function frame(now) {
 window.__game = {
   player,
   car,
-  planet,
+  get planet() { return planet; },
   gun,
   shots,
   desktopState,
