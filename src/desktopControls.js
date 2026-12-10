@@ -93,7 +93,11 @@ export function desktopToCommands(state) {
       moveX: state.steerTarget,
       moveZ: state.throttle,
     },
-    aimPoint: state.aimPoint ? { x: state.aimPoint.x, z: state.aimPoint.z } : null,
+    aimPoint: state.aimPoint
+      ? (typeof state.aimPoint.y === 'number'
+          ? { x: state.aimPoint.x, y: state.aimPoint.y, z: state.aimPoint.z }
+          : { x: state.aimPoint.x, z: state.aimPoint.z })
+      : null,
     aimYaw: null,
     aimActive: state.aimPoint !== null,
     fire: true,
