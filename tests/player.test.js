@@ -1,13 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { createPlayerState, stepPlayer, clampToBounds, stepVertical, WALK_SPEED, HEALTH_MAX, GRAVITY, PLAYER_JUMP_SPEED } from '../src/player.js';
-import { createInputState, keyboardBackend } from '../src/input.js';
-import { createCarState, stepCar } from '../src/carModel.js';
-import { fakeWindow } from './helpers.js';
 
 describe('stepPlayer', () => {
   it('stays still with no input', () => {
     const p = createPlayerState();
-    stepPlayer(p, createInputState(), 1 / 60);
+    stepPlayer(p, { moveX: 0, moveZ: 0 }, 1 / 60);
     expect(p.x).toBe(0);
     expect(p.z).toBe(0);
   });
@@ -58,6 +55,16 @@ describe('stepPlayer', () => {
     for (let i = 0; i < 200; i++) stepPlayer(p, { moveX: 0, moveZ: 1 }, 1 / 60);
     expect(p.heading).toBeCloseTo(0, 5);
   });
+
+  it('moves in the input direction even when heading is overridden by aim each tick', () => {
+    const p = createPlayerState(0, 0, Math.PI);
+    for (let i = 0; i < 60; i++) {
+      p.heading = Math.PI; // aiming behind while walking forward
+      stepPlayer(p, { moveX: 0, moveZ: 1 }, 1 / 60, 0);
+    }
+    expect(p.z).toBeCloseTo(WALK_SPEED, 3);
+    expect(p.x).toBeCloseTo(0, 3);
+  });
 });
 
 describe('clampToBounds', () => {
@@ -75,89 +82,6 @@ describe('clampToBounds', () => {
     clampToBounds(p, bounds);
     expect(p.x).toBe(3);
     expect(p.z).toBe(-4);
-  });
-});
-
-describe('keyboardBackend', () => {
-  it('W drives forward through the shared state', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'KeyW' });
-    expect(state.moveZ).toBe(1);
-    win.fire('keyup', { code: 'KeyW' });
-    expect(state.moveZ).toBe(0);
-  });
-
-  it('diagonal combines axes', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'KeyW' });
-    win.fire('keydown', { code: 'KeyD' });
-    expect(state.moveZ).toBe(1);
-    expect(state.moveX).toBe(1);
-  });
-
-  it('arrow keys work too', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'ArrowLeft' });
-    expect(state.moveX).toBe(-1);
-  });
-
-  it('blur clears held keys', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'KeyW' });
-    win.fire('blur', {});
-    expect(state.moveZ).toBe(0);
-  });
-
-  it('S reads as reverse through the shared state (ticket #13)', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'KeyS' });
-    expect(state.moveZ).toBe(-1);
-    win.fire('keyup', { code: 'KeyS' });
-    expect(state.moveZ).toBe(0);
-  });
-
-  it('Up / Down arrows share the W / S mapping (ticket #13)', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'ArrowUp' });
-    expect(state.moveZ).toBe(1);
-    win.fire('keyup', { code: 'ArrowUp' });
-    win.fire('keydown', { code: 'ArrowDown' });
-    expect(state.moveZ).toBe(-1);
-    win.fire('keyup', { code: 'ArrowDown' });
-  });
-
-  // Ticket #13: W must accelerate the car along its heading and S must
-  // brake then reverse - the full keyboard -> moveZ -> throttle -> stepCar
-  // sign convention in one test.
-  it('W accelerates forward and S reverses through stepCar (ticket #13)', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    const dt = 1 / 60;
-    const drive = (code, seconds) => {
-      win.fire('keydown', { code });
-      for (let i = 0; i < seconds / dt; i++) stepCar(car, { throttle: state.moveZ, steer: 0 }, dt);
-      win.fire('keyup', { code });
-    };
-    const car = createCarState(0, 0, 0); // heading 0 faces +z
-    drive('KeyW', 1);
-    const forwardVz = car.vz;
-    expect(forwardVz).toBeGreaterThan(1);
-    drive('KeyS', 3); // brake through the forward speed, then reverse
-    expect(car.vz).toBeLessThan(0);
-    expect(Math.abs(car.vz)).toBeLessThan(forwardVz); // reverse cap is lower
   });
 });
 

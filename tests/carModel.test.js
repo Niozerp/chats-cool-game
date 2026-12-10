@@ -164,6 +164,64 @@ describe('drift / slip', () => {
   });
 });
 
+describe('handbrake', () => {
+  it('holding the handbrake at speed starts a drift even under gentle steering', () => {
+    const gripped = createCarState(0, 0, 0);
+    const braked = createCarState(0, 0, 0);
+    run(1.2, gripped, { throttle: 1, steer: 0 });
+    run(1.2, braked, { throttle: 1, steer: 0 });
+    run(0.4, gripped, { throttle: 1, steer: 0.15, handbrake: false });
+    run(0.4, braked, { throttle: 1, steer: 0.15, handbrake: true });
+    expect(gripped.drifting).toBe(false);
+    expect(braked.drifting).toBe(true);
+  });
+
+  it('holding the handbrake cuts grip so lateral slip is larger than without it', () => {
+    const normal = createCarState(0, 0, 0);
+    const hb = createCarState(0, 0, 0);
+    run(1.2, normal, { throttle: 1, steer: 0 });
+    run(1.2, hb, { throttle: 1, steer: 0 });
+    run(0.4, normal, { throttle: 1, steer: 0.4, handbrake: false });
+    run(0.4, hb, { throttle: 1, steer: 0.4, handbrake: true });
+    const slipOf = (c) => Math.abs(c.vx * Math.cos(c.heading) - c.vz * Math.sin(c.heading));
+    expect(slipOf(hb)).toBeGreaterThan(slipOf(normal));
+  });
+
+  it('releasing the handbrake restores grip and exits the drift', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0.4, handbrake: true });
+    expect(car.drifting).toBe(true);
+    run(1.5, car, { throttle: 1, steer: 0, handbrake: false });
+    expect(car.drifting).toBe(false);
+    const lateral = Math.abs(car.vx * Math.cos(car.heading) - car.vz * Math.sin(car.heading));
+    expect(lateral).toBeLessThan(0.2);
+  });
+
+  it('holding the handbrake while stationary does not start a drift', () => {
+    const car = createCarState(0, 0, 0);
+    run(0.5, car, { throttle: 0, steer: 1, handbrake: true });
+    expect(car.drifting).toBe(false);
+  });
+
+  it('holding the handbrake while driving straight with no lateral slide does not drift', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0, handbrake: true });
+    expect(car.drifting).toBe(false);
+  });
+
+  it('coasting to a stop while still holding the handbrake clears the drift state', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0.4, handbrake: true });
+    expect(car.drifting).toBe(true);
+    run(10, car, { throttle: 0, steer: 0, handbrake: true });
+    expect(Math.hypot(car.vx, car.vz)).toBeLessThan(0.1);
+    expect(car.drifting).toBe(false);
+  });
+});
+
 describe('bounds', () => {
   it('clamps position and kills velocity into the wall', () => {
     const car = createCarState(0, 0, 0);

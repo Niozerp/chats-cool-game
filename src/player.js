@@ -44,8 +44,8 @@ export function stepPlayer(p, input, dt, cameraYaw = 0) {
 
   p.heading = turnToward(p.heading, Math.atan2(worldX, worldZ), TURN_RATE * dt);
   const speed = WALK_SPEED * len;
-  p.x += Math.sin(p.heading) * speed * dt;
-  p.z += Math.cos(p.heading) * speed * dt;
+  p.x += worldX * speed * dt;
+  p.z += worldZ * speed * dt;
   return p;
 }
 

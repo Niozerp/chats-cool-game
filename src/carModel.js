@@ -24,8 +24,11 @@ export const SPEED_DRAG = 0.35; // proportional drag coefficient (1/s)
 export const STEER_RATE = 2.4; // rad/s at full speed
 export const GRIP_NORMAL = 5.0; // lateral decay rate (1/s)
 export const GRIP_DRIFT = 1.8; // reduced grip while sliding
+export const HANDBRAKE_GRIP_FACTOR = 0.5; // grip multiplier on gripDrift while Handbrake is held
 export const DRIFT_ENTER = 1.5; // lateral m/s that breaks grip
+export const HANDBRAKE_DRIFT_ENTER = 0.3; // lateral m/s that starts a Drift while Handbrake is held
 export const DRIFT_EXIT = 0.8; // lateral m/s where grip recovers
+export const DRIFT_MIN_SPEED = 4; // m/s below which a Car cannot start a Drift
 
 export const ENTER_RADIUS = 2.5; // how close on foot to enter the car
 const EXIT_DISTANCE = 2; // spawn distance from the car center on exit
@@ -111,7 +114,7 @@ export function createCarState(x = 0, z = 0, heading = 0) {
 /**
  * Step the car one fixed tick.
  * @param {CarState} car mutated in place and returned
- * @param {{ throttle: number, steer: number }} input throttle -1..1, steer -1..1
+ * @param {{ throttle: number, steer: number, handbrake?: boolean }} input throttle -1..1, steer -1..1
  * @param {number} dt seconds
  */
 export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
@@ -147,14 +150,22 @@ export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   // Clamp speed limits.
   vf = Math.max(-MAX_REVERSE, Math.min(stats.maxSpeed, vf));
 
-  // Grip: lateral velocity decays; less grip while drifting.
-  const grip = car.drifting ? stats.gripDrift : stats.gripNormal;
+  // Grip: lateral velocity decays; less grip while drifting, cut further by Handbrake.
+  const handbrake = Boolean(input.handbrake);
+  const grip = handbrake
+    ? stats.gripDrift * HANDBRAKE_GRIP_FACTOR
+    : car.drifting
+      ? stats.gripDrift
+      : stats.gripNormal;
   vl -= vl * Math.min(1, grip * dt);
 
   // Drift state hysteresis. Stationary cars can't drift.
-  if (!car.drifting && Math.abs(vl) > DRIFT_ENTER && speed > 4) {
+  const driftThreshold = handbrake ? HANDBRAKE_DRIFT_ENTER : DRIFT_ENTER;
+  if (speed <= DRIFT_MIN_SPEED) {
+    car.drifting = false;
+  } else if (!car.drifting && Math.abs(vl) > driftThreshold) {
     car.drifting = true;
-  } else if (car.drifting && Math.abs(vl) < DRIFT_EXIT) {
+  } else if (car.drifting && !handbrake && Math.abs(vl) < DRIFT_EXIT) {
     car.drifting = false;
   }
 

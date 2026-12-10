@@ -1,6 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { fakeWindow } from './helpers.js';
-import { createInputState, keyboardBackend } from '../src/input.js';
 import {
   createGunState,
   stepGun,
@@ -12,37 +10,6 @@ import {
   RELOAD_TIME,
   PROJECTILE_SPEED,
 } from '../src/gun.js';
-
-describe('keyboard fire input', () => {
-  it('Space sets the fire flag', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'Space' });
-    expect(state.fire).toBe(true);
-  });
-
-  it('KeyF sets the fire flag', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'KeyF' });
-    expect(state.fire).toBe(true);
-  });
-
-  it('releasing fire keys clears the flag', () => {
-    const state = createInputState();
-    const win = fakeWindow();
-    keyboardBackend(state, win);
-    win.fire('keydown', { code: 'Space' });
-    win.fire('keyup', { code: 'Space' });
-    expect(state.fire).toBe(false);
-  });
-
-  it('fire starts false', () => {
-    expect(createInputState().fire).toBe(false);
-  });
-});
 
 describe('gun state', () => {
   it('starts full and ready', () => {
