@@ -145,33 +145,49 @@ const _up = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _left = new THREE.Vector3();
 const _basis = new THREE.Matrix4();
-const UP_Y = new THREE.Vector3(0, 1, 0);
+const SHADOW_TEXEL_SIZE = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+const shadowRight = new THREE.Vector3();
+const shadowUp = new THREE.Vector3();
 
-function orientOnSphere(obj, pos, forward, altitude = 0) {
-  const pt = surfacePoint(pos, planet.radius, altitude);
-  obj.position.set(pt.x, pt.y, pt.z);
-  _up.set(pos.x, pos.y, pos.z);
-  _fwd.set(forward.x, forward.y, forward.z);
-  _left.crossVectors(_up, _fwd).normalize();
-  _fwd.crossVectors(_left, _up).normalize();
+function setSphereQuaternion(obj, pos, forward) {
+  const frame = localFrame(pos, forward);
+  _left.set(-frame.right.x, -frame.right.y, -frame.right.z);
+  _up.set(frame.up.x, frame.up.y, frame.up.z);
+  _fwd.set(frame.forward.x, frame.forward.y, frame.forward.z);
   _basis.makeBasis(_left, _up, _fwd);
   obj.quaternion.setFromRotationMatrix(_basis);
 }
 
-// Keep daytime sun and sky fill aligned to the player's local up everywhere on
-// the sphere, tracking a smoothly parallel-transported reference forward so the
-// light never flips at poles.
+function orientOnSphere(obj, pos, forward, altitude = 0) {
+  const pt = surfacePoint(pos, planet.radius, altitude);
+  obj.position.set(pt.x, pt.y, pt.z);
+  setSphereQuaternion(obj, pos, forward);
+}
+
+// Keep daytime sun, shadow texel snapping, and sky fill aligned to the player's
+// local up everywhere on the sphere using a smoothly parallel-transported
+// reference forward so neither light nor ground cap ever flips at poles.
 let sunRefForward = { ...planet.playerSpawn.forward };
 function updateShadowRig(focus) {
   const frame = localFrame(focus.pos, sunRefForward);
   sunRefForward = frame.forward;
   const pt = surfacePoint(focus.pos, planet.radius, 0);
+  const sx = frame.up.x * SUN_OFFSET.y + frame.forward.x * SUN_OFFSET.z - frame.right.x * SUN_OFFSET.x;
+  const sy = frame.up.y * SUN_OFFSET.y + frame.forward.y * SUN_OFFSET.z - frame.right.y * SUN_OFFSET.x;
+  const sz = frame.up.z * SUN_OFFSET.y + frame.forward.z * SUN_OFFSET.z - frame.right.z * SUN_OFFSET.x;
   sun.target.position.set(pt.x, pt.y, pt.z);
-  sun.position.set(
-    pt.x + frame.up.x * SUN_OFFSET.y + frame.forward.x * SUN_OFFSET.z - frame.right.x * SUN_OFFSET.x,
-    pt.y + frame.up.y * SUN_OFFSET.y + frame.forward.y * SUN_OFFSET.z - frame.right.y * SUN_OFFSET.x,
-    pt.z + frame.up.z * SUN_OFFSET.y + frame.forward.z * SUN_OFFSET.z - frame.right.z * SUN_OFFSET.x,
-  );
+  sun.position.set(pt.x + sx, pt.y + sy, pt.z + sz);
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+  sun.shadow.updateMatrices(sun);
+  shadowRight.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 0);
+  shadowUp.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 1);
+  const r = sun.target.position.dot(shadowRight);
+  const u = sun.target.position.dot(shadowUp);
+  const snapR = Math.round(r / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - r;
+  const snapU = Math.round(u / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - u;
+  sun.target.position.addScaledVector(shadowRight, snapR).addScaledVector(shadowUp, snapU);
+  sun.position.set(sun.target.position.x + sx, sun.target.position.y + sy, sun.target.position.z + sz);
   hemiLight.position.set(frame.up.x, frame.up.y, frame.up.z);
 }
 
@@ -868,7 +884,7 @@ function frame(now) {
     }
     stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
-      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets, undefined, planet.radius);
+      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets);
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
@@ -887,7 +903,7 @@ function frame(now) {
         driving = false;
         player.pos = exitPositionOnSphere(car, planet.radius);
         player.forward = localFrame(player.pos, car.forward).forward;
-      } else if (nearCarOnSphere(player, car, undefined, planet.radius)) {
+      } else if (nearCarOnSphere(player, car)) {
         driving = true;
       }
     }
@@ -898,7 +914,7 @@ function frame(now) {
 
   // Contextual enter/exit button: visible on Touch when it can do something.
   actionEl.style.display =
-    backend.showActionButton && (driving || nearCarOnSphere(player, car, undefined, planet.radius))
+    backend.showActionButton && (driving || nearCarOnSphere(player, car))
       ? 'block'
       : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
@@ -989,9 +1005,9 @@ function frame(now) {
   scene.fog.near = horizonDist * 0.45;
   scene.fog.far = horizonDist;
 
-  // Keep the smooth spherical cap centered under the active body.
-  _up.set(focus.pos.x, focus.pos.y, focus.pos.z);
-  ground.quaternion.setFromUnitVectors(UP_Y, _up);
+  // Keep the smooth spherical cap centered under the active body with a
+  // parallel-transported frame so crossing the south pole has no singularity.
+  setSphereQuaternion(ground, focus.pos, sunRefForward);
 
   backend.preFrame();
 
@@ -1002,7 +1018,7 @@ function frame(now) {
       const rBody = driving ? car : player;
       const rOrigin = driving ? car.pos : muzzleOriginOnSphere();
       const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rOrigin, liveTargets, viewForward, planet.radius);
-      const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir, undefined, planet.radius);
+      const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir);
       const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;
       const rWorld = surfacePoint(rSpherePos, planet.radius, rAlt);
       const rPt = new THREE.Vector3(rWorld.x, rWorld.y, rWorld.z);
@@ -1011,7 +1027,7 @@ function frame(now) {
         reticleEl.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
         reticleEl.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
         reticleEl.style.display = 'block';
-        reticleEl.classList.toggle('hot', rayTargetHitOnSphere(rOrigin, rAim.dir, liveTargets, undefined, undefined, planet.radius));
+        reticleEl.classList.toggle('hot', rayTargetHitOnSphere(rOrigin, rAim.dir, liveTargets));
       } else {
         reticleEl.style.display = 'none';
       }
