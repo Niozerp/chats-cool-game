@@ -26,6 +26,15 @@ describe('cameraOffsetFor', () => {
     expect(desktopFoot.dist).toBeGreaterThan(touchFoot.dist);
   });
 
+  it('drops lower and closer On foot than while driving, per backend', () => {
+    for (const backend of ['desktop', 'touch']) {
+      const drive = cameraOffsetFor(backend, true);
+      const foot = cameraOffsetFor(backend, false);
+      expect(foot.height).toBeLessThan(drive.height);
+      expect(foot.dist).toBeLessThan(drive.dist);
+    }
+  });
+
   it('exposes presets for both backends and both states', () => {
     expect(cameraOffsetFor('desktop', true)).toEqual(CAMERA_PRESETS.desktop.driving);
     expect(cameraOffsetFor('desktop', false)).toEqual(CAMERA_PRESETS.desktop.onFoot);

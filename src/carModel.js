@@ -345,3 +345,42 @@ export function exitPositionOnSphere(car, planetRadius = PLANET_RADIUS) {
     planetRadius,
   );
 }
+
+function groundPlayer(player) {
+  player.y = 0;
+  player.vy = 0;
+  player.airborne = false;
+  player.pitch = 0;
+}
+
+/**
+ * Park the Car in place on the sphere and place the player grounded On foot
+ * beside it (ticket #44). Returns `false` (no longer driving).
+ * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number }, y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {number} [planetRadius]
+ * @returns {boolean}
+ */
+export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+  car.vf = 0;
+  car.vl = 0;
+  car.drifting = false;
+  player.pos = exitPositionOnSphere(car, planetRadius);
+  player.forward = localFrame(player.pos, car.forward).forward;
+  groundPlayer(player);
+  return false;
+}
+
+/**
+ * Enter the parked Car if the On-foot player is within ENTER_RADIUS on the
+ * sphere (ticket #44). Returns `true` when entered, `false` otherwise.
+ * @param {{ pos: { x: number, y: number, z: number }, y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {number} [planetRadius]
+ * @returns {boolean}
+ */
+export function tryEnterCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+  if (!nearCarOnSphere(player, car, ENTER_RADIUS, planetRadius)) return false;
+  groundPlayer(player);
+  return true;
+}
