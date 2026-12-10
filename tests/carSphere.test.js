@@ -137,8 +137,7 @@ describe('Car physics on the sphere (ticket #42)', () => {
     player.airborne = true;
     player.pitch = 0.2;
 
-    const stillDriving = exitCarOnSphere(player, car, PLANET_RADIUS);
-    expect(stillDriving).toBe(false);
+    exitCarOnSphere(player, car, PLANET_RADIUS);
     expect(car.pos).toEqual(parkedPos);
     expect(car.forward).toEqual(parkedFwd);
     expect(car.vf).toBe(0);
@@ -153,7 +152,7 @@ describe('Car physics on the sphere (ticket #42)', () => {
     expect(player.airborne).toBe(false);
     expect(player.pitch).toBe(0);
 
-    // Walking away leaves the parked Car where it was left, and entering fails until back in reach.
+    // Moving away On foot leaves the parked Car where it was left, and entering fails until back in reach.
     stepPlayerOnSphere(player, { moveX: 0, moveZ: 1 }, 2, player.forward, PLANET_RADIUS);
     expect(car.pos).toEqual(parkedPos);
     expect(tryEnterCarOnSphere(player, car, PLANET_RADIUS)).toBe(false);

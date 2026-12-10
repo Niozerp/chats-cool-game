@@ -21,6 +21,7 @@ import {
   greatCircleDistance,
 } from './sphere.js';
 import { sampleTerrainHeight } from './terrain.js';
+import { groundPlayer } from './player.js';
 
 export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
 
@@ -346,20 +347,12 @@ export function exitPositionOnSphere(car, planetRadius = PLANET_RADIUS) {
   );
 }
 
-function groundPlayer(player) {
-  player.y = 0;
-  player.vy = 0;
-  player.airborne = false;
-  player.pitch = 0;
-}
-
 /**
  * Park the Car in place on the sphere and place the player grounded On foot
- * beside it (ticket #44). Returns `false` (no longer driving).
+ * beside it (ticket #44).
  * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number }, y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
  * @param {ReturnType<typeof createCarOnSphere>} car
  * @param {number} [planetRadius]
- * @returns {boolean}
  */
 export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
   car.vf = 0;
@@ -368,7 +361,6 @@ export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
   player.pos = exitPositionOnSphere(car, planetRadius);
   player.forward = localFrame(player.pos, car.forward).forward;
   groundPlayer(player);
-  return false;
 }
 
 /**

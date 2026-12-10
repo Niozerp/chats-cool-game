@@ -945,9 +945,12 @@ function frame(now) {
     // Enter/exit (one-shot action edge)
     if (cmd.action) {
       backend.clearAction();
-      driving = driving
-        ? exitCarOnSphere(player, car, planet.radius)
-        : tryEnterCarOnSphere(player, car, planet.radius);
+      if (driving) {
+        exitCarOnSphere(player, car, planet.radius);
+        driving = false;
+      } else {
+        driving = tryEnterCarOnSphere(player, car, planet.radius);
+      }
     }
     acc -= FIXED_DT;
   }
@@ -1067,7 +1070,7 @@ function frame(now) {
     if (showReticle) {
       const rBody = driving ? car : player;
       const rOrigin = driving ? car.pos : muzzleOriginOnSphere();
-      const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rOrigin, liveTargets, viewForward, planet.radius);
+      const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rBody.pos, liveTargets, viewForward, planet.radius);
       const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir);
       const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;
       const rWorld = terrainSurfacePoint(planet.terrain, rSpherePos, rAlt);
