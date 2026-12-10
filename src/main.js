@@ -7,7 +7,7 @@ import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
 import { aimStickBackend } from './aimStick.js';
 import { desktopBackend } from './desktopControls.js';
-import { createPlayerState, stepPlayer, clampToBounds, HEALTH_MAX } from './player.js';
+import { createPlayerState, stepPlayer, clampToBounds } from './player.js';
 import {
   createCarState,
   stepCar,
@@ -24,24 +24,17 @@ import {
   tryFire,
   stepProjectiles,
   detectHits,
-  AMMO_MAX,
-  RELOAD_TIME,
 } from './gun.js';
 import {
   createPuzzleState,
   registerHit,
-  objectiveText,
   applyGate,
 } from './puzzle.js';
 import {
-  HAND_LEVELS,
   levelAreas,
-  validateLevel,
-  createProgress,
   recordLevelFinished,
   serializeProgress,
   deserializeProgress,
-  createWorldState,
   serializeWorld,
   deserializeWorld,
   advanceWorld,
@@ -53,7 +46,8 @@ import {
   continuationLevelId,
 } from './levels.js';
 import { createChainState, solveGate, isGateOpen, nextGateIndex } from './levelChains.js';
-import { createMenuState, startLevel, leaveLevel, completeLevel, openLevelSelect, gridEntries } from './menus.js';
+import { createMenuState, play, leavePlay, startLevel, completeLevel } from './menus.js';
+import { createTestPlain, plainDebugLine, PLAIN_HALF_SIZE } from './testPlain.js';
 import { computePixelRatio } from './mobile.js';
 import { groupForMerge } from './staticBatch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -73,7 +67,6 @@ import { createCharacterAnimator, findCarWheels, updateCarVisuals, makeLabelSpri
 import { createParticleSystem } from './effects.js';
 import {
   STATS_STORAGE_KEY,
-  createStatsRecord,
   createRunStats,
   serializeStats,
   deserializeStats,
@@ -84,28 +77,23 @@ import {
   hitStaticProp,
   stepDrivingStats,
   recordLevelCompletion,
-  averageCompletionTime,
-  accuracyPercent,
-  onRoadPercent,
-  drivingScore,
-  formatTime,
 } from './stats.js';
 
 const FIXED_DT = 1 / 60;
 
-// Level loading (tickets #14/#16/#20): every Level plays through the same
-// data-driven path. A Level is normalized to a list of Areas (a chain
-// Level's Spine plus optional Side Area; a single-Area Level is a list of
-// one), and the shell rebuilds the world group when a Level starts - it
-// never knows whether a Level was authored as a single Area or a chain.
-// Level progress lives in the pure levels module; the shell only reads and
-// writes the stored string in local storage.
-let level = HAND_LEVELS[0];
-let areas = levelAreas(level);
-let areaConfig = areas[0].config; // boot spawns come from the first Area
-let bounds = areas[0].layout.bounds;
+// The world Play opens (ticket #38): a flat, empty test plain defined in
+// src/testPlain.js. The puzzle game's Level path (applyLevel and the
+// Level-only blocks in the frame loop) stays in this file until ticket #39
+// deletes the puzzle chain, but nothing starts a Level any more. While the
+// plain is up `level` is null and the per-Area lists are empty, so those
+// blocks are skipped or run over nothing.
+const plain = createTestPlain();
+let level = null; // the puzzle Level being played, when one is
+let areas = []; // a Level's Areas: a chain Level's Spine plus optional Side Area
+let areaConfig = null; // a Level's first Area config, where its boot spawns come from
+let bounds = plain.bounds;
 let boundsList = [bounds]; // per-Area playable bounds, same order as `areas`
-let targetsList = [areas[0].layout.targets]; // per-Area shootable targets
+let targetsList = []; // per-Area shootable targets
 const PROGRESS_KEY = 'chat-cool-game-progress-v1';
 let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
 
@@ -138,50 +126,47 @@ function saveProgress() {
   localStorage.setItem(PROGRESS_KEY, serializeProgress(progress));
 }
 
-// Player performance stats (speed, accuracy, driving score), persisted in localStorage.
+// Player performance stats for the puzzle Levels (speed, accuracy, driving
+// score), persisted in localStorage. Only the retained Level path records
+// or saves them; nothing on the test plain does.
 let stats = deserializeStats(localStorage.getItem(STATS_STORAGE_KEY) ?? '');
 let runStats = createRunStats();
-let statsOpen = false;
-let lastStatsSaveS = 0;
 
 function saveStats() {
   localStorage.setItem(STATS_STORAGE_KEY, serializeStats(stats));
 }
 
 // Menus (ticket #15): the screen machine is pure (src/menus.js); the shell
-// renders the DOM overlays and forwards clicks. The sim only steps while a
-// Level is being played.
+// renders the DOM overlays and forwards clicks. The sim only steps while
+// the test plain is being played.
 let menu = createMenuState();
 const titleEl = document.getElementById('title-screen');
-const selectEl = document.getElementById('level-select');
-const gridEl = document.getElementById('level-grid');
 const leaveEl = document.getElementById('leave-level');
-const completeEl = document.getElementById('level-complete');
 
 function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
-  selectEl.hidden = menu.screen !== 'select';
   leaveEl.hidden = menu.screen !== 'playing';
-  completeEl.hidden = menu.screen !== 'complete';
-  if (menu.screen === 'select') {
-    gridEl.textContent = '';
-    // Grid entries come from the levels module's progress record (persisted
-    // in local storage), so locked/completed states survive a reload. The
-    // grid lists the previously generated levels (ticket #25).
-    for (const entry of gridEntries(knownLevels(world), progress)) {
-      const btn = document.createElement('button');
-      btn.textContent =
-        entry.status === 'locked' ? `${entry.title} (Locked)`
-        : entry.status === 'completed' ? `${entry.title} (Completed)`
-        : entry.title;
-      btn.disabled = !entry.startable;
-      btn.addEventListener('click', () => startLevelById(entry.id));
-      gridEl.appendChild(btn);
-    }
-  }
 }
 
+// Play opens the test plain (ticket #38): the plain is rebuilt and the
+// bodies go back to their spawns, On foot.
+function playTestPlain() {
+  menu = play(menu);
+  applyTestPlain();
+  renderMenu();
+}
+
+document.getElementById('play').addEventListener('click', playTestPlain);
+leaveEl.addEventListener('click', () => {
+  menu = leavePlay(menu);
+  renderMenu();
+});
+
+// Retired puzzle Level path (ADR-0003). Starting a Level by id has been
+// unreachable since Play opened the test plain (ticket #38). It stays, with
+// applyLevel and the Level-only blocks in the frame loop, until ticket #39
+// deletes the puzzle chain.
 function startLevelById(levelId) {
   // Generated levels are looked up (and generated) on demand from the
   // persisted world seed (ticket #25); hand levels come from HAND_LEVELS.
@@ -192,154 +177,6 @@ function startLevelById(levelId) {
   currentLevelIndex = levelId === 'level-1' ? 0 : Number(levelId.slice('level-'.length)) - 1;
   applyLevel(next);
   renderMenu();
-}
-
-// The one Play action (ticket #25): continues the infinite chain exactly
-// where the persisted world left off - no menu fiddling.
-function playContinuation() {
-  startLevelById(continuationLevelId(world, progress));
-}
-
-document.getElementById('play').addEventListener('click', () => {
-  playContinuation();
-});
-// The grid stays reachable from the title: replay any previously generated
-// Level on demand (ticket #25).
-document.getElementById('open-level-select').addEventListener('click', () => {
-  menu = openLevelSelect(menu);
-  renderMenu();
-});
-leaveEl.addEventListener('click', () => {
-  saveStats();
-  closeStats();
-  menu = leaveLevel(menu);
-  renderMenu();
-});
-// Level-complete buttons (ticket #17). Next starts the unlocked next Level
-// (id held by the pure completeLevel transition); Level Select returns to
-// the grid, whose completed markers come from the persisted record.
-document.getElementById('next-level').addEventListener('click', () => {
-  if (menu.screen === 'complete' && menu.nextLevelId) startLevelById(menu.nextLevelId);
-});
-document.getElementById('to-level-select').addEventListener('click', () => {
-  menu = openLevelSelect(menu);
-  renderMenu();
-});
-const newSeedBtn = document.getElementById('new-seed');
-if (newSeedBtn) {
-  newSeedBtn.addEventListener('click', () => {
-    world = createWorldState(`world-${Math.random().toString(36).slice(2, 8)}`);
-    progress = createProgress();
-    ownedCars = 0;
-    carStats = carStatsForOwned(0);
-    applyCarModel(); // back to the Starter body (ticket #31)
-    saveWorld();
-    saveProgress();
-    menu = openLevelSelect(menu);
-    renderMenu();
-  });
-}
-const storyBannerEl = document.getElementById('story-banner');
-const completeStoryEl = document.getElementById('complete-story');
-const completeStatsEl = document.getElementById('complete-stats');
-const levelTimerEl = document.getElementById('level-timer');
-const statsModalEl = document.getElementById('stats-modal');
-const statRunBarEl = document.getElementById('stat-run-bar');
-const statAvgTimeEl = document.getElementById('stat-avg-time');
-const statTimeSubEl = document.getElementById('stat-time-sub');
-const statAccuracyEl = document.getElementById('stat-accuracy');
-const statAccuracySubEl = document.getElementById('stat-accuracy-sub');
-const statDrivingEl = document.getElementById('stat-driving');
-const statDrivingSubEl = document.getElementById('stat-driving-sub');
-
-function formatPct(val, decimals = 0) {
-  if (val === null || val === undefined) return '—';
-  return `${decimals > 0 ? val.toFixed(decimals) : Math.round(val)}%`;
-}
-
-function renderStatsModal() {
-  if (!statsModalEl) return;
-  const avg = averageCompletionTime(stats);
-  const accPct = accuracyPercent(stats);
-  const drvScore = drivingScore(stats);
-  const roadPct = onRoadPercent(stats);
-  if (statAvgTimeEl) statAvgTimeEl.textContent = formatTime(avg);
-  if (statTimeSubEl) {
-    const n = stats.levelsCompleted;
-    const cleared = `${n} level${n === 1 ? '' : 's'} cleared`;
-    statTimeSubEl.textContent =
-      stats.bestCompletionTime !== null
-        ? `${cleared} · Best: ${formatTime(stats.bestCompletionTime)}`
-        : cleared;
-  }
-  if (statAccuracyEl) statAccuracyEl.textContent = formatPct(accPct, 1);
-  if (statAccuracySubEl) statAccuracySubEl.textContent = `${stats.shotsHit} / ${stats.shotsFired} hits`;
-  if (statDrivingEl) statDrivingEl.textContent = formatPct(drvScore, 0);
-  if (statDrivingSubEl) {
-    statDrivingSubEl.textContent =
-      roadPct === null && stats.collisions === 0
-        ? 'No driving yet'
-        : `On-road ${formatPct(roadPct, 0)} · ${stats.collisions} collision${stats.collisions === 1 ? '' : 's'}`;
-  }
-  if (statRunBarEl) {
-    if (menu.screen === 'playing') {
-      const rAcc = formatPct(accuracyPercent(runStats), 1);
-      const rDrv = formatPct(drivingScore(runStats), 0);
-      statRunBarEl.textContent = `Current Level — Time: ${formatTime(runStats.elapsed)} · Accuracy: ${rAcc} · Driving: ${rDrv}`;
-      statRunBarEl.hidden = false;
-    } else {
-      statRunBarEl.hidden = true;
-    }
-  }
-}
-
-function openStats() {
-  statsOpen = true;
-  saveStats();
-  if (document.pointerLockElement) document.exitPointerLock?.();
-  renderStatsModal();
-  if (statsModalEl) statsModalEl.hidden = false;
-}
-
-function closeStats() {
-  statsOpen = false;
-  if (statsModalEl) statsModalEl.hidden = true;
-}
-
-function toggleStats() {
-  if (statsOpen) closeStats();
-  else openStats();
-}
-
-const statsBtn = document.getElementById('stats-btn');
-if (statsBtn) statsBtn.addEventListener('click', openStats);
-for (const btn of document.querySelectorAll('.open-stats')) {
-  btn.addEventListener('click', openStats);
-}
-const closeStatsBtn = document.getElementById('close-stats');
-if (closeStatsBtn) closeStatsBtn.addEventListener('click', closeStats);
-const resetStatsBtn = document.getElementById('reset-stats');
-if (resetStatsBtn) {
-  resetStatsBtn.addEventListener('click', () => {
-    stats = createStatsRecord();
-    runStats = createRunStats();
-    if (levelTimerEl) levelTimerEl.textContent = formatTime(0);
-    saveStats();
-    renderStatsModal();
-  });
-}
-addEventListener('keydown', (e) => {
-  if (e.code === 'Tab') {
-    e.preventDefault();
-    toggleStats();
-  } else if (e.code === 'Escape' && statsOpen) {
-    closeStats();
-  }
-});
-
-let storyHideAt = 0;
-if (storyBannerEl) {
-  storyBannerEl.addEventListener('click', () => { storyBannerEl.hidden = true; });
 }
 const sfx = createSoundEngine();
 const muteBtn = document.getElementById('mute-btn');
@@ -353,19 +190,17 @@ addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 addEventListener('keydown', () => sfx.unlock(), { once: true });
 renderMenu();
 
-// Every Level's data fails loudly with named errors if it is bad (tickets
-// #5/#16/#20/#25): full Level validation (chain Levels included) at boot,
-// for the known levels plus the continuation level the Play action serves.
-for (const lvl of [...knownLevels(world), levelById(world, continuationLevelId(world, progress))]) {
-  const levelErrors = validateLevel(lvl);
-  if (levelErrors.length > 0) {
-    throw new Error(`invalid level ${lvl.id}:\n${levelErrors.join('\n')}`);
-  }
-}
-
+// The test plain's palette: daytime sky over grass, as on the puzzle street.
+const PLAIN_SKY_COLOR = 0x87ceeb;
+const PLAIN_GROUND_COLOR = '#7aa35c';
+const PLAIN_FOG_NEAR = 60; // meters from the camera where the haze starts
+const PLAIN_FOG_FAR = 140; // meters from the camera where the haze hides everything
+// The ground reaches this far past the plain's bounds on every side, so its
+// edge is always beyond the fog.
+const PLAIN_GROUND_SIZE = (PLAIN_HALF_SIZE + 450) * 2;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87ceeb); // daytime sky
-scene.fog = new THREE.Fog(0x87ceeb, 60, 140);
+scene.background = new THREE.Color(PLAIN_SKY_COLOR);
+scene.fog = new THREE.Fog(PLAIN_SKY_COLOR, PLAIN_FOG_NEAR, PLAIN_FOG_FAR);
 
 // Per-Level world content (ticket #16): everything a Level defines lives in
 // this group so switching Levels clears it wholesale.
@@ -526,12 +361,14 @@ function repairMaterials(root) {
   });
 }
 
-// Ground detail (ticket #9): procedural noise texture cached per biome ground
-// color, so every biome (grass, raceway turf, snow) has a rich textured ground
-// that stretches seamlessly across the full level.
+// Ground detail (ticket #9): procedural noise texture cached per ground
+// color and tile count. `tiles` is how many times the texture repeats across
+// the ground it is mapped on, so the detail stays the same size whatever
+// the ground's extent.
 const groundTexCache = new Map();
-function groundTexFor(hexColor) {
-  if (groundTexCache.has(hexColor)) return groundTexCache.get(hexColor);
+function groundTexFor(hexColor, tiles = 48) {
+  const key = `${hexColor}|${tiles}`;
+  if (groundTexCache.has(key)) return groundTexCache.get(key);
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
@@ -556,13 +393,20 @@ function groundTexFor(hexColor) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(48, 48);
+  tex.repeat.set(tiles, tiles);
   tex.colorSpace = THREE.SRGBColorSpace;
-  groundTexCache.set(hexColor, tex);
+  groundTexCache.set(key, tex);
   return tex;
 }
-const groundMat = new THREE.MeshStandardMaterial({ map: groundTexFor('#7aa35c'), roughness: 1, metalness: 0 });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundMat);
+// The test plain's ground: one flat plane, sized by PLAIN_GROUND_SIZE above.
+// The texture keeps the puzzle street's density (48 tiles across 320 m).
+const PLAIN_GROUND_TILES = PLAIN_GROUND_SIZE / (320 / 48);
+const groundMat = new THREE.MeshStandardMaterial({
+  map: groundTexFor(PLAIN_GROUND_COLOR, PLAIN_GROUND_TILES),
+  roughness: 1,
+  metalness: 0,
+});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(PLAIN_GROUND_SIZE, PLAIN_GROUND_SIZE), groundMat);
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
@@ -631,23 +475,21 @@ if (stickEl) touchBackend(input, stickEl);
 const desktop = desktopBackend(input, renderer.domElement);
 const AIM_SENS = 0.0025; // radians per pixel of mouse travel
 
-// Spawns come from the area config (ticket #5), not hardcoded numbers.
-const player = createPlayerState(areaConfig.playerSpawn.x, areaConfig.playerSpawn.z, 0);
+// Spawns come from the plain's definition (src/testPlain.js), not hardcoded
+// numbers.
+const player = createPlayerState(plain.playerSpawn.x, plain.playerSpawn.z, 0);
 let playerObj = null;
 let viewYaw = 0;
 
-// The car sits by the roadside; the player starts on foot (ticket #3).
-const car = createCarState(areaConfig.carSpawn.x, areaConfig.carSpawn.z, 0);
+// The Car waits a short walk ahead of the player, who starts On foot.
+const car = createCarState(plain.carSpawn.x, plain.carSpawn.z, 0);
 let carObj = null;
 let driving = false;
-// Owned-Car progression (ticket #23): solving a Spine Gate that carries a
-// `gateReward` earns that Car - a stat variant of one of the three
-// archetypes (carModel.js). The earned stats take over the driven car
-// immediately. Persistence (ticket #25): the count is seeded from the
-// persisted world at boot, so earned Cars survive a reload.
-let ownedCars = world.ownedCars;
-let carStats = carStatsForOwned(ownedCars);
-let carToastUntil = 0; // seconds-timestamp while an earned-Car toast shows
+// The plain always runs the Starter Car. Earned-Car progression (ticket #23)
+// belongs to the retired Level path (finishCurrentLevel below) and never
+// applies here.
+let ownedCars = 0;
+let carStats = carStatsForOwned(0);
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -734,7 +576,7 @@ const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 // the shell only renders the color-coded pieces and reports hits into the
 // per-Area puzzle states. One puzzle, one gate and one red ring per Area;
 // a solved Gate stays open for the rest of the Level (free backtracking).
-let puzzles = [createPuzzleState()]; // one per Area, same order as `areas`
+let puzzles = []; // one per Area, same order as `areas`
 let richPuzzles = []; // per Area: rich puzzle state or null
 let richVisuals = []; // per Area: { nodes: [{mesh, ring}], crates: [{obj}], jumpRing, pickupObj, dropRing }
 let levelRamps = []; // all RampSpec in current level
@@ -746,34 +588,19 @@ let spineCount = 1; // Areas 0..spineCount-1 are the Spine; the rest is bonus
 let chainState = createChainState(1); // Spine traversal (levelChains.js)
 const gateMat = new THREE.MeshStandardMaterial({ map: gateTex, color: 0xffdd44, emissive: 0xffaa00, emissiveIntensity: 0.45, roughness: 0.6 });
 const ringMat = new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 0.85, roughness: 0.5 });
-let levelCompleted = progress.completed.includes(level.id);
+let levelCompleted = false; // set by finishCurrentLevel on the Level path
 
-// Objective HUD (ticket #5): short text, always visible, updated per frame.
-const objectiveEl = document.getElementById('objective');
+// The plain's whole HUD: one small debug line (ticket #38).
+const debugLineEl = document.getElementById('debug-line');
 
-// Ammo/cooldown HUD (ticket #4)
-const hudEl = document.getElementById('hud');
-let hudFlashUntil = 0;
-
-function updateHud(nowS) {
-  if (levelTimerEl) levelTimerEl.textContent = formatTime(runStats.elapsed);
-  if (menu.screen === 'playing' && !statsOpen && nowS - lastStatsSaveS >= 2) {
-    lastStatsSaveS = nowS;
-    saveStats();
-  }
-  if (!hudEl) return;
-  if (gun.reloadTimer > 0) {
-    const pct = Math.round((1 - gun.reloadTimer / RELOAD_TIME) * 100);
-    hudEl.textContent = `Reloading ${pct}%`;
-    hudEl.style.background = 'rgba(255, 170, 60, 0.55)';
-  } else {
-    const cool = gun.cooldown > 0 ? ` (cooling)` : '';
-    hudEl.textContent = `Health ${player.health}/${HEALTH_MAX} | Ammo ${gun.ammo}/${AMMO_MAX}${cool}`;
-    hudEl.style.background = 'rgba(0, 0, 0, 0.45)';
-  }
-  if (nowS < hudFlashUntil) hudEl.textContent = 'HIT!';
-  // Earned-Car toast (ticket #23): names the variant just earned.
-  if (nowS < carToastUntil) hudEl.textContent = `Car earned: ${carStats.label}!`;
+function updateHud() {
+  if (!debugLineEl) return;
+  debugLineEl.textContent = plainDebugLine({
+    driving,
+    x: driving ? car.x : player.x,
+    z: driving ? car.z : player.z,
+    speed: driving ? Math.hypot(car.vx, car.vz) : 0,
+  });
 }
 
 const loader = new GLTFLoader();
@@ -1016,6 +843,46 @@ function buildPerimeterEnclosure(bList, biome) {
   return group;
 }
 
+// Drop the previous world's meshes (geometry disposed). The ground, sky and
+// shared kit prototypes are world-independent and stay.
+function clearWorldGroup() {
+  worldGroup.traverse((o) => {
+    if (o.isMesh && o.geometry) o.geometry.dispose();
+  });
+  worldGroup.clear();
+  targetObjs.clear();
+}
+
+// Build (or rebuild) the flat, empty test plain (ticket #38). Nothing is
+// placed on it: the ground and sky are the whole world. The bodies go back
+// to their spawns, On foot, and no Level is loaded. The per-Area lists are
+// only ever filled by applyLevel below, which nothing starts, so they stay
+// empty.
+function applyTestPlain() {
+  level = null;
+  bounds = plain.bounds;
+  boundsList = [bounds];
+
+  scene.background = new THREE.Color(PLAIN_SKY_COLOR);
+  scene.fog = new THREE.Fog(PLAIN_SKY_COLOR, PLAIN_FOG_NEAR, PLAIN_FOG_FAR);
+  groundMat.map = groundTexFor(PLAIN_GROUND_COLOR, PLAIN_GROUND_TILES);
+  groundMat.needsUpdate = true;
+  ground.position.set(0, 0, 0);
+
+  clearWorldGroup();
+
+  player.x = plain.playerSpawn.x;
+  player.z = plain.playerSpawn.z;
+  player.heading = 0;
+  car.x = plain.carSpawn.x;
+  car.z = plain.carSpawn.z;
+  car.heading = 0;
+  car.vx = 0;
+  car.vz = 0;
+  driving = false;
+  viewYaw = 0;
+}
+
 // Build (or rebuild) the world for a Level (ticket #16): world content comes
 // entirely from the level's layout, so every Level plays through the same
 // path. Also resets the puzzle, the completion flag and the bodies.
@@ -1048,11 +915,6 @@ function applyLevel(nextLevel) {
   scene.fog = new THREE.Fog(currentStory.biome.fogColor, 48, 122);
   groundMat.map = groundTexFor(currentStory.biome.groundColor ?? '#7aa35c');
   groundMat.needsUpdate = true;
-  if (storyBannerEl && menu.screen === 'playing') {
-    storyBannerEl.innerHTML = `<strong>${currentStory.npcName} (${currentStory.biome.name}):</strong> ${currentStory.introLine}`;
-    storyBannerEl.hidden = false;
-    storyHideAt = performance.now() / 1000 + 8;
-  }
   boundsList = areas.map((a) => a.layout.bounds);
   const midZ = (Math.min(...boundsList.map((b) => b.minZ)) + Math.max(...boundsList.map((b) => b.maxZ))) / 2;
   ground.position.set(0, 0, midZ);
@@ -1060,13 +922,7 @@ function applyLevel(nextLevel) {
   areaConfig = areas[0].config;
   bounds = boundsList[0];
 
-  // Clear the previous Level's meshes (geometry disposed; the ground, sky
-  // and shared kit prototypes are level-independent and stay).
-  worldGroup.traverse((o) => {
-    if (o.isMesh && o.geometry) o.geometry.dispose();
-  });
-  worldGroup.clear();
-  targetObjs.clear();
+  clearWorldGroup();
 
   // Natural 360-degree terrain enclosure (hedges + rolling hills + skyline ridge)
   worldGroup.add(buildPerimeterEnclosure(boundsList, currentStory.biome));
@@ -1077,7 +933,6 @@ function applyLevel(nextLevel) {
   gates = [];
   levelCompleted = progress.completed.includes(nextLevel.id);
   runStats = createRunStats();
-  if (levelTimerEl) levelTimerEl.textContent = formatTime(0);
 
   // Bodies back to the first Area's spawns, on foot (the grid enumerates
   // the world's known levels, so this must not assume level 1's street).
@@ -1252,9 +1107,8 @@ function applyLevel(nextLevel) {
   });
 }
 
-// Boot into the first Level's world. If a Level was already selected from
-// the grid while assets loaded, that choice wins.
-applyLevel(level);
+// Boot into the test plain (ticket #38).
+applyTestPlain();
 
 // Load the player character and keep the handle for the follow camera
 let blasterPivot = null; // held blaster (ticket #18), parented once both load
@@ -1389,9 +1243,9 @@ addEventListener('resize', () => {
 // Cars stay, the world position stays, and solved Gates stay open (the
 // chain state's solved list is carried over untouched). The shell only
 // moves the bodies; the state rules live in levels.js
-// (respawnAfterFailure/respawnSpawn). Trigger: the manual/dev hook
-// window.__game.respawnCurrentArea (no automatic fail-state system is in
-// spec scope).
+// (respawnAfterFailure/respawnSpawn). Its one trigger was the dev hook
+// window.__game.respawnCurrentArea, removed with the other puzzle entry
+// points (ticket #38); there is no automatic fail-state.
 function respawnCurrentArea() {
   const failed = respawnAfterFailure(world, chainState);
   world = failed.world;
@@ -1411,24 +1265,17 @@ function respawnCurrentArea() {
   viewYaw = 0;
 }
 
-function finishCurrentLevel(areaIndex, nowS) {
+function finishCurrentLevel(areaIndex) {
   const earned = applyGateReward(areas[areaIndex].gateReward, ownedCars);
   if (earned !== ownedCars) {
     ownedCars = earned;
     carStats = carStatsForOwned(ownedCars);
     applyCarModel(); // earned archetype change swaps the visible body (ticket #31)
-    carToastUntil = nowS + 3;
   }
   levelCompleted = true;
   sfx.levelComplete();
   recordLevelCompletion(stats, runStats);
   saveStats();
-  if (completeStoryEl) completeStoryEl.textContent = currentStory.completeLine;
-  if (completeStatsEl) {
-    const runAcc = formatPct(accuracyPercent(runStats), 1);
-    const runDrv = formatPct(drivingScore(runStats), 0);
-    completeStatsEl.textContent = `Time: ${formatTime(runStats.elapsed)} · Accuracy: ${runAcc} · Driving Score: ${runDrv}`;
-  }
   progress = recordLevelFinished(progress, levelsList(), level.id);
   if (currentLevelIndex >= 1) {
     world = advanceWorld(world, currentLevelIndex, level);
@@ -1458,11 +1305,11 @@ function frame(now) {
   // Pointer lock state is read once per frame (ticket #10). NOTE: despite
   // the name history, this is pointer-lock state, not aiming.
   const pointerLocked = desktop.locked();
-  // The sim only runs while a Level is being played and the stats modal is
-  // closed (ticket #15); menu screens and stats overlay freeze the world.
-  if (menu.screen !== 'playing' || statsOpen) acc = 0;
+  // The sim only runs while the test plain is being played; menu screens
+  // freeze the world.
+  if (menu.screen !== 'playing') acc = 0;
   while (acc >= FIXED_DT) {
-    stepLevelTimer(runStats, FIXED_DT);
+    if (level) stepLevelTimer(runStats, FIXED_DT);
     // Gate blocking (ticket #5): the closed gate stops bodies that try to
     // cross it; once solved, it never blocks.
     const prevX = driving ? car.x : player.x;
@@ -1500,14 +1347,17 @@ function frame(now) {
       clampCarToBounds(car, curBounds);
       if (car.x !== preClampX || car.z !== preClampZ) carCollided = true;
       const carSpeed = Math.hypot(car.vx, car.vz);
-      const curAreaIdx = Math.max(0, boundsList.indexOf(curBounds));
-      const curArea = areas[curAreaIdx];
-      const roadHalfW = (assets?.resolve?.(curArea.layout.roadTile)?.referenceSizeMeters ?? 12) / 2;
-      const onRoad = isOnRoad(car.x, car.z, curBounds, curArea.layout.roadAxis, roadHalfW);
-      if (!carCollided && carSpeed >= 0.25 && hitStaticProp(car.x, car.z, curArea.layout.props)) {
-        carCollided = true;
+      if (level) {
+        // Driving stats read the Level's road and props; the plain has neither.
+        const curAreaIdx = Math.max(0, boundsList.indexOf(curBounds));
+        const curArea = areas[curAreaIdx];
+        const roadHalfW = (assets?.resolve?.(curArea.layout.roadTile)?.referenceSizeMeters ?? 12) / 2;
+        const onRoad = isOnRoad(car.x, car.z, curBounds, curArea.layout.roadAxis, roadHalfW);
+        if (!carCollided && carSpeed >= 0.25 && hitStaticProp(car.x, car.z, curArea.layout.props)) {
+          carCollided = true;
+        }
+        stepDrivingStats(stats, runStats, { dt: FIXED_DT, speed: carSpeed, onRoad, collided: carCollided });
       }
-      stepDrivingStats(stats, runStats, { dt: FIXED_DT, speed: carSpeed, onRoad, collided: carCollided });
       stepVertical(car, levelRamps, FIXED_DT, { speed: carSpeed, isCar: true });
       if (car.justLaunched) { sfx.jump(); particles.spawnBurst(car.x, car.y, car.z, 0xffcc22, 8, 4, 0.45); }
       if (car.justLanded) { sfx.land(); particles.spawnBurst(car.x, car.y, car.z, 0xd9cbb8, 6, 3, 0.35); }
@@ -1559,7 +1409,7 @@ function frame(now) {
       const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) {
         shots.push(shot);
-        recordShotFired(stats, runStats);
+        if (level) recordShotFired(stats, runStats);
         sfx.shoot();
         // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
         if (!driving) {
@@ -1590,7 +1440,7 @@ function frame(now) {
             sfx.gateOpen();
             particles.spawnConfetti(body.x, (body.y ?? 0) + 2, body.z);
             if (i < spineCount && solveGate(chainState, i) && nextGateIndex(chainState) === -1 && !levelCompleted) {
-              finishCurrentLevel(i, performance.now() / 1000);
+              finishCurrentLevel(i);
             }
           }
         }
@@ -1623,7 +1473,6 @@ function frame(now) {
         if (breakPuzzleCrate(richPuzzles[ai], ci)) {
           sfx.smash();
           particles.spawnBurst(t.x, 0.8, t.z, 0xc88a4b, 12, 6, 0.55);
-          hudFlashUntil = nowS + 0.5;
         }
         continue;
       }
@@ -1635,14 +1484,13 @@ function frame(now) {
         } else if (res.changed) {
           sfx.hit(ni);
           particles.spawnBurst(t.x, 1.3, t.z, t.color ?? 0xffdd22, 10, 5, 0.5);
-          hudFlashUntil = nowS + 0.6;
         }
         if (res.solved) {
           puzzles[ai].solved = true;
           sfx.gateOpen();
           particles.spawnConfetti(t.x, 2, t.z);
           if (ai < spineCount && solveGate(chainState, ai) && nextGateIndex(chainState) === -1 && !levelCompleted) {
-            finishCurrentLevel(ai, nowS);
+            finishCurrentLevel(ai);
           }
         }
         continue;
@@ -1651,7 +1499,6 @@ function frame(now) {
       if (ai !== -1) {
         // Puzzle hits accumulate in the logic layer (ticket #5)
         if (registerHit(puzzles[ai], areas[ai].config.puzzleTarget)) {
-          hudFlashUntil = nowS + 1; // gate opens
           // Spine handoff (ticket #20): solving a Spine Area's puzzle opens
           // its gate into the next Area; the Level finish condition (ticket
           // #14) fires once every Spine gate is solved. Side-Area puzzles
@@ -1663,13 +1510,10 @@ function frame(now) {
             !levelCompleted
           ) {
             // Gate reward (ticket #23): the earn logic lives in the logic
-            // layer (applyGateReward, levels.js) - the shell only applies
-            // the result: stats take over the driven car at once, a toast
-            // names the earned variant.
-            finishCurrentLevel(ai, nowS);
+            // layer (applyGateReward, levels.js) - the shell only applies the
+            // result: stats take over the driven car at once.
+            finishCurrentLevel(ai);
           }
-        } else {
-          hudFlashUntil = nowS + 0.5;
         }
         continue;
       }
@@ -1677,7 +1521,6 @@ function frame(now) {
       if (rec && !rec.respawnAt) {
         rec.respawnAt = nowS + 1.5;
         rec.obj.position.y = -2; // knocked down
-        hudFlashUntil = nowS + 0.5;
       }
     }
     for (const t of targetsList.flat()) {
@@ -1734,9 +1577,6 @@ function frame(now) {
     stickKnobEl.style.transform = `translate(${input.moveX * 36}px, ${-input.moveZ * 36}px)`;
   }
   if (jumpEl) jumpEl.style.display = driving ? 'none' : 'block';
-  if (storyBannerEl && !storyBannerEl.hidden && performance.now() / 1000 > storyHideAt) {
-    storyBannerEl.hidden = true;
-  }
   // Held-blaster cue decay (ticket #18): flash window and recoil ease-back,
   // scaled by frame elapsed time so the timing is display-rate independent.
   if (muzzleTimer > 0) muzzleTimer = Math.max(0, muzzleTimer - elapsed);
@@ -1796,7 +1636,7 @@ function frame(now) {
   // along the fire direction, on every platform. Hidden outside play and
   // while reloading; highlighted when the shot ray would connect.
   if (reticleEl) {
-    const showReticle = menu.screen === 'playing' && !statsOpen && gun.reloadTimer === 0;
+    const showReticle = menu.screen === 'playing' && gun.reloadTimer === 0;
     if (showReticle) {
       const rBody = driving ? car : player;
       const rOrigin = driving ? car : muzzleOrigin();
@@ -1842,19 +1682,10 @@ function frame(now) {
     mesh.rotation.y = Math.atan2(shot.dx, shot.dz);
   }
 
-  // Objective text + puzzle dressing (ticket #5/#20): the red rings spin,
-  // each gate lifts out of the way once its area's puzzle solves. The HUD
-  // speaks for the Area the player is standing in - walk back through an
-  // open gate and it talks about the earlier Area again. Scaled by the
-  // frame's elapsed time so animation speed is display-refresh independent.
-  if (objectiveEl) {
-    const curIdx = Math.max(0, boundsList.indexOf(boundsAt(focus.x, focus.z)));
-    chainState.current = curIdx;
-    const rp = richPuzzles[curIdx];
-    objectiveEl.textContent = rp
-      ? richObjectiveText(rp)
-      : objectiveText(puzzles[curIdx], areas[curIdx].config.puzzleTarget, driving || nearCar(player, car));
-  }
+  // Puzzle dressing (ticket #5/#20): the red rings spin, each gate lifts out
+  // of the way once its area's puzzle solves. Scaled by the frame's elapsed
+  // time so animation speed is display-refresh independent. The lists are
+  // empty on the test plain, so there is nothing to animate.
   const tSec = performance.now() / 1000;
   for (const { mesh } of puzzleRings) mesh.rotation.z += elapsed * 1.2;
   richVisuals.forEach((rv, i) => {
@@ -1890,7 +1721,7 @@ function frame(now) {
     }
   }
 
-  updateHud(performance.now() / 1000);
+  updateHud();
 
   renderer.render(scene, camera);
 }
@@ -1901,32 +1732,11 @@ window.__game = {
   car,
   gun,
   shots,
-  get puzzle() { return puzzles[chainState.current]; },
-  get puzzles() { return puzzles; },
-  get areas() { return areas; },
-  get chainState() { return chainState; },
-  get spineCount() { return spineCount; },
-  get areaConfig() { return areas[chainState.current].config; },
-  get layout() { return areas[chainState.current].layout; },
-  get bounds() { return boundsList[chainState.current]; },
-  get level() { return level; },
-  get progress() { return progress; },
-  get stats() { return stats; },
-  get runStats() { return runStats; },
-  openStats,
-  closeStats,
   get screen() { return menu.screen; },
   get menu() { return menu; },
-  startLevelById,
-  respawnCurrentArea,
-  openLevelSelect() { menu = openLevelSelect(menu); renderMenu(); },
-  leaveLevelToSelect() { menu = leaveLevel(menu); renderMenu(); },
-  get levelCompleted() { return levelCompleted; },
   get driving() { return driving; },
-  get ownedCars() { return ownedCars; },
-  get carStats() { return carStats; },
+  get bounds() { return plain.bounds; },
   get pointerLocked() { return desktop.locked(); },
-  get gateOpen() { return puzzles.every((p) => p.solved); },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
 };

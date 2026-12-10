@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   createMenuState,
   play,
+  leavePlay,
   startLevel,
-  leaveLevel,
   completeLevel,
   nextLevelId,
   levelEntryStatus,
@@ -32,8 +32,8 @@ describe('menu screen state', () => {
     expect(createMenuState()).toEqual({ screen: 'title', levelId: null });
   });
 
-  it('Play starts the continuation level - no menu fiddling (ticket #25)', () => {
-    expect(play(createMenuState(), 'level-2')).toEqual({ screen: 'playing', levelId: 'level-2' });
+  it('Play opens the test plain with no Level held (ticket #38)', () => {
+    expect(play(createMenuState())).toEqual({ screen: 'playing', levelId: null });
   });
 
   it('openLevelSelect shows the Level Select grid', () => {
@@ -44,14 +44,13 @@ describe('menu screen state', () => {
     expect(startLevel(openLevelSelect(createMenuState()), 'a')).toEqual({ screen: 'playing', levelId: 'a' });
   });
 
-  it('leaving a level returns to the grid with no level held', () => {
-    const playing = startLevel(openLevelSelect(createMenuState()), 'a');
-    expect(leaveLevel(playing)).toEqual({ screen: 'select', levelId: null });
+  it('leaving the test plain returns to the title with nothing held (ticket #38)', () => {
+    expect(leavePlay(play(createMenuState()))).toEqual({ screen: 'title', levelId: null });
   });
 
   it('state transitions are pure - inputs are untouched', () => {
     const s = createMenuState();
-    play(s, 'level-2');
+    play(s);
     expect(s.screen).toBe('title');
     const sel = openLevelSelect(s);
     startLevel(sel, 'a');
