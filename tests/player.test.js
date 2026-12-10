@@ -177,19 +177,19 @@ describe('health (ticket #6 HUD)', () => {
 describe('stepVertical', () => {
   it('supports on-foot jumping and landing back at y=0', () => {
     const p = { x: 0, z: 0 };
-    stepVertical(p, 1 / 60, { jumpPressed: true, isCar: false });
+    stepVertical(p, 1 / 60, { jumpPressed: true });
     expect(p.airborne).toBe(true);
     expect(p.justLaunched).toBe(true);
     expect(p.vy).toBeCloseTo(PLAYER_JUMP_SPEED - GRAVITY / 60, 1);
-    for (let i = 0; i < 60; i++) stepVertical(p, 1 / 60, { isCar: false });
+    for (let i = 0; i < 60; i++) stepVertical(p, 1 / 60);
     expect(p.airborne).toBe(false);
     expect(p.y).toBe(0);
   });
 
-  it('keeps a car grounded when jumpPressed is true', () => {
-    const c = { x: 0, z: 0 };
-    stepVertical(c, 1 / 60, { jumpPressed: true, isCar: true });
-    expect(c.airborne).toBe(false);
-    expect(c.y).toBe(0);
+  it('stays grounded when jumpPressed is false', () => {
+    const p = { x: 0, z: 0 };
+    stepVertical(p, 1 / 60, { jumpPressed: false });
+    expect(p.airborne).toBe(false);
+    expect(p.y).toBe(0);
   });
 });

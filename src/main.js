@@ -624,15 +624,12 @@ function frame(now) {
     if (driving) {
       stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT, carStats);
       clampCarToBounds(car, plain.bounds);
-      stepVertical(car, FIXED_DT, { isCar: true });
-      if (car.justLaunched) { sfx.jump(); particles.spawnBurst(car.x, car.y, car.z, 0xffcc22, 8, 4, 0.45); }
-      if (car.justLanded) { sfx.land(); particles.spawnBurst(car.x, car.y, car.z, 0xd9cbb8, 6, 3, 0.35); }
     } else {
       stepPlayer(player, input, FIXED_DT, viewYaw);
       clampToBounds(player, plain.bounds);
       const jumpNow = input.jump;
       input.jump = false;
-      stepVertical(player, FIXED_DT, { jumpPressed: jumpNow, isCar: false });
+      stepVertical(player, FIXED_DT, { jumpPressed: jumpNow });
       if (player.justLaunched) sfx.jump();
       if (player.justLanded) sfx.land();
     }
@@ -693,8 +690,9 @@ function frame(now) {
       if (driving) {
         driving = false;
         const spot = exitPosition(car);
-        player.x = Math.min(Math.max(spot.x, plain.bounds.minX), plain.bounds.maxX);
-        player.z = Math.min(Math.max(spot.z, plain.bounds.minZ), plain.bounds.maxZ);
+        player.x = spot.x;
+        player.z = spot.z;
+        clampToBounds(player, plain.bounds);
         player.heading = car.heading;
       } else if (nearCar(player, car)) {
         driving = true;

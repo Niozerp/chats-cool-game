@@ -70,11 +70,11 @@ export function clampToBounds(p, bounds) {
 }
 
 /**
- * Step vertical position/velocity for a body on flat ground (y = 0).
+ * Step vertical position/velocity for an on-foot body on flat ground (y = 0).
  * Mutates `body` (y, vy, airborne, pitch, justLanded, justLaunched) and returns it.
  * @param {{ y?: number, vy?: number, airborne?: boolean, pitch?: number }} body
  * @param {number} dt
- * @param {{ jumpPressed?: boolean, isCar?: boolean }} [opts]
+ * @param {{ jumpPressed?: boolean }} [opts]
  */
 export function stepVertical(body, dt, opts = {}) {
   if (typeof body.y !== 'number') body.y = 0;
@@ -83,7 +83,7 @@ export function stepVertical(body, dt, opts = {}) {
   body.justLanded = false;
   body.justLaunched = false;
 
-  if (!opts.isCar && opts.jumpPressed && !body.airborne) {
+  if (opts.jumpPressed && !body.airborne) {
     body.vy = PLAYER_JUMP_SPEED;
     body.airborne = true;
     body.justLaunched = true;

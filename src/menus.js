@@ -16,18 +16,16 @@ export function createMenuState() {
 
 /**
  * The title screen's Play action (ticket #38): opens the flat test plain.
- * @param {MenuState} state
  * @returns {MenuState}
  */
-export function play(state) {
+export function play() {
   return { screen: 'playing' };
 }
 
 /**
  * Leaving the test plain returns to the title screen.
- * @param {MenuState} state
  * @returns {MenuState}
  */
-export function leavePlay(state) {
+export function leavePlay() {
   return { screen: 'title' };
 }
