@@ -718,7 +718,6 @@ const debugLineEl = document.getElementById('debug-line');
 const deliveryHudEl = document.getElementById('delivery-hud');
 const deliveryPhaseEl = document.getElementById('delivery-phase');
 const deliveryTextEl = document.getElementById('delivery-text');
-const deliveryCountEl = document.getElementById('delivery-count');
 let deliveryState = null;
 
 function updateHud() {
@@ -736,11 +735,6 @@ function updateHud() {
     deliveryHudEl.dataset.phase = d.phase;
     if (deliveryPhaseEl) deliveryPhaseEl.textContent = d.phase === 'pickup' ? 'PICK UP' : 'DELIVER';
     if (deliveryTextEl) deliveryTextEl.textContent = deliveryHudText(d);
-    if (deliveryCountEl) {
-      deliveryCountEl.textContent = deliveryState.completedCount > 0
-        ? `(${deliveryState.completedCount} done)`
-        : '';
-    }
   }
 }
 
@@ -1251,7 +1245,7 @@ function applyPlanet() {
     orientOnTerrain(targetGroup.children[i], t.pos, localFrame(t.pos).forward, 0, false);
   }
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
-  deliveryState = createDeliveryState(planet.layout, planet.seed, planet.radius);
+  deliveryState = createDeliveryState(planet.layout, planet.seed);
   syncDeliveryMarkers();
   syncTerrainChunks(planet.carSpawn.pos, true);
   syncWorldFeatures(planet.carSpawn.pos);
@@ -1431,17 +1425,14 @@ function frame(now) {
       deliveryState,
       { driving, carPos: activeCar.pos, playerPos: player.pos },
       planet.layout,
-      planet.radius,
     );
-    if (deliveryEvent.event === 'pickup') {
-      sfx.pickup();
-      const pt = terrainSurfacePoint(planet.terrain, activeCar.pos, 1.0);
-      particles.spawnSmoke(pt.x, pt.y, pt.z, activeCar.pos);
-      syncDeliveryMarkers();
-    } else if (deliveryEvent.event === 'completed') {
-      sfx.levelComplete();
-      const pt = terrainSurfacePoint(planet.terrain, player.pos, 1.0);
-      particles.spawnSmoke(pt.x, pt.y, pt.z, player.pos);
+    if (deliveryEvent.event) {
+      const isPickup = deliveryEvent.event === 'pickup';
+      if (isPickup) sfx.pickup();
+      else sfx.levelComplete();
+      const anchorPos = isPickup ? activeCar.pos : player.pos;
+      const pt = terrainSurfacePoint(planet.terrain, anchorPos, 1.0);
+      particles.spawnSmoke(pt.x, pt.y, pt.z, anchorPos);
       syncDeliveryMarkers();
     }
     acc -= FIXED_DT;

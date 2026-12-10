@@ -567,12 +567,12 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
   // HQ Restaurant facing the central plaza, clear of the pickup zone.
   const hqTown = towns[0];
   const hqFrame = localFrame(hqTown.center, hqTown.forward);
-  const hqSpawn = placeInTown(hqTown.center, hqFrame, 22, 2, Math.PI / 2, radius);
+  const hqStart = placeInTown(hqTown.center, hqFrame, 22, 2, Math.PI / 2, radius);
 
   return {
     seed: normalizedSeed,
     radius,
-    hqSpawn,
+    hqStart,
     towns,
     roads,
     farmhouses,

@@ -37,19 +37,17 @@ export function restaurantLabel(town) {
 /**
  * Human-readable Customer label for the HUD.
  * @param {{ id: string, location: string, townId?: string | null }} customer
+ * @param {{ towns: Array<{ id: string, index: number, isHQ?: boolean, customers?: Array<{ id: string }> }>, farmhouses?: Array<{ id: string }> }} layout
  */
-export function customerLabel(customer) {
+export function customerLabel(customer, layout) {
   if (customer.location === 'farmhouse') {
-    const match = /(\d+)$/.exec(customer.id);
-    const num = match ? Number(match[1]) + 1 : 1;
-    return `Countryside Farmhouse #${num}`;
+    const idx = layout?.farmhouses?.findIndex((f) => f.id === customer.id) ?? -1;
+    return `Countryside Farmhouse #${idx >= 0 ? idx + 1 : 1}`;
   }
-  const townMatch = /town-(\d+)/.exec(customer.townId ?? '');
-  const townIdx = townMatch ? Number(townMatch[1]) : 0;
-  const houseMatch = /(\d+)$/.exec(customer.id);
-  const houseNum = houseMatch ? Number(houseMatch[1]) + 1 : 1;
-  const prefix = townIdx === 0 ? 'HQ' : `Town ${townIdx + 1}`;
-  return `${prefix} House #${houseNum}`;
+  const town = layout?.towns?.find((t) => t.id === customer.townId);
+  const houseIdx = town?.customers?.findIndex((c) => c.id === customer.id) ?? -1;
+  const prefix = town?.isHQ ? 'HQ' : `Town ${(town?.index ?? 0) + 1}`;
+  return `${prefix} House #${houseIdx >= 0 ? houseIdx + 1 : 1}`;
 }
 
 /**
@@ -128,7 +126,7 @@ export function assignDelivery(layout, rand, opts = {}) {
       id: customer.id,
       location: customer.location,
       townId: customer.townId ?? null,
-      name: customerLabel(customer),
+      name: customerLabel(customer, layout),
       gatePos: customer.gatePos,
       doorPos: customer.doorPos,
       dropOffRadius: customer.dropOffRadius,
