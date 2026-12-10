@@ -171,7 +171,3 @@ _Avoid_: minimap, threat indicator
 **Slice**:
 The current build target. The first Slice of the delivery game is the sphere slice: a bare, hilly **Planet**, the **Starter Car**, and both **Input backends**.
 _Avoid_: milestone, demo
-
-## Puzzle game (retired)
-
-Puzzle, Level, Gate, Area, Spine, Side Area, Difficulty Score, and Ceiling belong to the puzzle game that ADR-0003 replaces. Do not use them for the new game. Their definitions remain in git history until the puzzle code is deleted.
