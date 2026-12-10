@@ -48,6 +48,13 @@ import {
   resolveCarYardCollision,
   resolvePlayerYardCollision,
 } from './yard.js';
+import {
+  PICKUP_RADIUS,
+  createDeliveryState,
+  stepDelivery,
+  activeDeliveryTarget,
+  deliveryHudText,
+} from './delivery.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
@@ -706,18 +713,29 @@ function muzzleOriginOnSphere() {
   );
 }
 
-// Compact Planet HUD: one small debug line.
+// Compact Planet HUD: debug line + active Delivery readout (ticket #47).
 const debugLineEl = document.getElementById('debug-line');
+const deliveryHudEl = document.getElementById('delivery-hud');
+const deliveryPhaseEl = document.getElementById('delivery-phase');
+const deliveryTextEl = document.getElementById('delivery-text');
+let deliveryState = null;
 
 function updateHud() {
-  if (!debugLineEl) return;
-  const activePos = driving ? activeCar.pos : player.pos;
-  debugLineEl.textContent = planetDebugLine({
-    driving,
-    distFromStart: greatCircleDistance(planet.startPos, activePos, planet.radius),
-    speed: driving ? Math.hypot(activeCar.vf, activeCar.vl) : 0,
-    onRoad: driving ? isOnRoad(planet.layout, activeCar.pos, planet.radius) : undefined,
-  });
+  if (debugLineEl) {
+    const activePos = driving ? activeCar.pos : player.pos;
+    debugLineEl.textContent = planetDebugLine({
+      driving,
+      distFromStart: greatCircleDistance(planet.startPos, activePos, planet.radius),
+      speed: driving ? Math.hypot(activeCar.vf, activeCar.vl) : 0,
+      onRoad: driving ? isOnRoad(planet.layout, activeCar.pos, planet.radius) : undefined,
+    });
+  }
+  if (deliveryHudEl && deliveryState?.current) {
+    const d = deliveryState.current;
+    deliveryHudEl.dataset.phase = d.phase;
+    if (deliveryPhaseEl) deliveryPhaseEl.textContent = d.phase === 'pickup' ? 'PICK UP' : 'DELIVER';
+    if (deliveryTextEl) deliveryTextEl.textContent = deliveryHudText(d);
+  }
 }
 
 const loader = new GLTFLoader();
@@ -1082,8 +1100,68 @@ for (const name of ALL_TOWN_PROP_ASSETS) {
   }, `failed to load ${name}:`);
 }
 
-// Put bodies back on given spawns: player On foot, Starter Car + Found Cars
-// placed on the Planet, camera behind the player.
+// Active Delivery ground zone markers (ticket #47): reused meshes for the
+// active Restaurant pickup zone (amber) and active Customer Drop-off highlight.
+const pickupRingGeo = new THREE.RingGeometry(PICKUP_RADIUS * 0.82, PICKUP_RADIUS, 36);
+pickupRingGeo.rotateX(-Math.PI / 2);
+const pickupRingMat = new THREE.MeshBasicMaterial({
+  color: 0xffb703,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: -3,
+  polygonOffsetUnits: -3,
+});
+const pickupFillGeo = new THREE.CircleGeometry(PICKUP_RADIUS * 0.82, 36);
+pickupFillGeo.rotateX(-Math.PI / 2);
+const pickupFillMat = new THREE.MeshBasicMaterial({
+  color: 0xfb8500,
+  transparent: true,
+  opacity: 0.34,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+const pickupZoneGroup = new THREE.Group();
+pickupZoneGroup.add(new THREE.Mesh(pickupRingGeo, pickupRingMat), new THREE.Mesh(pickupFillGeo, pickupFillMat));
+pickupZoneGroup.visible = false;
+scene.add(pickupZoneGroup);
+
+const activeDropOffGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 1.05, DROP_OFF_RADIUS * 1.38, 32);
+activeDropOffGeo.rotateX(-Math.PI / 2);
+const activeDropOffMat = new THREE.MeshBasicMaterial({
+  color: 0x38e07b,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: -4,
+  polygonOffsetUnits: -4,
+});
+const activeDropOffMesh = new THREE.Mesh(activeDropOffGeo, activeDropOffMat);
+activeDropOffMesh.visible = false;
+scene.add(activeDropOffMesh);
+
+function syncDeliveryMarkers() {
+  const target = activeDeliveryTarget(deliveryState?.current ?? null);
+  if (!target) {
+    pickupZoneGroup.visible = false;
+    activeDropOffMesh.visible = false;
+    return;
+  }
+  if (target.kind === 'pickup') {
+    const frame = localFrame(target.pos);
+    orientOnTerrain(pickupZoneGroup, target.pos, frame.forward, 0.18, false);
+    pickupZoneGroup.visible = true;
+    activeDropOffMesh.visible = false;
+  } else {
+    const frame = localFrame(target.pos);
+    orientOnTerrain(activeDropOffMesh, target.pos, frame.forward, 0.2, false);
+    activeDropOffMesh.visible = true;
+    pickupZoneGroup.visible = false;
+  }
+}
+
+// Put bodies back on given spawns: Run starts parked at HQ in the Starter Car,
+// with Found Cars placed across the Planet (ticket #47).
 function placeBodiesAtSpawns(playerSpawn, carSpawn) {
   player.pos = { ...playerSpawn.pos };
   player.forward = { ...playerSpawn.forward };
@@ -1095,9 +1173,9 @@ function placeBodiesAtSpawns(playerSpawn, carSpawn) {
   const found = (planet.layout?.foundCars ?? []).map((fc) => createFoundCarOnSphere(fc));
   cars = [starter, ...found];
   activeCar = starter;
-  driving = false;
-  viewForward = { ...playerSpawn.forward };
-  sunRefForward = { ...playerSpawn.forward };
+  driving = true;
+  viewForward = { ...carSpawn.forward };
+  sunRefForward = { ...carSpawn.forward };
 }
 
 // Load the toy cars (tickets #3, #31, #45). Every archetype body preloads into
@@ -1167,9 +1245,12 @@ function applyPlanet() {
     orientOnTerrain(targetGroup.children[i], t.pos, localFrame(t.pos).forward, 0, false);
   }
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
-  syncTerrainChunks(planet.playerSpawn.pos, true);
-  syncWorldFeatures(planet.playerSpawn.pos);
-  syncCarMeshes(planet.playerSpawn.pos);
+  deliveryState = createDeliveryState(planet.layout, planet.seed);
+  syncDeliveryMarkers();
+  syncTerrainChunks(planet.carSpawn.pos, true);
+  syncWorldFeatures(planet.carSpawn.pos);
+  syncCarMeshes(planet.carSpawn.pos);
+  updateHud();
 }
 
 // Boot onto the seeded spherical Planet (tickets #42, #43, #45).
@@ -1336,6 +1417,23 @@ function frame(now) {
           driving = true;
         }
       }
+    }
+
+    // Delivery progression (ticket #47): Car enters Restaurant zone to pick up;
+    // player On foot enters Customer Drop-off zone to complete and assign next.
+    const deliveryEvent = stepDelivery(
+      deliveryState,
+      { driving, carPos: activeCar.pos, playerPos: player.pos },
+      planet.layout,
+    );
+    if (deliveryEvent.event) {
+      const isPickup = deliveryEvent.event === 'pickup';
+      if (isPickup) sfx.pickup();
+      else sfx.levelComplete();
+      const anchorPos = isPickup ? activeCar.pos : player.pos;
+      const pt = terrainSurfacePoint(planet.terrain, anchorPos, 1.0);
+      particles.spawnSmoke(pt.x, pt.y, pt.z, anchorPos);
+      syncDeliveryMarkers();
     }
     acc -= FIXED_DT;
   }
@@ -1539,6 +1637,12 @@ window.__game = {
     if (driving) return false;
     return planet.layout.customers.some((c) => isInDropOffZone(player.pos, c, planet.radius));
   },
+  get delivery() { return deliveryState?.current ?? null; },
+  get carryingFood() { return Boolean(deliveryState?.carryingFood); },
+  get deliveriesCompleted() { return deliveryState?.completedCount ?? 0; },
+  get deliveryTarget() { return activeDeliveryTarget(deliveryState?.current ?? null); },
+  get deliveryHudText() { return deliveryHudText(deliveryState?.current ?? null); },
+  get hqRestaurant() { return planet.layout?.towns?.[0]?.restaurant ?? null; },
   get instancedPropMeshes() {
     let n = 0;
     for (const entry of streamedTowns.values()) n += entry.instancedCount;

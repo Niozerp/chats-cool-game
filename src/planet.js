@@ -56,8 +56,18 @@ export function createPlanet({ seed = 1, radius = PLANET_RADIUS } = {}) {
   const terrain = createTerrain(seed, radius);
   const layout = generatePlanetLayout(terrain.seed, terrain, radius);
   setTerrainPads(terrain, layout.pads);
+  const hqStart = layout.hqStart;
   return {
     ...base,
+    startPos: { ...hqStart.pos },
+    playerSpawn: {
+      pos: { ...hqStart.pos },
+      forward: { ...hqStart.forward },
+    },
+    carSpawn: {
+      pos: { ...hqStart.pos },
+      forward: { ...hqStart.forward },
+    },
     seed: terrain.seed,
     terrain,
     layout,
