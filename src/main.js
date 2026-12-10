@@ -2,6 +2,7 @@
 // All game rules live in the logic layer (src/); this file stays thin.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadAssetIndex } from './assetIndex.js';
 import {
   cameraOffsetFor,
@@ -41,6 +42,12 @@ import {
   buildRoadRibbonData,
   buildTownStreetsData,
 } from './planetGenerator.js';
+import {
+  DROP_OFF_RADIUS,
+  isInDropOffZone,
+  resolveCarYardCollision,
+  resolvePlayerYardCollision,
+} from './yard.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
@@ -777,18 +784,51 @@ const townPadMat = new THREE.MeshStandardMaterial({
   polygonOffsetUnits: -1,
 });
 
+const dropOffRingGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 0.72, DROP_OFF_RADIUS, 28);
+dropOffRingGeo.rotateX(-Math.PI / 2);
+const dropOffRingMat = new THREE.MeshBasicMaterial({
+  color: 0xffd23f,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: -3,
+  polygonOffsetUnits: -3,
+});
+const dropOffFillGeo = new THREE.CircleGeometry(DROP_OFF_RADIUS * 0.72, 28);
+dropOffFillGeo.rotateX(-Math.PI / 2);
+const dropOffFillMat = new THREE.MeshBasicMaterial({
+  color: 0x3ddc84,
+  transparent: true,
+  opacity: 0.45,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+const gatePostGeo = new THREE.BoxGeometry(0.42, 2.35, 0.42);
+gatePostGeo.translate(0, 1.175, 0);
+const gatePostMat = new THREE.MeshStandardMaterial({
+  color: 0xffd23f,
+  roughness: 0.65,
+  metalness: 0,
+});
+
 const worldFeaturesGroup = new THREE.Group();
 scene.add(worldFeaturesGroup);
 const streamedRoads = new Map(); // roadId -> THREE.Mesh
 const streamedTowns = new Map(); // townId -> { group, instancedCount }
+const streamedFarmhouses = new Map(); // customerId -> { group, instancedCount }
 const townPropTemplates = new Map(); // assetName -> { geometry, material, scale }
 const ALL_TOWN_PROP_ASSETS = [
   ...TOWN_BUILDING_ASSETS.houses,
+  ...TOWN_BUILDING_ASSETS.farmhouses,
   TOWN_BUILDING_ASSETS.restaurant,
   TOWN_BUILDING_ASSETS.gunShop,
   TOWN_BUILDING_ASSETS.garage,
   TOWN_BUILDING_ASSETS.mechanic,
   ...TOWN_BUILDING_ASSETS.trees,
+  TOWN_BUILDING_ASSETS.fence,
+  TOWN_BUILDING_ASSETS.path,
+  ...TOWN_BUILDING_ASSETS.customers,
 ];
 let townTemplatesLoaded = 0;
 let townTemplatesDirty = false;
@@ -803,11 +843,13 @@ function buildBufferGeometryFromData(data) {
   return geo;
 }
 
-function disposeTownEntry(entry) {
+function disposeFeatureEntry(entry) {
   worldFeaturesGroup.remove(entry.group);
   entry.group.traverse((o) => {
     if (o.isInstancedMesh) o.dispose();
-    else if (o.isMesh && o.geometry) o.geometry.dispose();
+    else if (o.isMesh && o.geometry && o.geometry !== dropOffRingGeo && o.geometry !== dropOffFillGeo && o.geometry !== gatePostGeo) {
+      o.geometry.dispose();
+    }
   });
 }
 
@@ -818,24 +860,18 @@ function clearWorldFeatures() {
   }
   streamedRoads.clear();
   for (const entry of streamedTowns.values()) {
-    disposeTownEntry(entry);
+    disposeFeatureEntry(entry);
   }
   streamedTowns.clear();
+  for (const entry of streamedFarmhouses.values()) {
+    disposeFeatureEntry(entry);
+  }
+  streamedFarmhouses.clear();
 }
 
-function buildTownInstancedEntry(town) {
-  const group = new THREE.Group();
-  // Single merged spherical-surface mesh for Town plaza + N-S / E-W cross-streets (1 draw call).
-  const streetsData = buildTownStreetsData(planet.terrain, town);
-  const streetsMesh = new THREE.Mesh(buildBufferGeometryFromData(streetsData), townPadMat);
-  streetsMesh.receiveShadow = true;
-  streetsMesh.castShadow = false;
-  group.add(streetsMesh);
-
-  // Group all static Town props by asset name into one THREE.InstancedMesh per asset.
-  const allProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
+function addInstancedPropsToGroup(group, propItems) {
   const byAsset = new Map();
-  for (const p of allProps) {
+  for (const p of propItems) {
     let list = byAsset.get(p.asset);
     if (!list) {
       list = [];
@@ -864,7 +900,87 @@ function buildTownInstancedEntry(town) {
     group.add(imesh);
     instancedCount++;
   }
+  return instancedCount;
+}
 
+function addDropOffMarkersToGroup(group, customers) {
+  if (!customers || customers.length === 0) return 0;
+  const dummy = new THREE.Object3D();
+  const ringMesh = new THREE.InstancedMesh(dropOffRingGeo, dropOffRingMat, customers.length);
+  const fillMesh = new THREE.InstancedMesh(dropOffFillGeo, dropOffFillMat, customers.length);
+  const postCount = customers.reduce((sum, c) => sum + (c.gatePosts?.length ?? 0), 0);
+  const postMesh = postCount > 0 ? new THREE.InstancedMesh(gatePostGeo, gatePostMat, postCount) : null;
+  ringMesh.castShadow = false;
+  ringMesh.receiveShadow = false;
+  fillMesh.castShadow = false;
+  fillMesh.receiveShadow = false;
+  if (postMesh) {
+    postMesh.castShadow = true;
+    postMesh.receiveShadow = true;
+  }
+  let postIdx = 0;
+  for (let i = 0; i < customers.length; i++) {
+    const c = customers[i];
+    orientOnTerrain(dummy, c.doorPos, c.forward, 0.16, false);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    ringMesh.setMatrixAt(i, dummy.matrix);
+    fillMesh.setMatrixAt(i, dummy.matrix);
+    if (postMesh && c.gatePosts) {
+      for (const gp of c.gatePosts) {
+        orientOnTerrain(dummy, gp.pos, gp.forward, 0, false);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        postMesh.setMatrixAt(postIdx++, dummy.matrix);
+      }
+    }
+  }
+  ringMesh.instanceMatrix.needsUpdate = true;
+  fillMesh.instanceMatrix.needsUpdate = true;
+  ringMesh.computeBoundingSphere();
+  fillMesh.computeBoundingSphere();
+  group.add(ringMesh, fillMesh);
+  if (postMesh) {
+    postMesh.instanceMatrix.needsUpdate = true;
+    postMesh.computeBoundingSphere();
+    group.add(postMesh);
+    return 3;
+  }
+  return 2;
+}
+
+function buildTownInstancedEntry(town) {
+  const group = new THREE.Group();
+  // Single merged spherical-surface mesh for Town plaza + N-S / E-W cross-streets (1 draw call).
+  const streetsData = buildTownStreetsData(planet.terrain, town);
+  const streetsMesh = new THREE.Mesh(buildBufferGeometryFromData(streetsData), townPadMat);
+  streetsMesh.receiveShadow = true;
+  streetsMesh.castShadow = false;
+  group.add(streetsMesh);
+
+  // Group all static Town props (buildings, trees, Yard fences, walkways, Customers) into InstancedMeshes.
+  const allProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
+  for (const c of town.customers ?? []) {
+    allProps.push(...c.fences, ...c.paths, c.customer);
+  }
+  let instancedCount = addInstancedPropsToGroup(group, allProps);
+  instancedCount += addDropOffMarkersToGroup(group, town.customers);
+
+  worldFeaturesGroup.add(group);
+  return { group, instancedCount };
+}
+
+function buildFarmhouseInstancedEntry(farm) {
+  const group = new THREE.Group();
+  const allProps = [
+    farm.house,
+    ...farm.fences,
+    ...farm.paths,
+    ...(farm.trees ?? []),
+    farm.customer,
+  ];
+  let instancedCount = addInstancedPropsToGroup(group, allProps);
+  instancedCount += addDropOffMarkersToGroup(group, [farm]);
   worldFeaturesGroup.add(group);
   return { group, instancedCount };
 }
@@ -872,8 +988,10 @@ function buildTownInstancedEntry(town) {
 function syncWorldFeatures(focusPos) {
   if (!planet.layout) return;
   if (townTemplatesDirty) {
-    for (const entry of streamedTowns.values()) disposeTownEntry(entry);
+    for (const entry of streamedTowns.values()) disposeFeatureEntry(entry);
     streamedTowns.clear();
+    for (const entry of streamedFarmhouses.values()) disposeFeatureEntry(entry);
+    streamedFarmhouses.clear();
     townTemplatesDirty = false;
   }
   const townLoad = CHUNK_LOAD_RADIUS + TOWN_PAD_RADIUS;
@@ -886,8 +1004,23 @@ function syncWorldFeatures(focusPos) {
         streamedTowns.set(town.id, buildTownInstancedEntry(town));
       }
     } else if (existing && dist > townDrop) {
-      disposeTownEntry(existing);
+      disposeFeatureEntry(existing);
       streamedTowns.delete(town.id);
+    }
+  }
+
+  const farmLoad = CHUNK_LOAD_RADIUS + 40;
+  const farmDrop = CHUNK_DROP_RADIUS + 40;
+  for (const farm of planet.layout.farmhouses ?? []) {
+    const dist = greatCircleDistance(focusPos, farm.center, planet.radius);
+    const existing = streamedFarmhouses.get(farm.id);
+    if (!existing && dist <= farmLoad) {
+      if (townTemplatesLoaded > 0) {
+        streamedFarmhouses.set(farm.id, buildFarmhouseInstancedEntry(farm));
+      }
+    } else if (existing && dist > farmDrop) {
+      disposeFeatureEntry(existing);
+      streamedFarmhouses.delete(farm.id);
     }
   }
 
@@ -909,18 +1042,41 @@ function syncWorldFeatures(focusPos) {
   }
 }
 
+function extractMergedTemplate(root, scale) {
+  const meshes = [];
+  root.traverse((o) => {
+    if (o.isMesh) meshes.push(o);
+  });
+  if (meshes.length === 0) return null;
+  const material = meshes[0].material;
+  // Only merge sub-meshes that share the primary material (e.g. blocky-characters
+  // single-atlas rigs); otherwise keep the primary mesh to avoid dropping materials.
+  const sameMatMeshes = meshes.filter((m) => m.material === material);
+  const toMerge = sameMatMeshes.length === meshes.length ? sameMatMeshes : [meshes[0]];
+  const geos = toMerge.map((o) => {
+    o.updateWorldMatrix(true, false);
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(o.matrixWorld);
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+        g.deleteAttribute(attr);
+      }
+    }
+    return g;
+  });
+  const geometry = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+  if (geos.length > 1) {
+    for (const g of geos) g.dispose();
+  }
+  return { geometry, material, scale };
+}
+
 for (const name of ALL_TOWN_PROP_ASSETS) {
   loadScaled(name, (gltf, scale) => {
     repairMaterials(gltf.scene);
-    let mesh = null;
-    gltf.scene.traverse((o) => {
-      if (!mesh && o.isMesh) mesh = o;
-    });
-    if (!mesh) return;
-    mesh.updateWorldMatrix(true, false);
-    const geometry = mesh.geometry.clone();
-    geometry.applyMatrix4(mesh.matrixWorld);
-    townPropTemplates.set(name, { geometry, material: mesh.material, scale });
+    const tpl = extractMergedTemplate(gltf.scene, scale);
+    if (!tpl) return;
+    townPropTemplates.set(name, tpl);
     townTemplatesLoaded++;
     townTemplatesDirty = true;
   }, `failed to load ${name}:`);
@@ -1120,8 +1276,10 @@ function frame(now) {
     if (driving) {
       const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, activeCar.stats, planet.radius, planet.terrain, { onRoad });
+      resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
     } else {
       stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius);
+      resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
       const jumpNow = cmd.jump;
       backend.clearJump();
       stepVertical(player, FIXED_DT, { jumpPressed: jumpNow });
@@ -1169,6 +1327,7 @@ function frame(now) {
       backend.clearAction();
       if (driving) {
         exitCarOnSphere(player, activeCar, planet.radius);
+        resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
         driving = false;
       } else {
         const nearby = findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius);
@@ -1371,11 +1530,19 @@ window.__game = {
   get townCount() { return planet.layout.towns.length; },
   get roadCount() { return planet.layout.roads.length; },
   get foundCarCount() { return planet.layout.foundCars.length; },
+  get customerCount() { return planet.layout.customers.length; },
+  get farmhouseCount() { return planet.layout.farmhouses.length; },
   get streamedTownCount() { return streamedTowns.size; },
+  get streamedFarmhouseCount() { return streamedFarmhouses.size; },
   get streamedRoadCount() { return streamedRoads.size; },
+  get inDropOffZone() {
+    if (driving) return false;
+    return planet.layout.customers.some((c) => isInDropOffZone(player.pos, c, planet.radius));
+  },
   get instancedPropMeshes() {
     let n = 0;
     for (const entry of streamedTowns.values()) n += entry.instancedCount;
+    for (const entry of streamedFarmhouses.values()) n += entry.instancedCount;
     return n;
   },
   sampleHeight: (pos) => sampleTerrainHeight(planet.terrain, pos),
