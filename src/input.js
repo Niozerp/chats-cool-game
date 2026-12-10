@@ -13,20 +13,7 @@
  *   action: boolean,
  *   jump: boolean,
  * }} GameCommands
- * @returns {GameCommands}
  */
-export function createGameCommands() {
-  return {
-    drive: { throttle: 0, steer: 0, handbrake: false },
-    walk: { moveX: 0, moveZ: 0 },
-    aimPoint: null,
-    aimYaw: null,
-    aimActive: false,
-    fire: false,
-    action: false,
-    jump: false,
-  };
-}
 
 /** Camera height and distance per Input backend and body state (ADR-0005). */
 export const CAMERA_PRESETS = {

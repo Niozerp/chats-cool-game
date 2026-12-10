@@ -26,6 +26,7 @@ export const GRIP_NORMAL = 5.0; // lateral decay rate (1/s)
 export const GRIP_DRIFT = 1.8; // reduced grip while sliding
 export const HANDBRAKE_GRIP_FACTOR = 0.5; // grip multiplier on gripDrift while Handbrake is held
 export const DRIFT_ENTER = 1.5; // lateral m/s that breaks grip
+export const HANDBRAKE_DRIFT_ENTER = 0.3; // lateral m/s that starts a Drift while Handbrake is held
 export const DRIFT_EXIT = 0.8; // lateral m/s where grip recovers
 export const DRIFT_MIN_SPEED = 4; // m/s below which a Car cannot start a Drift
 
@@ -159,9 +160,10 @@ export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   vl -= vl * Math.min(1, grip * dt);
 
   // Drift state hysteresis. Stationary cars can't drift.
-  if (handbrake && speed > DRIFT_MIN_SPEED) {
-    car.drifting = true;
-  } else if (!car.drifting && Math.abs(vl) > DRIFT_ENTER && speed > DRIFT_MIN_SPEED) {
+  const driftThreshold = handbrake ? HANDBRAKE_DRIFT_ENTER : DRIFT_ENTER;
+  if (speed <= DRIFT_MIN_SPEED) {
+    car.drifting = false;
+  } else if (!car.drifting && Math.abs(vl) > driftThreshold) {
     car.drifting = true;
   } else if (car.drifting && !handbrake && Math.abs(vl) < DRIFT_EXIT) {
     car.drifting = false;

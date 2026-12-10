@@ -203,6 +203,23 @@ describe('handbrake', () => {
     run(0.5, car, { throttle: 0, steer: 1, handbrake: true });
     expect(car.drifting).toBe(false);
   });
+
+  it('holding the handbrake while driving straight with no lateral slide does not drift', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0, handbrake: true });
+    expect(car.drifting).toBe(false);
+  });
+
+  it('coasting to a stop while still holding the handbrake clears the drift state', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0.4, handbrake: true });
+    expect(car.drifting).toBe(true);
+    run(10, car, { throttle: 0, steer: 0, handbrake: true });
+    expect(Math.hypot(car.vx, car.vz)).toBeLessThan(0.1);
+    expect(car.drifting).toBe(false);
+  });
 });
 
 describe('bounds', () => {

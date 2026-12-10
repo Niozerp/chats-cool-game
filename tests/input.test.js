@@ -1,21 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createGameCommands, cameraOffsetFor, CAMERA_PRESETS } from '../src/input.js';
-
-describe('createGameCommands', () => {
-  it('returns neutral shared game commands', () => {
-    const cmd = createGameCommands();
-    expect(cmd).toEqual({
-      drive: { throttle: 0, steer: 0, handbrake: false },
-      walk: { moveX: 0, moveZ: 0 },
-      aimPoint: null,
-      aimYaw: null,
-      aimActive: false,
-      fire: false,
-      action: false,
-      jump: false,
-    });
-  });
-});
+import { cameraOffsetFor, CAMERA_PRESETS } from '../src/input.js';
 
 describe('cameraOffsetFor', () => {
   it('gives the desktop camera greater height and distance than touch', () => {

@@ -61,7 +61,7 @@ export function findCarWheels(root) {
  */
 export function updateCarVisuals(carObj, wheels, car, input, dt) {
   if (!carObj) return;
-  const steer = input.steer ?? input.moveX ?? 0;
+  const steer = input.steer ?? 0;
   const speed = Math.hypot(car.vx, car.vz);
   const fwd = car.vx * Math.sin(car.heading) + car.vz * Math.cos(car.heading);
   const spin = (fwd / 0.35) * dt;
