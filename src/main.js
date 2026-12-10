@@ -1,346 +1,105 @@
-// Render shell: three.js scene, GLB loading, street layout, follow camera.
+// Render shell: three.js scene, GLB loading, test plain, follow camera.
 // All game rules live in the logic layer (src/); this file stays thin.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
-import { createInputState, keyboardBackend } from './input.js';
-import { touchBackend } from './touchControls.js';
-import { aimStickBackend } from './aimStick.js';
-import { desktopBackend } from './desktopControls.js';
-import { createPlayerState, stepPlayer, clampToBounds, HEALTH_MAX } from './player.js';
 import {
-  createCarState,
-  stepCar,
-  clampCarToBounds,
-  nearCar,
-  exitPosition,
-  carStatsForOwned,
+  cameraOffsetFor,
+  createInputSelector,
+  activeBackend as resolveActiveBackend,
+  recordInput,
+  setControlsSetting,
+  loadControlsSetting,
+  saveControlsSetting,
+} from './input.js';
+import { resolveGunAimOnSphere } from './aim.js';
+import { createTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
+import { aimStickBackend } from './aimStick.js';
+import {
+  createDesktopState,
+  desktopBackend,
+  stepDesktopState,
+  desktopToCommands,
+} from './desktopControls.js';
+import { createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
+import {
+  BASE_CAR_STATS,
+  createCarOnSphere,
+  stepCarOnSphere,
+  nearCarOnSphere,
+  exitPositionOnSphere,
 } from './carModel.js';
-import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT, clampGunArc } from './carModels.js';
-import { reticleWorldPoint, rayTargetHit } from './reticle.js';
+import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
+import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
   stepGun,
-  tryFire,
-  stepProjectiles,
-  detectHits,
-  AMMO_MAX,
-  RELOAD_TIME,
+  tryFireOnSphere,
+  stepProjectilesOnSphere,
+  detectHitsOnSphere,
 } from './gun.js';
+import { createMenuState, play, leavePlay } from './menus.js';
+import { createPlanet, planetDebugLine } from './planet.js';
 import {
-  createPuzzleState,
-  registerHit,
-  objectiveText,
-  applyGate,
-} from './puzzle.js';
+  sampleTerrainHeight,
+  sampleTerrainNormal,
+  terrainSurfacePoint,
+  updateChunkRing,
+  buildChunkGeometryData,
+} from './terrain.js';
 import {
-  HAND_LEVELS,
-  levelAreas,
-  validateLevel,
-  createProgress,
-  recordLevelFinished,
-  serializeProgress,
-  deserializeProgress,
-  createWorldState,
-  serializeWorld,
-  deserializeWorld,
-  advanceWorld,
-  respawnAfterFailure,
-  respawnSpawn,
-  applyGateReward,
-  knownLevels,
-  levelById,
-  continuationLevelId,
-} from './levels.js';
-import { createChainState, solveGate, isGateOpen, nextGateIndex } from './levelChains.js';
-import { createMenuState, startLevel, leaveLevel, completeLevel, openLevelSelect, gridEntries } from './menus.js';
+  normalize,
+  surfacePoint,
+  localFrame,
+  rotateInTangentPlane,
+  moveOnSphere,
+  greatCircleDistance,
+  signedTangentAngle,
+  horizonDistance,
+  intersectSphereRay,
+} from './sphere.js';
 import { computePixelRatio } from './mobile.js';
-import { groupForMerge } from './staticBatch.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { roadTilesForLayout } from './levelLayouts.js';
-import { stepVertical } from './ramps.js';
-import { storyForLevel } from './story.js';
-import {
-  createRichPuzzleState,
-  stepRichPuzzle,
-  hitPuzzleNode,
-  breakPuzzleCrate,
-  updateRichPuzzlePosition,
-  richObjectiveText,
-} from './puzzleTypes.js';
 import { createSoundEngine } from './audio.js';
-import { createCharacterAnimator, findCarWheels, updateCarVisuals, makeLabelSprite } from './animations.js';
+import { createCharacterAnimator, findCarWheels, updateCarVisuals } from './animations.js';
 import { createParticleSystem } from './effects.js';
-import {
-  STATS_STORAGE_KEY,
-  createStatsRecord,
-  createRunStats,
-  serializeStats,
-  deserializeStats,
-  stepLevelTimer,
-  recordShotFired,
-  recordShotHit,
-  isOnRoad,
-  hitStaticProp,
-  stepDrivingStats,
-  recordLevelCompletion,
-  averageCompletionTime,
-  accuracyPercent,
-  onRoadPercent,
-  drivingScore,
-  formatTime,
-} from './stats.js';
 
 const FIXED_DT = 1 / 60;
 
-// Level loading (tickets #14/#16/#20): every Level plays through the same
-// data-driven path. A Level is normalized to a list of Areas (a chain
-// Level's Spine plus optional Side Area; a single-Area Level is a list of
-// one), and the shell rebuilds the world group when a Level starts - it
-// never knows whether a Level was authored as a single Area or a chain.
-// Level progress lives in the pure levels module; the shell only reads and
-// writes the stored string in local storage.
-let level = HAND_LEVELS[0];
-let areas = levelAreas(level);
-let areaConfig = areas[0].config; // boot spawns come from the first Area
-let bounds = areas[0].layout.bounds;
-let boundsList = [bounds]; // per-Area playable bounds, same order as `areas`
-let targetsList = [areas[0].layout.targets]; // per-Area shootable targets
-const PROGRESS_KEY = 'chat-cool-game-progress-v1';
-let progress = deserializeProgress(localStorage.getItem(PROGRESS_KEY) ?? '');
-
-// World persistence (ticket #25): Seed plus owned Cars plus solved Gates -
-// the whole world (seed + continuation position) survives a reload and
-// replays deterministically. The chain is generated on demand from the
-// persisted seed; no eager level list exists.
-const WORLD_KEY = 'chat-cool-game-world-v1';
-let world = deserializeWorld(localStorage.getItem(WORLD_KEY) ?? '');
-
-function saveWorld() {
-  localStorage.setItem(WORLD_KEY, serializeWorld(world));
+// The world Play opens (ADR-0004, ticket #43): a seeded hilly spherical Planet
+// of radius 1,500 m, generated fresh from a new Seed on every Run.
+function freshSeed() {
+  return (Math.floor(Math.random() * 0x100000000) >>> 0);
 }
-
-// The chain index of the level currently being played (0 = hand tutorial,
-// >= 1 = generated), so completion can advance the world position.
-let currentLevelIndex = 0;
-
-function levelsList() {
-  // The record/list functions need the current level present even when the
-  // world has not advanced past it yet - plus the next chain step so the
-  // complete screen's Next button resolves after the world advances.
-  const known = knownLevels(world);
-  const next = levelById(world, continuationLevelId(world, progress));
-  const list = next && !known.some((l) => l.id === next.id) ? [...known, next] : known;
-  return list.some((l) => l.id === level.id) ? list : [...list, level];
-}
-
-function saveProgress() {
-  localStorage.setItem(PROGRESS_KEY, serializeProgress(progress));
-}
-
-// Player performance stats (speed, accuracy, driving score), persisted in localStorage.
-let stats = deserializeStats(localStorage.getItem(STATS_STORAGE_KEY) ?? '');
-let runStats = createRunStats();
-let statsOpen = false;
-let lastStatsSaveS = 0;
-
-function saveStats() {
-  localStorage.setItem(STATS_STORAGE_KEY, serializeStats(stats));
-}
+let planet = createPlanet({ seed: freshSeed() });
 
 // Menus (ticket #15): the screen machine is pure (src/menus.js); the shell
-// renders the DOM overlays and forwards clicks. The sim only steps while a
-// Level is being played.
+// renders the DOM overlays and forwards clicks. The sim only steps while
+// the test plain is being played.
 let menu = createMenuState();
 const titleEl = document.getElementById('title-screen');
-const selectEl = document.getElementById('level-select');
-const gridEl = document.getElementById('level-grid');
 const leaveEl = document.getElementById('leave-level');
-const completeEl = document.getElementById('level-complete');
 
 function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
-  selectEl.hidden = menu.screen !== 'select';
   leaveEl.hidden = menu.screen !== 'playing';
-  completeEl.hidden = menu.screen !== 'complete';
-  if (menu.screen === 'select') {
-    gridEl.textContent = '';
-    // Grid entries come from the levels module's progress record (persisted
-    // in local storage), so locked/completed states survive a reload. The
-    // grid lists the previously generated levels (ticket #25).
-    for (const entry of gridEntries(knownLevels(world), progress)) {
-      const btn = document.createElement('button');
-      btn.textContent =
-        entry.status === 'locked' ? `${entry.title} (Locked)`
-        : entry.status === 'completed' ? `${entry.title} (Completed)`
-        : entry.title;
-      btn.disabled = !entry.startable;
-      btn.addEventListener('click', () => startLevelById(entry.id));
-      gridEl.appendChild(btn);
-    }
-  }
 }
 
-function startLevelById(levelId) {
-  // Generated levels are looked up (and generated) on demand from the
-  // persisted world seed (ticket #25); hand levels come from HAND_LEVELS.
-  const next = levelById(world, levelId);
-  if (!next) return; // grid entries are derived from the world, so unknown ids never come from UI
-  menu = startLevel(menu, levelId);
-  level = next;
-  currentLevelIndex = levelId === 'level-1' ? 0 : Number(levelId.slice('level-'.length)) - 1;
-  applyLevel(next);
+// Play opens a freshly seeded hilly Planet (ticket #43): new Seed per Run,
+// terrain rebuilt, bodies reset to their spawns On foot.
+function playPlanet() {
+  menu = play(menu);
+  planet = createPlanet({ seed: freshSeed() });
+  applyPlanet();
   renderMenu();
 }
 
-// The one Play action (ticket #25): continues the infinite chain exactly
-// where the persisted world left off - no menu fiddling.
-function playContinuation() {
-  startLevelById(continuationLevelId(world, progress));
-}
-
-document.getElementById('play').addEventListener('click', () => {
-  playContinuation();
-});
-// The grid stays reachable from the title: replay any previously generated
-// Level on demand (ticket #25).
-document.getElementById('open-level-select').addEventListener('click', () => {
-  menu = openLevelSelect(menu);
-  renderMenu();
-});
+document.getElementById('play').addEventListener('click', playPlanet);
 leaveEl.addEventListener('click', () => {
-  saveStats();
-  closeStats();
-  menu = leaveLevel(menu);
+  menu = leavePlay(menu);
   renderMenu();
 });
-// Level-complete buttons (ticket #17). Next starts the unlocked next Level
-// (id held by the pure completeLevel transition); Level Select returns to
-// the grid, whose completed markers come from the persisted record.
-document.getElementById('next-level').addEventListener('click', () => {
-  if (menu.screen === 'complete' && menu.nextLevelId) startLevelById(menu.nextLevelId);
-});
-document.getElementById('to-level-select').addEventListener('click', () => {
-  menu = openLevelSelect(menu);
-  renderMenu();
-});
-const newSeedBtn = document.getElementById('new-seed');
-if (newSeedBtn) {
-  newSeedBtn.addEventListener('click', () => {
-    world = createWorldState(`world-${Math.random().toString(36).slice(2, 8)}`);
-    progress = createProgress();
-    ownedCars = 0;
-    carStats = carStatsForOwned(0);
-    applyCarModel(); // back to the Starter body (ticket #31)
-    saveWorld();
-    saveProgress();
-    menu = openLevelSelect(menu);
-    renderMenu();
-  });
-}
-const storyBannerEl = document.getElementById('story-banner');
-const completeStoryEl = document.getElementById('complete-story');
-const completeStatsEl = document.getElementById('complete-stats');
-const levelTimerEl = document.getElementById('level-timer');
-const statsModalEl = document.getElementById('stats-modal');
-const statRunBarEl = document.getElementById('stat-run-bar');
-const statAvgTimeEl = document.getElementById('stat-avg-time');
-const statTimeSubEl = document.getElementById('stat-time-sub');
-const statAccuracyEl = document.getElementById('stat-accuracy');
-const statAccuracySubEl = document.getElementById('stat-accuracy-sub');
-const statDrivingEl = document.getElementById('stat-driving');
-const statDrivingSubEl = document.getElementById('stat-driving-sub');
 
-function formatPct(val, decimals = 0) {
-  if (val === null || val === undefined) return '—';
-  return `${decimals > 0 ? val.toFixed(decimals) : Math.round(val)}%`;
-}
-
-function renderStatsModal() {
-  if (!statsModalEl) return;
-  const avg = averageCompletionTime(stats);
-  const accPct = accuracyPercent(stats);
-  const drvScore = drivingScore(stats);
-  const roadPct = onRoadPercent(stats);
-  if (statAvgTimeEl) statAvgTimeEl.textContent = formatTime(avg);
-  if (statTimeSubEl) {
-    const n = stats.levelsCompleted;
-    const cleared = `${n} level${n === 1 ? '' : 's'} cleared`;
-    statTimeSubEl.textContent =
-      stats.bestCompletionTime !== null
-        ? `${cleared} · Best: ${formatTime(stats.bestCompletionTime)}`
-        : cleared;
-  }
-  if (statAccuracyEl) statAccuracyEl.textContent = formatPct(accPct, 1);
-  if (statAccuracySubEl) statAccuracySubEl.textContent = `${stats.shotsHit} / ${stats.shotsFired} hits`;
-  if (statDrivingEl) statDrivingEl.textContent = formatPct(drvScore, 0);
-  if (statDrivingSubEl) {
-    statDrivingSubEl.textContent =
-      roadPct === null && stats.collisions === 0
-        ? 'No driving yet'
-        : `On-road ${formatPct(roadPct, 0)} · ${stats.collisions} collision${stats.collisions === 1 ? '' : 's'}`;
-  }
-  if (statRunBarEl) {
-    if (menu.screen === 'playing') {
-      const rAcc = formatPct(accuracyPercent(runStats), 1);
-      const rDrv = formatPct(drivingScore(runStats), 0);
-      statRunBarEl.textContent = `Current Level — Time: ${formatTime(runStats.elapsed)} · Accuracy: ${rAcc} · Driving: ${rDrv}`;
-      statRunBarEl.hidden = false;
-    } else {
-      statRunBarEl.hidden = true;
-    }
-  }
-}
-
-function openStats() {
-  statsOpen = true;
-  saveStats();
-  if (document.pointerLockElement) document.exitPointerLock?.();
-  renderStatsModal();
-  if (statsModalEl) statsModalEl.hidden = false;
-}
-
-function closeStats() {
-  statsOpen = false;
-  if (statsModalEl) statsModalEl.hidden = true;
-}
-
-function toggleStats() {
-  if (statsOpen) closeStats();
-  else openStats();
-}
-
-const statsBtn = document.getElementById('stats-btn');
-if (statsBtn) statsBtn.addEventListener('click', openStats);
-for (const btn of document.querySelectorAll('.open-stats')) {
-  btn.addEventListener('click', openStats);
-}
-const closeStatsBtn = document.getElementById('close-stats');
-if (closeStatsBtn) closeStatsBtn.addEventListener('click', closeStats);
-const resetStatsBtn = document.getElementById('reset-stats');
-if (resetStatsBtn) {
-  resetStatsBtn.addEventListener('click', () => {
-    stats = createStatsRecord();
-    runStats = createRunStats();
-    if (levelTimerEl) levelTimerEl.textContent = formatTime(0);
-    saveStats();
-    renderStatsModal();
-  });
-}
-addEventListener('keydown', (e) => {
-  if (e.code === 'Tab') {
-    e.preventDefault();
-    toggleStats();
-  } else if (e.code === 'Escape' && statsOpen) {
-    closeStats();
-  }
-});
-
-let storyHideAt = 0;
-if (storyBannerEl) {
-  storyBannerEl.addEventListener('click', () => { storyBannerEl.hidden = true; });
-}
 const sfx = createSoundEngine();
 const muteBtn = document.getElementById('mute-btn');
 if (muteBtn) {
@@ -353,27 +112,16 @@ addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 addEventListener('keydown', () => sfx.unlock(), { once: true });
 renderMenu();
 
-// Every Level's data fails loudly with named errors if it is bad (tickets
-// #5/#16/#20/#25): full Level validation (chain Levels included) at boot,
-// for the known levels plus the continuation level the Play action serves.
-for (const lvl of [...knownLevels(world), levelById(world, continuationLevelId(world, progress))]) {
-  const levelErrors = validateLevel(lvl);
-  if (levelErrors.length > 0) {
-    throw new Error(`invalid level ${lvl.id}:\n${levelErrors.join('\n')}`);
-  }
-}
-
+// The Planet's palette: daytime sky over grass. Fog ends at the geometric
+// horizon (updated each frame from camera altitude and Planet radius).
+const PLANET_SKY_COLOR = 0x87ceeb;
+const PLANET_GROUND_COLOR = '#7aa35c';
+const INITIAL_HORIZON = horizonDistance(8, planet.radius);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87ceeb); // daytime sky
-scene.fog = new THREE.Fog(0x87ceeb, 60, 140);
+scene.background = new THREE.Color(PLANET_SKY_COLOR);
+scene.fog = new THREE.Fog(PLANET_SKY_COLOR, INITIAL_HORIZON * 0.45, INITIAL_HORIZON);
 
-// Per-Level world content (ticket #16): everything a Level defines lives in
-// this group so switching Levels clears it wholesale.
-const worldGroup = new THREE.Group();
-scene.add(worldGroup);
-let levelGen = 0; // generation counter; stale async loads are dropped
-
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 300);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 500);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(computePixelRatio(devicePixelRatio));
@@ -383,10 +131,13 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 
 // Daytime lighting: sun + soft sky fill. Shadow budget (ticket #6): one
-// directional light, 1024px map, tight 80x80m frustum covering just the
-// street - the cheapest shadow setup that still reads at street scale.
+// directional light with a 1024px map in a tight 90 m box - the cheapest
+// shadow setup that still reads at street scale.
 const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
-sun.position.set(30, 50, 20);
+// Where the sun sits relative to the point it lights. Fixed, so the shadow
+// camera keeps one orientation and the texel snapping below holds.
+const SUN_OFFSET = new THREE.Vector3(30, 50, 20);
+sun.position.copy(SUN_OFFSET);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -45;
@@ -397,7 +148,61 @@ sun.shadow.camera.far = 150;
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
 scene.add(sun);
-scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0));
+scene.add(sun.target); // the shadow rig below moves it every frame
+const hemiLight = new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0);
+scene.add(hemiLight);
+
+// Reusable scratch vectors/matrix for placing objects in the local ground frame.
+const _up = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _left = new THREE.Vector3();
+const _basis = new THREE.Matrix4();
+const SHADOW_TEXEL_SIZE = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+const shadowRight = new THREE.Vector3();
+const shadowUp = new THREE.Vector3();
+
+function setSurfaceQuaternion(obj, surfaceUp, forward) {
+  const frame = localFrame(surfaceUp, forward);
+  _left.set(-frame.right.x, -frame.right.y, -frame.right.z);
+  _up.set(frame.up.x, frame.up.y, frame.up.z);
+  _fwd.set(frame.forward.x, frame.forward.y, frame.forward.z);
+  _basis.makeBasis(_left, _up, _fwd);
+  obj.quaternion.setFromRotationMatrix(_basis);
+}
+
+function orientOnTerrain(obj, pos, forward, altitude = 0, alignToSlope = false) {
+  const pt = terrainSurfacePoint(planet.terrain, pos, altitude);
+  obj.position.set(pt.x, pt.y, pt.z);
+  const up = alignToSlope ? sampleTerrainNormal(planet.terrain, pos) : pos;
+  setSurfaceQuaternion(obj, up, forward);
+}
+
+// Keep daytime sun, shadow texel snapping, and sky fill aligned to the player's
+// local up everywhere on the sphere using a smoothly parallel-transported
+// reference forward so light never flips at poles.
+let sunRefForward = { ...planet.playerSpawn.forward };
+function updateShadowRig(focus) {
+  const frame = localFrame(focus.pos, sunRefForward);
+  sunRefForward = frame.forward;
+  const pt = terrainSurfacePoint(planet.terrain, focus.pos, 0);
+  const sx = frame.up.x * SUN_OFFSET.y + frame.forward.x * SUN_OFFSET.z - frame.right.x * SUN_OFFSET.x;
+  const sy = frame.up.y * SUN_OFFSET.y + frame.forward.y * SUN_OFFSET.z - frame.right.y * SUN_OFFSET.x;
+  const sz = frame.up.z * SUN_OFFSET.y + frame.forward.z * SUN_OFFSET.z - frame.right.z * SUN_OFFSET.x;
+  sun.target.position.set(pt.x, pt.y, pt.z);
+  sun.position.set(pt.x + sx, pt.y + sy, pt.z + sz);
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+  sun.shadow.updateMatrices(sun);
+  shadowRight.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 0);
+  shadowUp.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 1);
+  const r = sun.target.position.dot(shadowRight);
+  const u = sun.target.position.dot(shadowUp);
+  const snapR = Math.round(r / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - r;
+  const snapU = Math.round(u / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - u;
+  sun.target.position.addScaledVector(shadowRight, snapR).addScaledVector(shadowUp, snapU);
+  sun.position.set(sun.target.position.x + sx, sun.target.position.y + sy, sun.target.position.z + sz);
+  hemiLight.position.set(frame.up.x, frame.up.y, frame.up.z);
+}
 
 // Environment (ticket #9): a gradient sky-to-ground equirect baked through
 // PMREM gives every standard material real ambient/sky response, so lit vs
@@ -477,25 +282,6 @@ function surfaceTexFor(matName, hexColor) {
   return tex;
 }
 
-const ringEnergyTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = '#dddddd';
-  for (let i = 0; i < 128; i += 16) {
-    ctx.fillRect(i, 0, 8, 128);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 2);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-})();
-
 // Kenney kits ship flat colormap materials; the character kit in particular
 // is marked unlit (KHR_materials_unlit), which GLTFLoader renders as
 // MeshBasicMaterial - it ignored the sun entirely and read as flat (ticket
@@ -526,12 +312,14 @@ function repairMaterials(root) {
   });
 }
 
-// Ground detail (ticket #9): procedural noise texture cached per biome ground
-// color, so every biome (grass, raceway turf, snow) has a rich textured ground
-// that stretches seamlessly across the full level.
+// Ground detail (ticket #9): procedural noise texture cached per ground
+// color and tile count. `tiles` is how many times the texture repeats across
+// the ground it is mapped on, so the detail stays the same size whatever
+// the ground's extent.
 const groundTexCache = new Map();
-function groundTexFor(hexColor) {
-  if (groundTexCache.has(hexColor)) return groundTexCache.get(hexColor);
+function groundTexFor(hexColor, tiles = 48) {
+  const key = `${hexColor}|${tiles}`;
+  if (groundTexCache.has(key)) return groundTexCache.get(key);
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
@@ -556,108 +344,248 @@ function groundTexFor(hexColor) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(48, 48);
+  tex.repeat.set(tiles, tiles);
   tex.colorSpace = THREE.SRGBColorSpace;
-  groundTexCache.set(hexColor, tex);
+  groundTexCache.set(key, tex);
   return tex;
 }
-const groundMat = new THREE.MeshStandardMaterial({ map: groundTexFor('#7aa35c'), roughness: 1, metalness: 0 });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundMat);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
+// Streaming hilly spherical terrain (ADR-0004, ticket #43): cube-sphere chunks
+// built in a ring well past the fog horizon and dropped behind, sharing one
+// triplanar-textured grass material with subtle elevation vertex shading.
+const GROUND_TILE_SCALE = 48 / 320; // same detail density as the flat plain
+const groundMat = new THREE.MeshStandardMaterial({
+  map: groundTexFor(PLANET_GROUND_COLOR, 1),
+  vertexColors: true,
+  roughness: 1,
+  metalness: 0,
+});
+groundMat.onBeforeCompile = (shader) => {
+  shader.uniforms.uTileScale = { value: GROUND_TILE_SCALE };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vPlanetWorldPos;`)
+    .replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+vPlanetWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vPlanetWorldPos;
+uniform float uTileScale;`)
+    .replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+        vec3 triN = abs(normalize(vPlanetWorldPos));
+        vec3 triW = pow(triN, vec3(4.0));
+        triW /= max(triW.x + triW.y + triW.z, 1e-5);
+        vec4 tx = texture2D(map, vPlanetWorldPos.zy * uTileScale);
+        vec4 ty = texture2D(map, vPlanetWorldPos.xz * uTileScale);
+        vec4 tz = texture2D(map, vPlanetWorldPos.xy * uTileScale);
+        diffuseColor *= tx * triW.x + ty * triW.y + tz * triW.z;
+      #endif`,
+    );
+};
+const terrainGroup = new THREE.Group();
+scene.add(terrainGroup);
+const chunkMeshes = new Map();
+let activeChunkIds = new Set();
+let pendingChunkQueue = [];
+let lastChunkUpdatePos = null;
+const CHUNK_BUILD_BUDGET_PER_FRAME = 1;
+const CHUNK_REQUERY_DISTANCE = 12;
 
-// Procedural textures for gates and stunt ramps so no world geometry is untextured.
-const gateTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#ffbb00';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = '#332200';
-  for (let i = -128; i < 256; i += 32) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + 16, 0);
-    ctx.lineTo(i - 112, 128);
-    ctx.lineTo(i - 128, 128);
-    ctx.closePath();
-    ctx.fill();
+function clearTerrainChunks() {
+  for (const mesh of chunkMeshes.values()) {
+    terrainGroup.remove(mesh);
+    mesh.geometry.dispose();
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-})();
-const rampTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#444850';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = '#ffaa22';
-  ctx.fillRect(0, 0, 14, 128);
-  ctx.fillRect(114, 0, 14, 128);
-  ctx.strokeStyle = '#ffdd33';
-  ctx.lineWidth = 10;
-  for (const y of [28, 68, 108]) {
-    ctx.beginPath();
-    ctx.moveTo(28, y + 14);
-    ctx.lineTo(64, y - 14);
-    ctx.lineTo(100, y + 14);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-})();
-const rampMat = new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.75, metalness: 0.05 });
+  chunkMeshes.clear();
+  activeChunkIds = new Set();
+  pendingChunkQueue = [];
+  lastChunkUpdatePos = null;
+}
 
-// Input: both backends write one shared state
-const input = createInputState();
-keyboardBackend(input);
+function buildChunkMesh(id) {
+  const data = buildChunkGeometryData(planet.terrain, id);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  geo.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo, groundMat);
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  terrainGroup.add(mesh);
+  chunkMeshes.set(id, mesh);
+}
+
+function syncTerrainChunks(pos, immediate = false) {
+  if (immediate || !lastChunkUpdatePos || greatCircleDistance(lastChunkUpdatePos, pos, planet.radius) >= CHUNK_REQUERY_DISTANCE) {
+    const { active, toLoad, toDrop } = updateChunkRing(activeChunkIds, pos, planet.radius);
+    activeChunkIds = active;
+    lastChunkUpdatePos = { ...pos };
+    if (toDrop.length > 0) {
+      const dropSet = new Set(toDrop);
+      pendingChunkQueue = pendingChunkQueue.filter((id) => !dropSet.has(id));
+      for (const id of toDrop) {
+        const mesh = chunkMeshes.get(id);
+        if (mesh) {
+          terrainGroup.remove(mesh);
+          mesh.geometry.dispose();
+          chunkMeshes.delete(id);
+        }
+      }
+    }
+    for (const id of toLoad) {
+      if (!chunkMeshes.has(id)) pendingChunkQueue.push(id);
+    }
+  }
+  if (pendingChunkQueue.length === 0) return;
+  const budget = immediate ? pendingChunkQueue.length : CHUNK_BUILD_BUDGET_PER_FRAME;
+  let built = 0;
+  while (pendingChunkQueue.length > 0 && built < budget) {
+    const id = pendingChunkQueue.shift();
+    if (activeChunkIds.has(id) && !chunkMeshes.has(id)) {
+      buildChunkMesh(id);
+      built++;
+    }
+  }
+}
+
+
+// Input backends (ADR-0005, tickets #40/#41): Touch and Desktop own separate
+// state objects and map into shared game commands. No input state is shared.
+const desktopState = createDesktopState();
+const touchState = createTouchState();
+const inputSelector = createInputSelector({
+  initialCoarse: matchMedia('(pointer: coarse)').matches,
+  setting: loadControlsSetting(),
+});
+let activeBackend = resolveActiveBackend(inputSelector);
+const controlsOptionEls = Array.from(document.querySelectorAll('[data-controls-mode]'));
+
+function syncBackendUi() {
+  activeBackend = resolveActiveBackend(inputSelector);
+  document.body.dataset.inputBackend = activeBackend;
+  document.body.dataset.controlsSetting = inputSelector.setting;
+  for (const btn of controlsOptionEls) {
+    const selected = btn.dataset.controlsMode === inputSelector.setting;
+    btn.classList.toggle('active', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  }
+}
+function onInputActivity(kind) {
+  recordInput(inputSelector, kind);
+  syncBackendUi();
+}
+function applyControlsSetting(mode) {
+  setControlsSetting(inputSelector, mode);
+  saveControlsSetting(inputSelector.setting);
+  syncBackendUi();
+}
+// In Auto mode, mouse clicks on touch controls belong to Desktop (switching
+// backends cleanly without mutating touchState); forced Touch accepts mouse.
+function acceptTouchPointer(e) {
+  return !e.pointerType || e.pointerType !== 'mouse' || inputSelector.setting === 'touch';
+}
+syncBackendUi();
+
+for (const btn of controlsOptionEls) {
+  btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  btn.addEventListener('click', () => applyControlsSetting(btn.dataset.controlsMode));
+}
+// Allow touch on the viewport to switch back to Touch even while Desktop hides touch overlays.
+addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') onInputActivity('touch');
+});
+
+desktopBackend(desktopState, renderer.domElement, globalThis, {
+  onActivity: () => onInputActivity('desktop'),
+});
 const stickEl = document.getElementById('stick');
-if (stickEl) touchBackend(input, stickEl);
+if (stickEl) {
+  touchBackend(touchState, stickEl, globalThis, {
+    acceptPointer: acceptTouchPointer,
+    onActivity: () => onInputActivity('touch'),
+  });
+}
+const driftEl = document.getElementById('drift');
+if (driftEl) {
+  handbrakeButtonBackend(touchState, driftEl, globalThis, {
+    acceptPointer: acceptTouchPointer,
+    onActivity: () => onInputActivity('touch'),
+    onChange: (active) => driftEl.classList.toggle('active', active),
+  });
+}
 
-// Desktop pointer-lock backend (ticket #10): writes aim deltas and mouse
-// fire into the same shared state. Click the canvas to lock, Esc releases;
-// WASD/Space come from the keyboard backend above.
-const desktop = desktopBackend(input, renderer.domElement);
-const AIM_SENS = 0.0025; // radians per pixel of mouse travel
+const aimRaycaster = new THREE.Raycaster();
+const aimNdc = new THREE.Vector2();
+function updateDesktopAimPoint() {
+  if (!desktopState.cursorMoved) return;
+  aimNdc.set(desktopState.cursorNdcX, desktopState.cursorNdcY);
+  aimRaycaster.setFromCamera(aimNdc, camera);
+  const focusPos = driving ? car.pos : player.pos;
+  const baseR = planet.radius + sampleTerrainHeight(planet.terrain, focusPos);
+  let hit = intersectSphereRay(aimRaycaster.ray.origin, aimRaycaster.ray.direction, baseR);
+  if (hit) {
+    const refinedR = planet.radius + sampleTerrainHeight(planet.terrain, normalize(hit));
+    hit = intersectSphereRay(aimRaycaster.ray.origin, aimRaycaster.ray.direction, refinedR) ?? hit;
+  }
+  desktopState.aimPoint = hit;
+}
 
-// Spawns come from the area config (ticket #5), not hardcoded numbers.
-const player = createPlayerState(areaConfig.playerSpawn.x, areaConfig.playerSpawn.z, 0);
+// Per-backend adapter table so frame() reads shared commands instead of
+// branching on activeBackend and mutating backend state directly.
+const inputBackends = {
+  desktop: {
+    preFrame: updateDesktopAimPoint,
+    step: (dt) => stepDesktopState(desktopState, dt),
+    commands: () => desktopToCommands(desktopState),
+    clearAction: () => { desktopState.action = false; },
+    clearJump: () => {},
+    followHeadingOnFoot: false,
+    showActionButton: false,
+  },
+  touch: {
+    preFrame: () => {},
+    step: () => {},
+    commands: () => touchToCommands(touchState),
+    clearAction: () => { touchState.action = false; },
+    clearJump: () => { touchState.jump = false; },
+    followHeadingOnFoot: true,
+    showActionButton: true,
+  },
+};
+
+// Spawns come from the Planet's definition (src/planet.js).
+const player = createPlayerOnSphere(planet.playerSpawn.pos, planet.playerSpawn.forward);
 let playerObj = null;
-let viewYaw = 0;
+let viewForward = { ...planet.playerSpawn.forward };
 
-// The car sits by the roadside; the player starts on foot (ticket #3).
-const car = createCarState(areaConfig.carSpawn.x, areaConfig.carSpawn.z, 0);
+// The Car waits a short walk ahead of the player, who starts On foot.
+const car = createCarOnSphere(planet.carSpawn.pos, planet.carSpawn.forward);
 let carObj = null;
 let driving = false;
-// Owned-Car progression (ticket #23): solving a Spine Gate that carries a
-// `gateReward` earns that Car - a stat variant of one of the three
-// archetypes (carModel.js). The earned stats take over the driven car
-// immediately. Persistence (ticket #25): the count is seeded from the
-// persisted world at boot, so earned Cars survive a reload.
-let ownedCars = world.ownedCars;
-let carStats = carStatsForOwned(ownedCars);
-let carToastUntil = 0; // seconds-timestamp while an earned-Car toast shows
+// The plain always runs the Starter Car.
+const carStats = BASE_CAR_STATS;
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
+  if (!acceptTouchPointer(e)) return;
   e.preventDefault();
-  input.action = true;
+  if (e.pointerType === 'mouse') e.stopPropagation();
+  onInputActivity('touch');
+  touchState.action = true;
 });
 const jumpEl = document.getElementById('jump');
 if (jumpEl) {
   jumpEl.addEventListener('pointerdown', (e) => {
+    if (!acceptTouchPointer(e)) return;
     e.preventDefault();
-    input.jump = true;
+    if (e.pointerType === 'mouse') e.stopPropagation();
+    onInputActivity('touch');
+    touchState.jump = true;
   });
 }
 const stickKnobEl = document.getElementById('stick-knob');
@@ -670,7 +598,9 @@ const aimZoneEl = document.getElementById('aim-zone');
 const aimBaseEl = document.getElementById('aim-base');
 const aimKnobEl = document.getElementById('aim-knob');
 if (aimZoneEl) {
-  aimStickBackend(input, aimZoneEl, globalThis, {
+  aimStickBackend(touchState, aimZoneEl, globalThis, {
+    acceptPointer: acceptTouchPointer,
+    onActivity: () => onInputActivity('touch'),
     onPlace(x, y) {
       if (aimBaseEl) {
         aimBaseEl.style.left = `${x - 62}px`;
@@ -688,17 +618,34 @@ if (aimZoneEl) {
   });
 }
 
-// The always-live gun (ticket #4). Pose comes from the active body: on foot
-// the player heading, from the car the car heading (drift angle shapes shots).
+// The always-live gun (ticket #4).
 const gun = createGunState();
 const shots = [];
 const shotMeshes = new Map(); // projectile -> bolt mesh
-// Touch aim state (ticket #33): last absolute aim yaw and whether the aim
-// stick has ever been used (touch devices only).
-let touchAimYaw = 0;
-let touchAimSeen = false;
-// Live shootable targets for the reticle highlight preview (ticket #33).
-let liveTargets = [];
+// Placeholder targets on the Planet around the start until Zombies exist.
+let liveTargets = planet.targets;
+const targetGroup = new THREE.Group();
+{
+  const postGeo = new THREE.CylinderGeometry(0.45, 0.55, 1.5, 10);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.85, metalness: 0 });
+  const capGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.22, 10);
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, metalness: 0 });
+  for (const t of planet.targets) {
+    const holder = new THREE.Group();
+    const post = new THREE.Mesh(postGeo, postMat);
+    post.position.set(0, 0.75, 0);
+    post.castShadow = false;
+    post.receiveShadow = true;
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.set(0, 1.6, 0);
+    cap.castShadow = false;
+    holder.add(post, cap);
+    const frame = localFrame(t.pos);
+    orientOnTerrain(holder, t.pos, frame.forward, 0, false);
+    targetGroup.add(holder);
+  }
+}
+scene.add(targetGroup);
 const reticleEl = document.getElementById('reticle');
 // Blaster bolt (ticket #28): an elongated energy bolt aligned along its
 // travel direction, sized to read as a blaster shot at mobile scale. One
@@ -720,60 +667,31 @@ const boltMat = new THREE.MeshBasicMaterial({ color: 0x7dff5a });
 const MUZZLE_LOCAL_X = 0.22;
 const MUZZLE_LOCAL_Z = 0.73;
 const MUZZLE_HEIGHT = 0.9;
-function muzzleOrigin() {
-  const c = Math.cos(player.heading);
-  const s = Math.sin(player.heading);
-  return {
-    x: player.x + MUZZLE_LOCAL_X * c + MUZZLE_LOCAL_Z * s,
-    z: player.z - MUZZLE_LOCAL_X * s + MUZZLE_LOCAL_Z * c,
-  };
+function muzzleOriginOnSphere() {
+  const frame = localFrame(player.pos, player.forward);
+  // Local +x is up x forward = -right; local +z is forward.
+  return moveOnSphere(
+    player.pos,
+    {
+      x: -frame.right.x * MUZZLE_LOCAL_X + frame.forward.x * MUZZLE_LOCAL_Z,
+      y: -frame.right.y * MUZZLE_LOCAL_X + frame.forward.y * MUZZLE_LOCAL_Z,
+      z: -frame.right.z * MUZZLE_LOCAL_X + frame.forward.z * MUZZLE_LOCAL_Z,
+    },
+    planet.radius,
+  );
 }
-const targetObjs = new Map(); // layout target -> { obj, respawnAt }
 
-// Gate puzzles (ticket #5/#20): logic lives in puzzle.js/levelChains.js,
-// the shell only renders the color-coded pieces and reports hits into the
-// per-Area puzzle states. One puzzle, one gate and one red ring per Area;
-// a solved Gate stays open for the rest of the Level (free backtracking).
-let puzzles = [createPuzzleState()]; // one per Area, same order as `areas`
-let richPuzzles = []; // per Area: rich puzzle state or null
-let richVisuals = []; // per Area: { nodes: [{mesh, ring}], crates: [{obj}], jumpRing, pickupObj, dropRing }
-let levelRamps = []; // all RampSpec in current level
-let npcAnimators = []; // AnimationMixers for story NPCs
-let currentStory = storyForLevel(0, world.seed);
-let puzzleRings = []; // per Area: { mesh, glow }
-let gates = []; // per Area: { group, gate }
-let spineCount = 1; // Areas 0..spineCount-1 are the Spine; the rest is bonus
-let chainState = createChainState(1); // Spine traversal (levelChains.js)
-const gateMat = new THREE.MeshStandardMaterial({ map: gateTex, color: 0xffdd44, emissive: 0xffaa00, emissiveIntensity: 0.45, roughness: 0.6 });
-const ringMat = new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: 0xff2222, emissive: 0xff3333, emissiveIntensity: 0.85, roughness: 0.5 });
-let levelCompleted = progress.completed.includes(level.id);
+// Compact Planet HUD: one small debug line.
+const debugLineEl = document.getElementById('debug-line');
 
-// Objective HUD (ticket #5): short text, always visible, updated per frame.
-const objectiveEl = document.getElementById('objective');
-
-// Ammo/cooldown HUD (ticket #4)
-const hudEl = document.getElementById('hud');
-let hudFlashUntil = 0;
-
-function updateHud(nowS) {
-  if (levelTimerEl) levelTimerEl.textContent = formatTime(runStats.elapsed);
-  if (menu.screen === 'playing' && !statsOpen && nowS - lastStatsSaveS >= 2) {
-    lastStatsSaveS = nowS;
-    saveStats();
-  }
-  if (!hudEl) return;
-  if (gun.reloadTimer > 0) {
-    const pct = Math.round((1 - gun.reloadTimer / RELOAD_TIME) * 100);
-    hudEl.textContent = `Reloading ${pct}%`;
-    hudEl.style.background = 'rgba(255, 170, 60, 0.55)';
-  } else {
-    const cool = gun.cooldown > 0 ? ` (cooling)` : '';
-    hudEl.textContent = `Health ${player.health}/${HEALTH_MAX} | Ammo ${gun.ammo}/${AMMO_MAX}${cool}`;
-    hudEl.style.background = 'rgba(0, 0, 0, 0.45)';
-  }
-  if (nowS < hudFlashUntil) hudEl.textContent = 'HIT!';
-  // Earned-Car toast (ticket #23): names the variant just earned.
-  if (nowS < carToastUntil) hudEl.textContent = `Car earned: ${carStats.label}!`;
+function updateHud() {
+  if (!debugLineEl) return;
+  const activePos = driving ? car.pos : player.pos;
+  debugLineEl.textContent = planetDebugLine({
+    driving,
+    distFromStart: greatCircleDistance(planet.startPos, activePos, planet.radius),
+    speed: driving ? Math.hypot(car.vf, car.vl) : 0,
+  });
 }
 
 const loader = new GLTFLoader();
@@ -792,469 +710,40 @@ function loadScaled(name, onDone, errorLabel) {
   );
 }
 
-function loadStaticBatch({ name, placements, gen }) {
-  // The manifest's per-kit scale is the only scale source (spec #7): the
-  // shell never multiplies scale by hand.
-  loadScaled(name, (gltf, scale) => {
-    if (gen !== levelGen) return; // a newer Level started while this loaded
-    // Collect the prototype's geometry/material pairs with each mesh node's
-      // world transform (GLB hierarchies are not always identity), then bake
-      // placement * nodeMatrix into cloned geometry and merge per material.
-      gltf.scene.updateMatrixWorld(true);
-      repairMaterials(gltf.scene);
-      const geoByMat = new Map(); // material -> [{geo, nodeMatrix}]
-      gltf.scene.traverse((o) => {
-        if (o.isMesh) {
-          if (!geoByMat.has(o.material)) geoByMat.set(o.material, []);
-          geoByMat.get(o.material).push({ geo: o.geometry, nodeMatrix: o.matrixWorld.clone() });
-        }
-      });
-      const group = new THREE.Group();
-      // Compute combined X/Z center across all meshes of the prototype so
-      // corner-pivoted kit props (e.g. racing-kit barriers/grandstands,
-      // holiday-kit fences) land cleanly at their declared (x, z) position.
-      let cx = 0;
-      let cz = 0;
-      if (!name.startsWith('road')) {
-        const protoBox = new THREE.Box3();
-        for (const protos of geoByMat.values()) {
-          for (const { geo, nodeMatrix } of protos) {
-            const tmp = geo.clone();
-            tmp.applyMatrix4(nodeMatrix);
-            tmp.computeBoundingBox();
-            if (tmp.boundingBox) protoBox.union(tmp.boundingBox);
-            tmp.dispose();
-          }
-        }
-        if (!protoBox.isEmpty()) {
-          const c = new THREE.Vector3();
-          protoBox.getCenter(c);
-          cx = c.x;
-          cz = c.z;
-        }
-      }
-      for (const [mat, protos] of geoByMat) {
-        // Pre-bake each node's transform once, then clone per placement.
-        const protosBaked = protos.map(({ geo, nodeMatrix }) => {
-          const g = geo.clone();
-          g.applyMatrix4(nodeMatrix);
-          if (cx !== 0 || cz !== 0) g.translate(-cx, 0, -cz);
-          return g;
-        });
-        const baked = [];
-        for (const p of placements) {
-          const m = new THREE.Matrix4().compose(
-            new THREE.Vector3(p.x, p.y ?? 0, p.z),
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY ?? 0, 0)),
-            new THREE.Vector3((p.scale ?? 1) * scale, (p.scale ?? 1) * scale, (p.scale ?? 1) * scale)
-          );
-          for (const proto of protosBaked) {
-            const g = proto.clone();
-            g.applyMatrix4(m);
-            baked.push(g);
-          }
-        }
-        const mesh = new THREE.Mesh(mergeGeometries(baked), mat);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        group.add(mesh);
-      }
-      worldGroup.add(group);
-  });
-}
-
-// The playable bounds of the Area currently containing a position; outside
-// every Area, the Area whose bounds are nearest to the position (so a body
-// that momentarily overshoots an Area edge is clamped back into it, not
-// snapped into some other Area).
-function boundsAt(x, z) {
-  for (const b of boundsList) {
-    if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return b;
-  }
-  let best = boundsList[0];
-  let bestD = Infinity;
-  for (const b of boundsList) {
-    const dx = Math.max(b.minX - x, 0, x - b.maxX);
-    const dz = Math.max(b.minZ - z, 0, z - b.maxZ);
-    const d = dx * dx + dz * dz;
-    if (d < bestD) {
-      bestD = d;
-      best = b;
-    }
-  }
-  return best;
-}
-
-// Natural 360-degree sculpted terrain enclosure (hedgerows + rolling hills +
-// outer mountain/tree ridges) wrapping the level's exact footprint so players
-// never see empty flat ground stretching into infinity.
-function buildPerimeterEnclosure(bList, biome) {
-  const minX = Math.min(...bList.map((b) => b.minX));
-  const maxX = Math.max(...bList.map((b) => b.maxX));
-  const minZ = Math.min(...bList.map((b) => b.minZ));
-  const maxZ = Math.max(...bList.map((b) => b.maxZ));
-  const isInsideAny = (x, z, pad = 12) =>
-    bList.some((b) => x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad);
-
-  const hedgeGeos = [];
-  const hillGeos = [];
-  const ridgeGeos = [];
-
-  const addScaled = (arr, baseGeo, x, y, z, sx, sy, sz, rotY = 0) => {
-    const g = baseGeo.clone();
-    const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(x, y, z),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0)),
-      new THREE.Vector3(sx, sy, sz)
-    );
-    g.applyMatrix4(m);
-    arr.push(g);
-  };
-
-  const bushBase = new THREE.DodecahedronGeometry(1, 1);
-  const hillBase = new THREE.SphereGeometry(1, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.52);
-  const peakBase = new THREE.ConeGeometry(1, 1, 7);
-
-  // 1. Lush continuous hedge / tree-canopy wall directly behind the buildings
-  const hMinX = minX - 17;
-  const hMaxX = maxX + 17;
-  const hMinZ = minZ - 16;
-  const hMaxZ = maxZ + 16;
-  let hIdx = 0;
-  for (let z = hMinZ; z <= hMaxZ; z += 5.5) {
-    for (const x of [minX - 15.5, maxX + 15.5]) {
-      if (isInsideAny(x, z, 11.5)) continue;
-      const r = 3.6 + ((hIdx++ * 7) % 10) * 0.14;
-      addScaled(hedgeGeos, bushBase, x, r * 0.55, z, r * 1.1, r * 0.95, r * 1.25, hIdx * 0.7);
-    }
-  }
-  for (let x = hMinX; x <= hMaxX; x += 5.5) {
-    for (const z of [minZ - 14.5, maxZ + 14.5]) {
-      if (isInsideAny(x, z, 11.5)) continue;
-      const r = 3.8 + ((hIdx++ * 11) % 10) * 0.15;
-      addScaled(hedgeGeos, bushBase, x, r * 0.55, z, r * 1.25, r * 0.95, r * 1.1, hIdx * 0.5);
-    }
-  }
-
-  // 2. Inner ring of overlapping rolling hills completely encircling the level
-  const pMinX = minX - 28;
-  const pMaxX = maxX + 28;
-  const pMinZ = minZ - 26;
-  const pMaxZ = maxZ + 26;
-  let k = 0;
-  const placeHill = (x, z, radius, height) => {
-    if (isInsideAny(x, z, 15)) return;
-    addScaled(hillGeos, hillBase, x, -0.5, z, radius, height, radius * (0.9 + (k % 3) * 0.15), k * 0.9);
-    k++;
-  };
-  for (let z = pMinZ; z <= pMaxZ; z += 13) {
-    placeHill(pMinX, z, 15 + (k % 4) * 2.2, 8.5 + (k % 5) * 1.6);
-    placeHill(pMaxX, z, 15 + ((k + 2) % 4) * 2.2, 8.5 + ((k + 3) % 5) * 1.6);
-  }
-  for (let x = pMinX; x <= pMaxX; x += 13) {
-    placeHill(x, pMinZ, 16 + (k % 4) * 2.2, 9.5 + (k % 5) * 1.7);
-    placeHill(x, pMaxZ, 16 + ((k + 1) % 4) * 2.2, 9.5 + ((k + 2) % 5) * 1.7);
-  }
-
-  // 3. Outer skyline ridge ring sealing the horizon in all directions
-  const rMinX = minX - 44;
-  const rMaxX = maxX + 44;
-  const rMinZ = minZ - 42;
-  const rMaxZ = maxZ + 42;
-  const usePeaks = biome?.id === 'winter';
-  const placeRidge = (x, z) => {
-    const rad = 22 + (k % 5) * 3;
-    const h = (usePeaks ? 24 : 17) + (k % 4) * 3.5;
-    if (usePeaks) {
-      addScaled(ridgeGeos, peakBase, x, h * 0.45, z, rad * 0.85, h, rad * 0.85, k * 0.6);
-    } else {
-      addScaled(ridgeGeos, hillBase, x, -0.8, z, rad, h, rad * 1.1, k * 0.6);
-    }
-    k++;
-  };
-  for (let z = rMinZ; z <= rMaxZ; z += 18) {
-    placeRidge(rMinX, z);
-    placeRidge(rMaxX, z);
-  }
-  for (let x = rMinX; x <= rMaxX; x += 18) {
-    placeRidge(x, rMinZ);
-    placeRidge(x, rMaxZ);
-  }
-
-  bushBase.dispose();
-  hillBase.dispose();
-  peakBase.dispose();
-
-  const group = new THREE.Group();
-  const hedgeColor = biome?.hedgeColor ?? '#3f7634';
-  const hillColor = biome?.hillColor ?? '#5c8a47';
-  const ridgeColor = biome?.ridgeColor ?? '#487338';
-  if (hedgeGeos.length) {
-    const m = new THREE.Mesh(
-      mergeGeometries(hedgeGeos),
-      new THREE.MeshStandardMaterial({ map: groundTexFor(hedgeColor), roughness: 0.95, metalness: 0 })
-    );
-    m.castShadow = true;
-    m.receiveShadow = true;
-    group.add(m);
-  }
-  if (hillGeos.length) {
-    const m = new THREE.Mesh(
-      mergeGeometries(hillGeos),
-      new THREE.MeshStandardMaterial({ map: groundTexFor(hillColor), roughness: 0.98, metalness: 0 })
-    );
-    m.receiveShadow = true;
-    group.add(m);
-  }
-  if (ridgeGeos.length) {
-    const m = new THREE.Mesh(
-      mergeGeometries(ridgeGeos),
-      new THREE.MeshStandardMaterial({ map: groundTexFor(ridgeColor), roughness: 1, metalness: 0 })
-    );
-    group.add(m);
-  }
-  return group;
-}
-
-// Build (or rebuild) the world for a Level (ticket #16): world content comes
-// entirely from the level's layout, so every Level plays through the same
-// path. Also resets the puzzle, the completion flag and the bodies.
-function applyLevel(nextLevel) {
-  // A grid click before the asset manifest finishes loading cannot build the
-  // world (assets is still in its TDZ). The level choice is already recorded
-  // on `level`, and the boot applyLevel(level) call below the asset await
-  // builds it the moment loading completes - so just wait here.
-  if (!assets) return;
-  levelGen++;
-  const gen = levelGen;
-  // Normalize the Level to its Areas (ticket #20): single-Area Levels yield
-  // one entry, chain Levels their Spine plus Side Area. The build loop below
-  // is identical for both - no hand-coded world logic per shape.
-  areas = levelAreas(nextLevel);
-  spineCount = Array.isArray(nextLevel.spine) ? nextLevel.spine.length : 1;
-  chainState = createChainState(spineCount);
-  puzzles = areas.map(() => createPuzzleState());
-  richPuzzles = areas.map((a) => (a.puzzleSpec ? createRichPuzzleState(a.puzzleSpec) : null));
-  richVisuals = [];
-  levelRamps = areas.flatMap((a) => (Array.isArray(a.ramps) ? a.ramps : []));
-  if (currentLevelIndex === 0 && levelRamps.length === 0) {
-    // Give Level 1 a fun starter stunt ramp on the street!
-    levelRamps.push({ x: 0, z: 4, width: 4.5, length: 6, height: 1.5, dirZ: 1, asset: 'roadRamp' });
-  }
-  npcAnimators = [];
-  currentStory = nextLevel.story ?? storyForLevel(currentLevelIndex, world.seed);
-  // Apply biome sky, fog & ground palette and recenter ground under the level
-  scene.background = new THREE.Color(currentStory.biome.skyColor);
-  scene.fog = new THREE.Fog(currentStory.biome.fogColor, 48, 122);
-  groundMat.map = groundTexFor(currentStory.biome.groundColor ?? '#7aa35c');
-  groundMat.needsUpdate = true;
-  if (storyBannerEl && menu.screen === 'playing') {
-    storyBannerEl.innerHTML = `<strong>${currentStory.npcName} (${currentStory.biome.name}):</strong> ${currentStory.introLine}`;
-    storyBannerEl.hidden = false;
-    storyHideAt = performance.now() / 1000 + 8;
-  }
-  boundsList = areas.map((a) => a.layout.bounds);
-  const midZ = (Math.min(...boundsList.map((b) => b.minZ)) + Math.max(...boundsList.map((b) => b.maxZ))) / 2;
-  ground.position.set(0, 0, midZ);
-  targetsList = areas.map((a) => a.layout.targets);
-  areaConfig = areas[0].config;
-  bounds = boundsList[0];
-
-  // Clear the previous Level's meshes (geometry disposed; the ground, sky
-  // and shared kit prototypes are level-independent and stay).
-  worldGroup.traverse((o) => {
-    if (o.isMesh && o.geometry) o.geometry.dispose();
-  });
-  worldGroup.clear();
-  targetObjs.clear();
-
-  // Natural 360-degree terrain enclosure (hedges + rolling hills + skyline ridge)
-  worldGroup.add(buildPerimeterEnclosure(boundsList, currentStory.biome));
-
-  // Fresh run: every Area's puzzle unsolved, every gate closed, completion
-  // booting from the persisted record (a replayed Level doesn't re-finish).
-  puzzleRings = [];
-  gates = [];
-  levelCompleted = progress.completed.includes(nextLevel.id);
-  runStats = createRunStats();
-  if (levelTimerEl) levelTimerEl.textContent = formatTime(0);
-
-  // Bodies back to the first Area's spawns, on foot (the grid enumerates
-  // the world's known levels, so this must not assume level 1's street).
-  player.x = areaConfig.playerSpawn.x;
-  player.z = areaConfig.playerSpawn.z;
-  player.heading = 0;
-  car.x = areaConfig.carSpawn.x;
-  car.z = areaConfig.carSpawn.z;
-  car.heading = 0;
-  car.vx = 0;
-  car.vz = 0;
+// Put both bodies back on given spawns: the player On foot, the Car
+// stationary, the camera behind the player.
+function placeBodiesAtSpawns(playerSpawn, carSpawn) {
+  player.pos = { ...playerSpawn.pos };
+  player.forward = { ...playerSpawn.forward };
+  player.y = 0;
+  player.vy = 0;
+  player.airborne = false;
+  player.pitch = 0;
+  car.pos = { ...carSpawn.pos };
+  car.forward = { ...carSpawn.forward };
+  car.vf = 0;
+  car.vl = 0;
+  car.drifting = false;
   driving = false;
-  viewYaw = 0;
-
-  // Per-Area dressing (ticket #20): the red puzzle ring, the gate, the
-  // road, the props and the shootable targets - all from the layout data.
-  areas.forEach((area, i) => {
-    const cfg = area.config;
-    const lay = area.layout;
-
-    // Puzzle target dressing: classic red ring for Level 1 / non-rich areas;
-    // rich procedural puzzles spawn their own numbered targets, crates, ramps, or food pickups.
-    const rp = richPuzzles[i];
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.28, 12, 32), ringMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(cfg.puzzleTarget.x, 1.2, cfg.puzzleTarget.z);
-    ring.visible = !rp;
-    worldGroup.add(ring);
-    const glow = new THREE.PointLight(0xff4444, rp ? 0 : 15, 14);
-    glow.position.copy(ring.position);
-    worldGroup.add(glow);
-    puzzleRings.push({ mesh: ring, glow });
-
-    const rv = { nodes: [], crates: [], jumpRing: null, pickupObj: null, dropRing: null };
-    richVisuals.push(rv);
-    if (rp) {
-      for (const node of rp.nodes) {
-        const nMat = new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: node.color ?? 0xff4455, emissive: node.color ?? 0xff4455, emissiveIntensity: 0.65, roughness: 0.5 });
-        const nRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.24, 12, 28), nMat);
-        nRing.position.set(node.x, 1.35, node.z);
-        worldGroup.add(nRing);
-        const hex = '#' + (node.color ?? 0xff4455).toString(16).padStart(6, '0');
-        const badge = makeLabelSprite(node.label ?? '★', hex, 0.9);
-        badge.position.set(node.x, 2.8, node.z);
-        worldGroup.add(badge);
-        rv.nodes.push({ mesh: nRing, badge, mat: nMat, node });
-      }
-      for (const c of rp.crates) {
-        const box = new THREE.Group();
-        box.position.set(c.x, 0, c.z);
-        worldGroup.add(box);
-        rv.crates.push({ obj: box, crate: c });
-        loadScaled('crate-medium', (gltf, scale) => {
-          if (gen !== levelGen) return;
-          const m = gltf.scene;
-          m.scale.setScalar(scale * 1.4);
-          repairMaterials(m);
-          box.add(m);
-        });
-      }
-      if (rp.spec.jumpRing) {
-        const jr = rp.spec.jumpRing;
-        const jRing = new THREE.Mesh(
-          new THREE.TorusGeometry(2.1, 0.24, 12, 32),
-          new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: 0xffdd22, emissive: 0xffaa00, emissiveIntensity: 0.85, roughness: 0.5 })
-        );
-        jRing.position.set(jr.x, jr.y, jr.z);
-        worldGroup.add(jRing);
-        rv.jumpRing = jRing;
-      }
-      if (rp.spec.pickup) {
-        const pk = rp.spec.pickup;
-        const pGroup = new THREE.Group();
-        pGroup.position.set(pk.x, 0.9, pk.z);
-        worldGroup.add(pGroup);
-        rv.pickupObj = pGroup;
-        loadScaled(pk.asset, (gltf, scale) => {
-          if (gen !== levelGen) return;
-          const m = gltf.scene;
-          m.scale.setScalar(scale * 2.2);
-          repairMaterials(m);
-          pGroup.add(m);
-        });
-      }
-      if (rp.spec.dropZone) {
-        const dz = rp.spec.dropZone;
-        const dRing = new THREE.Mesh(
-          new THREE.TorusGeometry(2.2, 0.2, 10, 32),
-          new THREE.MeshStandardMaterial({ map: ringEnergyTex, color: 0x38e07b, emissive: 0x22cc66, emissiveIntensity: 0.85, roughness: 0.5 })
-        );
-        dRing.rotation.x = Math.PI / 2;
-        dRing.position.set(dz.x, 0.18, dz.z);
-        worldGroup.add(dRing);
-        const badge = makeLabelSprite('DROP', '#22aa55', 0.85);
-        badge.position.set(dz.x, 2.2, dz.z);
-        worldGroup.add(badge);
-        rv.dropRing = dRing;
-      }
-    }
-
-    // Gate dressing (Spine Areas only, per spec #19/#24): geometry rebuilt
-    // to span this area's gate segment. Side Areas play gate-free - their
-    // puzzle is an unscored optional detour and never blocks the way.
-    if (i < spineCount) {
-      const g = cfg.gate;
-      const gateGroup = new THREE.Group();
-      const gateMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.4, 2.6, Math.hypot(g.x2 - g.x1, g.z2 - g.z1)),
-        gateMat
-      );
-      gateMesh.position.y = 1.3;
-      gateMesh.castShadow = true;
-      gateGroup.add(gateMesh);
-      gateGroup.position.set((g.x1 + g.x2) / 2, 0, (g.z1 + g.z2) / 2);
-      gateGroup.rotation.y = Math.atan2(g.x2 - g.x1, g.z2 - g.z1);
-      worldGroup.add(gateGroup);
-      gates.push({ group: gateGroup, gate: g, lift: 0 });
-    }
-
-    // Road spacing flows from the manifest (one source of truth): the
-    // generator emits its racing-kit targetMeters as referenceSizeMeters on
-    // roadStraight; the layout's own bounds are tiled with it.
-    const roadTiles = roadTilesForLayout(lay, assets.resolve(lay.roadTile).referenceSizeMeters);
-
-    // Static world geometry (ticket #6): merge placements per asset and
-    // material so draw calls scale with distinct assets, not with placements.
-    const staticBatches = groupForMerge([...roadTiles, ...lay.props]);
-    for (const batch of staticBatches) loadStaticBatch({ ...batch, gen });
-
-    // Shootable markers: render each and track hit state.
-    for (const t of targetsList[i]) {
-      loadScaled(t.name, (gltf, scale) => {
-        if (gen !== levelGen) return; // a newer Level started while this loaded
-        const obj = gltf.scene;
-        obj.position.set(t.x, 0, t.z);
-        obj.scale.setScalar(scale);
-        repairMaterials(obj);
-        worldGroup.add(obj);
-        targetObjs.set(t, { obj, respawnAt: 0 });
-      }, `failed to load target ${t.name}:`);
-    }
-  });
-
-  // Render all stunt ramps in this Level
-  for (const r of levelRamps) {
-    const rampMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(r.width, 0.25, Math.hypot(r.length, r.height)),
-      rampMat
-    );
-    rampMesh.position.set(r.x, r.height / 2, r.z);
-    rampMesh.rotation.x = -Math.atan2(r.height, r.length) * (r.dirZ === -1 ? -1 : 1);
-    rampMesh.receiveShadow = true;
-    rampMesh.castShadow = true;
-    worldGroup.add(rampMesh);
-  }
-
-  // Spawn friendly Story NPC waving on the sidewalk near spawn
-  loadScaled(currentStory.npcAsset, (gltf, scale) => {
-    if (gen !== levelGen) return;
-    const npc = gltf.scene;
-    npc.position.set(areaConfig.playerSpawn.x - 4.2, 0, areaConfig.playerSpawn.z + 2.5);
-    npc.rotation.y = Math.PI * 0.35;
-    npc.scale.setScalar(scale);
-    repairMaterials(npc);
-    const anim = createCharacterAnimator(gltf);
-    anim.play('emote-yes', { speed: 0.85 });
-    npcAnimators.push(anim);
-    const nameTag = makeLabelSprite(currentStory.npcName, '#2563eb', 0.72);
-    nameTag.position.set(0, 2.5 / scale, 0);
-    npc.add(nameTag);
-    worldGroup.add(npc);
-  });
+  viewForward = { ...playerSpawn.forward };
+  sunRefForward = { ...playerSpawn.forward };
 }
 
-// Boot into the first Level's world. If a Level was already selected from
-// the grid while assets loaded, that choice wins.
-applyLevel(level);
+// Reset the seeded hilly Planet and build the initial chunk ring (ticket #43).
+function applyPlanet() {
+  scene.background = new THREE.Color(PLANET_SKY_COLOR);
+  liveTargets = planet.targets;
+  clearTerrainChunks();
+  for (let i = 0; i < targetGroup.children.length && i < planet.targets.length; i++) {
+    const t = planet.targets[i];
+    orientOnTerrain(targetGroup.children[i], t.pos, localFrame(t.pos).forward, 0, false);
+  }
+  placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
+  syncTerrainChunks(planet.playerSpawn.pos, true);
+}
+
+// Boot onto the smooth spherical Planet (ticket #42).
+applyPlanet();
 
 // Load the player character and keep the handle for the follow camera
 let blasterPivot = null; // held blaster (ticket #18), parented once both load
@@ -1312,7 +801,8 @@ loadScaled('blaster-a', (gltf, scale) => {
 // archetype changes. carObj carries pose and the shared kit scale; every
 // body child sits at scale 1 inside it, so mixed kits stay consistent.
 const carModelCache = new Map(); // asset name -> body scene
-let carBody = null; // current body child of carObj
+let carTiltGroup = null; // inner tilt/roll group so carObj keeps sphere quaternion
+let carBody = null; // current body child of carTiltGroup
 let pendingCarModel = null; // desired name while its GLB is still loading
 
 function cacheCarModel(name, gltf) {
@@ -1328,10 +818,10 @@ function cacheCarModel(name, gltf) {
 
 function mountCarModel(name) {
   const body = carModelCache.get(name);
-  if (!body || !carObj) return;
-  if (carBody) carObj.remove(carBody);
+  if (!body || !carTiltGroup) return;
+  if (carBody) carTiltGroup.remove(carBody);
   carBody = body;
-  carObj.add(carBody);
+  carTiltGroup.add(carBody);
   carWheels = findCarWheels(carBody);
 }
 
@@ -1348,6 +838,8 @@ function applyCarModel() {
 
 loadScaled(CAR_MODEL_BY_ARCHETYPE.base, (gltf) => {
   carObj = new THREE.Group();
+  carTiltGroup = new THREE.Group();
+  carObj.add(carTiltGroup);
   const { scale } = assets.resolve(CAR_MODEL_BY_ARCHETYPE.base);
   carObj.scale.setScalar(scale);
   cacheCarModel(CAR_MODEL_BY_ARCHETYPE.base, gltf);
@@ -1369,7 +861,7 @@ for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
 // muzzle only; car shots keep the body-pose origin. The arc offset is owned
 // by the dual-stick ticket (#33) and stays 0 until then.
 let carGunGroup = null;
-let carGunArcOffset = 0; // radians relative to car.heading
+let carGunYawOffset = 0; // radians relative to car.heading (full 360 deg)
 loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
   carGunGroup = new THREE.Group();
   gltf.scene.scale.setScalar(scale * 1.6); // 1.6x: read at toy-car proportions
@@ -1385,181 +877,48 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// Soft failure (spec #19): respawn at the current Area spawn - all owned
-// Cars stay, the world position stays, and solved Gates stay open (the
-// chain state's solved list is carried over untouched). The shell only
-// moves the bodies; the state rules live in levels.js
-// (respawnAfterFailure/respawnSpawn). Trigger: the manual/dev hook
-// window.__game.respawnCurrentArea (no automatic fail-state system is in
-// spec scope).
-function respawnCurrentArea() {
-  const failed = respawnAfterFailure(world, chainState);
-  world = failed.world;
-  chainState = failed.chainState;
-  const i = Math.min(chainState.current, areas.length - 1);
-  const cfg = areas[i].config;
-  const spawn = respawnSpawn(level, chainState.current);
-  player.x = spawn.x;
-  player.z = spawn.z;
-  player.heading = 0;
-  car.x = cfg.carSpawn.x;
-  car.z = cfg.carSpawn.z;
-  car.vx = 0;
-  car.vz = 0;
-  car.heading = 0;
-  driving = false;
-  viewYaw = 0;
-}
-
-function finishCurrentLevel(areaIndex, nowS) {
-  const earned = applyGateReward(areas[areaIndex].gateReward, ownedCars);
-  if (earned !== ownedCars) {
-    ownedCars = earned;
-    carStats = carStatsForOwned(ownedCars);
-    applyCarModel(); // earned archetype change swaps the visible body (ticket #31)
-    carToastUntil = nowS + 3;
-  }
-  levelCompleted = true;
-  sfx.levelComplete();
-  recordLevelCompletion(stats, runStats);
-  saveStats();
-  if (completeStoryEl) completeStoryEl.textContent = currentStory.completeLine;
-  if (completeStatsEl) {
-    const runAcc = formatPct(accuracyPercent(runStats), 1);
-    const runDrv = formatPct(drivingScore(runStats), 0);
-    completeStatsEl.textContent = `Time: ${formatTime(runStats.elapsed)} · Accuracy: ${runAcc} · Driving Score: ${runDrv}`;
-  }
-  progress = recordLevelFinished(progress, levelsList(), level.id);
-  if (currentLevelIndex >= 1) {
-    world = advanceWorld(world, currentLevelIndex, level);
-    saveWorld();
-  }
-  saveProgress();
-  menu = completeLevel(levelsList(), level.id);
-  renderMenu();
-}
-
-function shortestAngle(from, to) {
-  let diff = to - from;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return diff;
-}
-
 // Fixed-timestep simulation, render at whatever rate the display gives
 let acc = 0;
 let last = performance.now();
+
 function frame(now) {
   requestAnimationFrame(frame);
   let elapsed = (now - last) / 1000;
   last = now;
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
-  // Pointer lock state is read once per frame (ticket #10). NOTE: despite
-  // the name history, this is pointer-lock state, not aiming.
-  const pointerLocked = desktop.locked();
-  // The sim only runs while a Level is being played and the stats modal is
-  // closed (ticket #15); menu screens and stats overlay freeze the world.
-  if (menu.screen !== 'playing' || statsOpen) acc = 0;
+  // The sim only runs while the test plain is being played; menu screens
+  // freeze the world.
+  if (menu.screen !== 'playing') acc = 0;
+  const backend = inputBackends[activeBackend];
+  backend.preFrame();
   while (acc >= FIXED_DT) {
-    stepLevelTimer(runStats, FIXED_DT);
-    // Gate blocking (ticket #5): the closed gate stops bodies that try to
-    // cross it; once solved, it never blocks.
-    const prevX = driving ? car.x : player.x;
-    const prevZ = driving ? car.z : player.z;
-    let carCollided = false;
+    backend.step(FIXED_DT);
+    const cmd = backend.commands();
+
     if (driving) {
-      stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT, carStats);
+      stepCarOnSphere(car, cmd.drive, FIXED_DT, carStats, planet.radius, planet.terrain);
     } else {
-      stepPlayer(player, input, FIXED_DT, viewYaw);
-    }
-    const body = driving ? car : player;
-    // Gate blocking (ticket #5/#20): each Area's closed gate stops bodies
-    // that try to cross its segment. Runs BEFORE bounds clamping so the
-    // gate - not the next Area's edge - is what stops a fast body. Solved
-    // gates never block again - they stay open for the rest of the Level,
-    // so backtracking is free.
-    for (let i = 0; i < gates.length; i++) {
-      if (puzzles[i].solved) continue;
-      const gateHit = applyGate(gates[i].gate, false, prevX, prevZ, body.x, body.z);
-      if (gateHit.blocked) {
-        body.x = gateHit.x;
-        body.z = gateHit.z;
-        if (driving) {
-          car.vx = 0;
-          car.vz = 0;
-          carCollided = true;
-        }
-        break;
-      }
-    }
-    if (driving) {
-      const curBounds = boundsAt(car.x, car.z);
-      const preClampX = car.x;
-      const preClampZ = car.z;
-      clampCarToBounds(car, curBounds);
-      if (car.x !== preClampX || car.z !== preClampZ) carCollided = true;
-      const carSpeed = Math.hypot(car.vx, car.vz);
-      const curAreaIdx = Math.max(0, boundsList.indexOf(curBounds));
-      const curArea = areas[curAreaIdx];
-      const roadHalfW = (assets?.resolve?.(curArea.layout.roadTile)?.referenceSizeMeters ?? 12) / 2;
-      const onRoad = isOnRoad(car.x, car.z, curBounds, curArea.layout.roadAxis, roadHalfW);
-      if (!carCollided && carSpeed >= 0.25 && hitStaticProp(car.x, car.z, curArea.layout.props)) {
-        carCollided = true;
-      }
-      stepDrivingStats(stats, runStats, { dt: FIXED_DT, speed: carSpeed, onRoad, collided: carCollided });
-      stepVertical(car, levelRamps, FIXED_DT, { speed: carSpeed, isCar: true });
-      if (car.justLaunched) { sfx.jump(); particles.spawnBurst(car.x, car.y, car.z, 0xffcc22, 8, 4, 0.45); }
-      if (car.justLanded) { sfx.land(); particles.spawnBurst(car.x, car.y, car.z, 0xd9cbb8, 6, 3, 0.35); }
-    } else {
-      clampToBounds(player, boundsAt(player.x, player.z));
-      const jumpNow = input.jump;
-      input.jump = false;
-      stepVertical(player, levelRamps, FIXED_DT, { jumpPressed: jumpNow, isCar: false });
+      stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius);
+      const jumpNow = cmd.jump;
+      backend.clearJump();
+      stepVertical(player, FIXED_DT, { jumpPressed: jumpNow });
       if (player.justLaunched) sfx.jump();
       if (player.justLanded) sfx.land();
     }
+    const body = driving ? car : player;
 
-    // Gun: fire from the active body's pose (ticket #4). From the car the
-    // heading includes the drift angle, so a slide shapes where shots go.
-    // While pointer-locked (ticket #10) shots go where the crosshair points.
-    // On foot (ticket #28) the spawn point is the blaster barrel tip; car
-    // shots keep the body-pose origin.
     stepGun(gun, FIXED_DT);
-    // Touch aim (ticket #33): the stick's analog vector becomes an absolute
-    // yaw; it persists after release so the gun holds the last aim direction.
-    if (input.aimActive) {
-      touchAimYaw = Math.atan2(input.aimVecX, -input.aimVecY);
-      touchAimSeen = true;
+    const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
+    const aim = resolveGunAimOnSphere(cmd, body, muzzlePos, liveTargets, viewForward, planet.radius);
+    if (!driving && aim.source !== 'heading') {
+      player.forward = localFrame(player.pos, aim.dir).forward;
     }
-    // On foot the character faces the aim while the stick is held.
-    if (!driving && input.aimActive) player.heading = touchAimYaw;
-    // Fire direction: pointer-lock mouse yaw, else the touch aim (persisted
-    // after release), else the body heading. From the car the touch aim is
-    // clamped to the ±60° gun arc so drift still shapes where shots go.
-    let fireYaw;
-    if (pointerLocked) {
-      fireYaw = viewYaw;
-      carGunArcOffset = 0;
-    } else if (touchAimSeen) {
-      if (driving) {
-        carGunArcOffset = clampGunArc(shortestAngle(car.heading, touchAimYaw));
-        fireYaw = car.heading + carGunArcOffset;
-      } else {
-        carGunArcOffset = 0;
-        fireYaw = touchAimYaw;
-      }
-    } else {
-      carGunArcOffset = 0;
-      fireYaw = body.heading;
-    }
-    const muzzle = driving ? body : muzzleOrigin();
-    const firing = input.fire || input.fireTouch;
-    if (firing) {
-      const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(fireYaw), Math.cos(fireYaw));
+    carGunYawOffset = driving ? aim.turretYawOffset : 0;
+    if (aim.fire) {
+      const shot = tryFireOnSphere(gun, muzzlePos, aim.dir);
       if (shot) {
         shots.push(shot);
-        recordShotFired(stats, runStats);
         sfx.shoot();
         // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
         if (!driving) {
@@ -1568,157 +927,52 @@ function frame(now) {
         }
       }
     }
-    stepProjectiles(shots, FIXED_DT);
-    const live = targetsList.flat().filter((t) => !targetObjs.get(t)?.respawnAt);
-    // Reticle highlight preview reads this list in the render phase.
-    liveTargets = live;
-    const richNodeMap = new Map();
-    const richCrateMap = new Map();
-    for (let i = 0; i < puzzles.length; i++) {
-      if (puzzles[i].solved) continue;
-      const rp = richPuzzles[i];
-      if (!rp) {
-        live.push(areas[i].config.puzzleTarget);
-      } else {
-        stepRichPuzzle(rp, FIXED_DT);
-        const spatial = updateRichPuzzlePosition(rp, body.x, body.y ?? 0, body.z, !!body.airborne);
-        if (spatial.changed) {
-          if (rp.carryingPickup && !rp.delivered) sfx.pickup();
-          if (rp.jumpCleared && !spatial.solved) { sfx.hit(2); particles.spawnBurst(body.x, (body.y ?? 0) + 1, body.z, 0xffdd22, 12, 6, 0.6); }
-          if (spatial.solved) {
-            puzzles[i].solved = true;
-            sfx.gateOpen();
-            particles.spawnConfetti(body.x, (body.y ?? 0) + 2, body.z);
-            if (i < spineCount && solveGate(chainState, i) && nextGateIndex(chainState) === -1 && !levelCompleted) {
-              finishCurrentLevel(i, performance.now() / 1000);
-            }
-          }
+    stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
+    if (shots.length > 0 && liveTargets.length > 0) {
+      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets);
+      if (hits.length > 0) {
+        shots.length = 0;
+        shots.push(...remaining);
+        for (const hit of hits) {
+          const hpt = terrainSurfacePoint(planet.terrain, hit.pos, MUZZLE_HEIGHT);
+          particles.spawnSmoke(hpt.x, hpt.y, hpt.z, hit.pos);
+          sfx.hit();
         }
-        rp.nodes.forEach((n, ni) => {
-          if (!n.hit) { live.push(n); richNodeMap.set(n, { ai: i, ni }); }
-        });
-        rp.crates.forEach((c, ci) => {
-          if (!c.broken) {
-            live.push(c);
-            richCrateMap.set(c, { ai: i, ci });
-            // Cars can ram straight through crates!
-            if (driving && Math.hypot(car.x - c.x, car.z - c.z) < 2.2) {
-              if (breakPuzzleCrate(rp, ci)) {
-                sfx.smash();
-                particles.spawnBurst(c.x, 0.8, c.z, 0xc88a4b, 12, 6, 0.55);
-              }
-            }
-          }
-        });
-      }
-    }
-    const { hits, remaining } = detectHits(shots, live);
-    shots.length = 0;
-    shots.push(...remaining);
-    if (hits.length > 0) recordShotHit(stats, runStats, hits.length);
-    const nowS = performance.now() / 1000;
-    for (const t of hits) {
-      if (richCrateMap.has(t)) {
-        const { ai, ci } = richCrateMap.get(t);
-        if (breakPuzzleCrate(richPuzzles[ai], ci)) {
-          sfx.smash();
-          particles.spawnBurst(t.x, 0.8, t.z, 0xc88a4b, 12, 6, 0.55);
-          hudFlashUntil = nowS + 0.5;
-        }
-        continue;
-      }
-      if (richNodeMap.has(t)) {
-        const { ai, ni } = richNodeMap.get(t);
-        const res = hitPuzzleNode(richPuzzles[ai], ni);
-        if (res.reset) {
-          sfx.buzz();
-        } else if (res.changed) {
-          sfx.hit(ni);
-          particles.spawnBurst(t.x, 1.3, t.z, t.color ?? 0xffdd22, 10, 5, 0.5);
-          hudFlashUntil = nowS + 0.6;
-        }
-        if (res.solved) {
-          puzzles[ai].solved = true;
-          sfx.gateOpen();
-          particles.spawnConfetti(t.x, 2, t.z);
-          if (ai < spineCount && solveGate(chainState, ai) && nextGateIndex(chainState) === -1 && !levelCompleted) {
-            finishCurrentLevel(ai, nowS);
-          }
-        }
-        continue;
-      }
-      const ai = puzzles.findIndex((_, i) => areas[i].config.puzzleTarget === t);
-      if (ai !== -1) {
-        // Puzzle hits accumulate in the logic layer (ticket #5)
-        if (registerHit(puzzles[ai], areas[ai].config.puzzleTarget)) {
-          hudFlashUntil = nowS + 1; // gate opens
-          // Spine handoff (ticket #20): solving a Spine Area's puzzle opens
-          // its gate into the next Area; the Level finish condition (ticket
-          // #14) fires once every Spine gate is solved. Side-Area puzzles
-          // only open their own bonus gate - they never finish the Level.
-          if (
-            ai < spineCount &&
-            solveGate(chainState, ai) &&
-            nextGateIndex(chainState) === -1 &&
-            !levelCompleted
-          ) {
-            // Gate reward (ticket #23): the earn logic lives in the logic
-            // layer (applyGateReward, levels.js) - the shell only applies
-            // the result: stats take over the driven car at once, a toast
-            // names the earned variant.
-            finishCurrentLevel(ai, nowS);
-          }
-        } else {
-          hudFlashUntil = nowS + 0.5;
-        }
-        continue;
-      }
-      const rec = targetObjs.get(t);
-      if (rec && !rec.respawnAt) {
-        rec.respawnAt = nowS + 1.5;
-        rec.obj.position.y = -2; // knocked down
-        hudFlashUntil = nowS + 0.5;
-      }
-    }
-    for (const t of targetsList.flat()) {
-      const rec = targetObjs.get(t);
-      if (rec?.respawnAt && nowS >= rec.respawnAt) {
-        rec.respawnAt = 0;
-        rec.obj.position.y = 0;
       }
     }
 
     // Enter/exit (one-shot action edge)
-    if (input.action) {
-      input.action = false;
+    if (cmd.action) {
+      backend.clearAction();
       if (driving) {
         driving = false;
-        const spot = exitPosition(car);
-        const exitBounds = boundsAt(car.x, car.z);
-        player.x = Math.min(Math.max(spot.x, exitBounds.minX), exitBounds.maxX);
-        player.z = Math.min(Math.max(spot.z, exitBounds.minZ), exitBounds.maxZ);
-        player.heading = car.heading;
-      } else if (nearCar(player, car)) {
+        player.pos = exitPositionOnSphere(car, planet.radius);
+        player.forward = localFrame(player.pos, car.forward).forward;
+      } else if (nearCarOnSphere(player, car)) {
         driving = true;
       }
     }
     acc -= FIXED_DT;
   }
 
-  // Contextual enter/exit button: visible when it can do something.
-  actionEl.style.display = driving || nearCar(player, car) ? 'block' : 'none';
+  const frameCmd = backend.commands();
+
+  // Contextual enter/exit button: visible on Touch when it can do something.
+  actionEl.style.display =
+    backend.showActionButton && (driving || nearCarOnSphere(player, car))
+      ? 'block'
+      : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
 
   if (playerObj) {
     playerObj.visible = !driving;
-    playerObj.position.set(player.x, player.y ?? 0, player.z);
-    playerObj.rotation.y = player.heading;
+    orientOnTerrain(playerObj, player.pos, player.forward, player.y ?? 0, false);
   }
   if (playerAnimator) {
-    const moveMag = Math.hypot(input.moveX, input.moveZ);
+    const moveMag = Math.hypot(frameCmd.walk.moveX, frameCmd.walk.moveZ);
     if (driving) {
       playerAnimator.play('drive');
-    } else if (muzzleTimer > 0 || input.fire || input.fireTouch) {
+    } else if (muzzleTimer > 0) {
       playerAnimator.play('holding-right-shoot', { speed: 1.3 });
     } else if (moveMag > 0.75) {
       playerAnimator.play('sprint', { speed: 1.1 });
@@ -1729,14 +983,11 @@ function frame(now) {
     }
     playerAnimator.update(elapsed);
   }
-  for (const a of npcAnimators) a.update(elapsed);
   if (stickKnobEl) {
-    stickKnobEl.style.transform = `translate(${input.moveX * 36}px, ${-input.moveZ * 36}px)`;
+    stickKnobEl.style.transform = `translate(${touchState.moveX * 36}px, ${-touchState.moveZ * 36}px)`;
   }
+  if (driftEl) driftEl.style.display = driving ? 'block' : 'none';
   if (jumpEl) jumpEl.style.display = driving ? 'none' : 'block';
-  if (storyBannerEl && !storyBannerEl.hidden && performance.now() / 1000 > storyHideAt) {
-    storyBannerEl.hidden = true;
-  }
   // Held-blaster cue decay (ticket #18): flash window and recoil ease-back,
   // scaled by frame elapsed time so the timing is display-rate independent.
   if (muzzleTimer > 0) muzzleTimer = Math.max(0, muzzleTimer - elapsed);
@@ -1748,73 +999,86 @@ function frame(now) {
   }
   if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
   if (carObj) {
-    carObj.position.set(car.x, car.y ?? 0, car.z);
-    carObj.rotation.y = car.heading;
-    updateCarVisuals(carObj, carWheels, car, input, elapsed);
+    orientOnTerrain(carObj, car.pos, car.forward, 0, true);
+    updateCarVisuals(carTiltGroup, carWheels, car, frameCmd.drive, elapsed);
     if (driving && car.drifting && Math.random() < 0.45) {
-      particles.spawnSmoke(car.x, car.y ?? 0, car.z);
+      const cpt = terrainSurfacePoint(planet.terrain, car.pos, 0);
+      particles.spawnSmoke(cpt.x, cpt.y, cpt.z, car.pos);
     }
   }
-  // Car gun follows the nose; yaw = heading + arc offset (ticket #33).
+  // Car gun follows the nose on the hilly terrain; yaw = car forward + turret offset.
   if (carGunGroup) {
-    const cs = Math.sin(car.heading);
-    const cc = Math.cos(car.heading);
-    carGunGroup.position.set(car.x + CAR_GUN_NOSE_OFFSET * cs, (car.y ?? 0) + CAR_GUN_HEIGHT, car.z + CAR_GUN_NOSE_OFFSET * cc);
-    carGunGroup.rotation.y = car.heading + carGunArcOffset;
+    const nosePos = moveOnSphere(
+      car.pos,
+      {
+        x: car.forward.x * CAR_GUN_NOSE_OFFSET,
+        y: car.forward.y * CAR_GUN_NOSE_OFFSET,
+        z: car.forward.z * CAR_GUN_NOSE_OFFSET,
+      },
+      planet.radius,
+    );
+    const gunDir = rotateInTangentPlane(car.forward, car.pos, carGunYawOffset);
+    orientOnTerrain(carGunGroup, nosePos, localFrame(nosePos, gunDir).forward, CAR_GUN_HEIGHT, true);
     carGunGroup.visible = true;
   }
   particles.update(elapsed);
 
-  // Follow camera: behind and above, looking at the active body. viewYaw
-  // eases toward its heading so the camera doesn't snap on turns. While
-  // pointer-locked (ticket #10) the mouse owns the camera yaw directly and
-  // the on-foot character faces the crosshair.
+  // Follow camera on the sphere: behind and above in the local ground frame,
+  // using local up as camera.up so laps never flip or jitter (ADR-0004).
   const focus = driving ? car : player;
-  if (pointerLocked) {
-    viewYaw -= input.aimDX * AIM_SENS;
-    if (!driving) player.heading = viewYaw;
-  } else {
-    viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
+  viewForward = localFrame(focus.pos, viewForward).forward;
+  if (driving || backend.followHeadingOnFoot) {
+    const diff = signedTangentAngle(viewForward, focus.forward, focus.pos);
+    viewForward = rotateInTangentPlane(viewForward, focus.pos, diff * Math.min(1, elapsed * 4));
   }
-  // aimDX/aimDY are the shared-state contract (InputState; tests depend on
-  // both). Aim is yaw-only here because the follow camera has no pitch;
-  // aimDX drives yaw and aimDY is reserved for when pitch exists. Both
-  // deltas are consumed each frame.
-  input.aimDX = 0;
-  input.aimDY = 0;
-  const camDist = 8;
-  const camHeight = 5;
-  const focusY = focus.y ?? 0;
+  const { dist: camDist, height: camHeight } = cameraOffsetFor(activeBackend, driving);
+  const focusTerrainH = sampleTerrainHeight(planet.terrain, focus.pos);
+  const focusAltitude = focus.y ?? 0;
+  const camAnchor = surfacePoint(focus.pos, planet.radius, focusTerrainH + camHeight + focusAltitude * 0.65);
   camera.position.set(
-    focus.x - Math.sin(viewYaw) * camDist,
-    camHeight + focusY * 0.65,
-    focus.z - Math.cos(viewYaw) * camDist
+    camAnchor.x - viewForward.x * camDist,
+    camAnchor.y - viewForward.y * camDist,
+    camAnchor.z - viewForward.z * camDist,
   );
-  camera.lookAt(focus.x, 1 + focusY * 0.5, focus.z);
+  // Keep the chase camera clear of hills directly behind the active body.
+  const camDir = normalize(camera.position);
+  const camGroundH = sampleTerrainHeight(planet.terrain, camDir);
+  const minCamR = planet.radius + camGroundH + 2.5;
+  const camLen = camera.position.length();
+  if (camLen < minCamR) camera.position.multiplyScalar(minCamR / camLen);
+  camera.up.set(focus.pos.x, focus.pos.y, focus.pos.z);
+  const lookAtPt = surfacePoint(focus.pos, planet.radius, focusTerrainH + 1 + focusAltitude * 0.5);
+  camera.lookAt(lookAtPt.x, lookAtPt.y, lookAtPt.z);
+  camera.updateMatrixWorld();
 
-  // Reticle (ticket #33): a DOM crosshair projected RETICLE_DISTANCE meters
-  // along the fire direction, on every platform. Hidden outside play and
-  // while reloading; highlighted when the shot ray would connect.
+  // Fog ends at the geometric horizon for the camera's height above local ground.
+  const camAltitude = Math.max(2, camera.position.length() - (planet.radius + camGroundH));
+  const horizonDist = horizonDistance(camAltitude, planet.radius);
+  scene.fog.near = horizonDist * 0.45;
+  scene.fog.far = horizonDist;
+
+  // Stream terrain chunks ahead of the active body and drop chunks behind.
+  syncTerrainChunks(focus.pos, false);
+
+  backend.preFrame();
+
+  // Reticle: shares resolveGunAimOnSphere with the sim loop so Desktop and Touch stay in sync.
   if (reticleEl) {
-    const showReticle = menu.screen === 'playing' && !statsOpen && gun.reloadTimer === 0;
+    const showReticle = menu.screen === 'playing' && gun.reloadTimer === 0;
     if (showReticle) {
       const rBody = driving ? car : player;
-      const rOrigin = driving ? car : muzzleOrigin();
-      let rYaw;
-      if (pointerLocked) {
-        rYaw = viewYaw;
-      } else if (touchAimSeen) {
-        rYaw = driving ? car.heading + clampGunArc(shortestAngle(car.heading, touchAimYaw)) : touchAimYaw;
-      } else {
-        rYaw = rBody.heading;
-      }
-      const pt = reticleWorldPoint(rOrigin, rYaw);
-      const v = new THREE.Vector3(pt.x, MUZZLE_HEIGHT, pt.z).project(camera);
+      const rOrigin = driving ? car.pos : muzzleOriginOnSphere();
+      const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rOrigin, liveTargets, viewForward, planet.radius);
+      const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir);
+      const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;
+      const rWorld = terrainSurfacePoint(planet.terrain, rSpherePos, rAlt);
+      const rPt = new THREE.Vector3(rWorld.x, rWorld.y, rWorld.z);
+      const v = rPt.project(camera);
       if (v.z < 1) {
         reticleEl.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
         reticleEl.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
         reticleEl.style.display = 'block';
-        reticleEl.classList.toggle('hot', rayTargetHit(rOrigin, rYaw, liveTargets));
+        reticleEl.classList.toggle('hot', rayTargetHitOnSphere(rOrigin, rAim.dir, liveTargets));
       } else {
         reticleEl.style.display = 'none';
       }
@@ -1837,61 +1101,12 @@ function frame(now) {
       scene.add(mesh);
       shotMeshes.set(shot, mesh);
     }
-    mesh.position.set(shot.x, MUZZLE_HEIGHT, shot.z);
-    // Long axis along the travel direction (geometry pre-rotated to +z).
-    mesh.rotation.y = Math.atan2(shot.dx, shot.dz);
+    orientOnTerrain(mesh, shot.pos, shot.dir, MUZZLE_HEIGHT, false);
   }
 
-  // Objective text + puzzle dressing (ticket #5/#20): the red rings spin,
-  // each gate lifts out of the way once its area's puzzle solves. The HUD
-  // speaks for the Area the player is standing in - walk back through an
-  // open gate and it talks about the earlier Area again. Scaled by the
-  // frame's elapsed time so animation speed is display-refresh independent.
-  if (objectiveEl) {
-    const curIdx = Math.max(0, boundsList.indexOf(boundsAt(focus.x, focus.z)));
-    chainState.current = curIdx;
-    const rp = richPuzzles[curIdx];
-    objectiveEl.textContent = rp
-      ? richObjectiveText(rp)
-      : objectiveText(puzzles[curIdx], areas[curIdx].config.puzzleTarget, driving || nearCar(player, car));
-  }
-  const tSec = performance.now() / 1000;
-  for (const { mesh } of puzzleRings) mesh.rotation.z += elapsed * 1.2;
-  richVisuals.forEach((rv, i) => {
-    const rp = richPuzzles[i];
-    if (!rp) return;
-    for (const item of rv.nodes) {
-      item.mesh.rotation.y += elapsed * 2.0;
-      item.mesh.visible = !item.node.hit;
-      item.badge.visible = !item.node.hit;
-    }
-    for (const item of rv.crates) {
-      item.obj.visible = !item.crate.broken;
-    }
-    if (rv.jumpRing) {
-      rv.jumpRing.rotation.z += elapsed * 1.6;
-      rv.jumpRing.visible = !rp.jumpCleared;
-    }
-    if (rv.pickupObj) {
-      rv.pickupObj.visible = !rp.carryingPickup && !rp.delivered;
-      rv.pickupObj.rotation.y += elapsed * 1.8;
-      rv.pickupObj.position.y = 0.9 + Math.sin(tSec * 3.2) * 0.2;
-    }
-    if (rv.dropRing) {
-      rv.dropRing.scale.setScalar(1 + Math.sin(tSec * 4) * 0.08);
-      rv.dropRing.visible = !rp.delivered;
-    }
-  });
-  for (let i = 0; i < gates.length; i++) {
-    const entry = gates[i];
-    if (puzzles[i].solved && entry.lift < 1) {
-      entry.lift = Math.min(1, entry.lift + elapsed * 1.2);
-      entry.group.position.y = entry.lift * 3.2;
-    }
-  }
+  updateHud();
 
-  updateHud(performance.now() / 1000);
-
+  updateShadowRig(focus);
   renderer.render(scene, camera);
 }
 
@@ -1899,34 +1114,27 @@ function frame(now) {
 window.__game = {
   player,
   car,
+  get planet() { return planet; },
   gun,
   shots,
-  get puzzle() { return puzzles[chainState.current]; },
-  get puzzles() { return puzzles; },
-  get areas() { return areas; },
-  get chainState() { return chainState; },
-  get spineCount() { return spineCount; },
-  get areaConfig() { return areas[chainState.current].config; },
-  get layout() { return areas[chainState.current].layout; },
-  get bounds() { return boundsList[chainState.current]; },
-  get level() { return level; },
-  get progress() { return progress; },
-  get stats() { return stats; },
-  get runStats() { return runStats; },
-  openStats,
-  closeStats,
+  desktopState,
+  touchState,
+  camera,
   get screen() { return menu.screen; },
   get menu() { return menu; },
-  startLevelById,
-  respawnCurrentArea,
-  openLevelSelect() { menu = openLevelSelect(menu); renderMenu(); },
-  leaveLevelToSelect() { menu = leaveLevel(menu); renderMenu(); },
-  get levelCompleted() { return levelCompleted; },
   get driving() { return driving; },
-  get ownedCars() { return ownedCars; },
-  get carStats() { return carStats; },
-  get pointerLocked() { return desktop.locked(); },
-  get gateOpen() { return puzzles.every((p) => p.solved); },
+  get activeBackend() { return activeBackend; },
+  get controlsSetting() { return inputSelector.setting; },
+  setControlsSetting: applyControlsSetting,
+  get targets() { return liveTargets; },
+  get carGunYawOffset() { return carGunYawOffset; },
+  get viewForward() { return viewForward; },
+  get horizonDistance() { return scene.fog.far; },
+  get seed() { return planet.seed; },
+  get chunkCount() { return chunkMeshes.size; },
+  get activeChunkIds() { return Array.from(activeChunkIds); },
+  sampleHeight: (pos) => sampleTerrainHeight(planet.terrain, pos),
+  get distFromStart() { return greatCircleDistance(planet.startPos, driving ? car.pos : player.pos, planet.radius); },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
 };

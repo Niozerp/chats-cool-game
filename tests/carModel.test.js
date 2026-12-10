@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ARCHETYPE_ORDER,
+  BASE_CAR_STATS,
+  CAR_VARIANTS,
+  carStatsForOwned,
   createCarState,
   stepCar,
   clampCarToBounds,
@@ -160,6 +164,64 @@ describe('drift / slip', () => {
   });
 });
 
+describe('handbrake', () => {
+  it('holding the handbrake at speed starts a drift even under gentle steering', () => {
+    const gripped = createCarState(0, 0, 0);
+    const braked = createCarState(0, 0, 0);
+    run(1.2, gripped, { throttle: 1, steer: 0 });
+    run(1.2, braked, { throttle: 1, steer: 0 });
+    run(0.4, gripped, { throttle: 1, steer: 0.15, handbrake: false });
+    run(0.4, braked, { throttle: 1, steer: 0.15, handbrake: true });
+    expect(gripped.drifting).toBe(false);
+    expect(braked.drifting).toBe(true);
+  });
+
+  it('holding the handbrake cuts grip so lateral slip is larger than without it', () => {
+    const normal = createCarState(0, 0, 0);
+    const hb = createCarState(0, 0, 0);
+    run(1.2, normal, { throttle: 1, steer: 0 });
+    run(1.2, hb, { throttle: 1, steer: 0 });
+    run(0.4, normal, { throttle: 1, steer: 0.4, handbrake: false });
+    run(0.4, hb, { throttle: 1, steer: 0.4, handbrake: true });
+    const slipOf = (c) => Math.abs(c.vx * Math.cos(c.heading) - c.vz * Math.sin(c.heading));
+    expect(slipOf(hb)).toBeGreaterThan(slipOf(normal));
+  });
+
+  it('releasing the handbrake restores grip and exits the drift', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0.4, handbrake: true });
+    expect(car.drifting).toBe(true);
+    run(1.5, car, { throttle: 1, steer: 0, handbrake: false });
+    expect(car.drifting).toBe(false);
+    const lateral = Math.abs(car.vx * Math.cos(car.heading) - car.vz * Math.sin(car.heading));
+    expect(lateral).toBeLessThan(0.2);
+  });
+
+  it('holding the handbrake while stationary does not start a drift', () => {
+    const car = createCarState(0, 0, 0);
+    run(0.5, car, { throttle: 0, steer: 1, handbrake: true });
+    expect(car.drifting).toBe(false);
+  });
+
+  it('holding the handbrake while driving straight with no lateral slide does not drift', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0, handbrake: true });
+    expect(car.drifting).toBe(false);
+  });
+
+  it('coasting to a stop while still holding the handbrake clears the drift state', () => {
+    const car = createCarState(0, 0, 0);
+    run(1.2, car, { throttle: 1, steer: 0 });
+    run(0.4, car, { throttle: 1, steer: 0.4, handbrake: true });
+    expect(car.drifting).toBe(true);
+    run(10, car, { throttle: 0, steer: 0, handbrake: true });
+    expect(Math.hypot(car.vx, car.vz)).toBeLessThan(0.1);
+    expect(car.drifting).toBe(false);
+  });
+});
+
 describe('bounds', () => {
   it('clamps position and kills velocity into the wall', () => {
     const car = createCarState(0, 0, 0);
@@ -192,5 +254,34 @@ describe('enter / exit', () => {
       const dist = Math.hypot(p.x, p.z);
       expect(dist).toBeGreaterThanOrEqual(1.5);
     }
+  });
+});
+
+describe('car stat variants', () => {
+  it('variants exist only for the three archetypes in ARCHETYPE_ORDER', () => {
+    expect(Object.keys(CAR_VARIANTS).sort()).toEqual([...ARCHETYPE_ORDER].sort());
+  });
+
+  it('owning nothing drives the base stats', () => {
+    expect(carStatsForOwned(0)).toBe(BASE_CAR_STATS);
+  });
+
+  it('carStatsForOwned maps counts to archetypes in order and clamps at the last', () => {
+    expect(carStatsForOwned(1).archetype).toBe('fast');
+    expect(carStatsForOwned(2).archetype).toBe('heavy');
+    expect(carStatsForOwned(3).archetype).toBe('drifty');
+    expect(carStatsForOwned(4).archetype).toBe('drifty');
+  });
+
+  it('stepCar honors variant stats', () => {
+    const base = createCarState(0, 0, 0);
+    const fast = createCarState(0, 0, 0);
+    const input = { throttle: 1, steer: 0 };
+    for (let i = 0; i < 120; i++) {
+      stepCar(base, input, DT);
+      stepCar(fast, input, DT, carStatsForOwned(1));
+    }
+    expect(Math.hypot(fast.vx, fast.vz)).toBeGreaterThan(Math.hypot(base.vx, base.vz));
+    expect(Math.hypot(fast.vx, fast.vz)).toBeGreaterThan(BASE_CAR_STATS.maxSpeed * 0.9);
   });
 });

@@ -8,7 +8,6 @@
     :root {
       --toy-bg: rgba(14, 22, 38, 0.78);
       --toy-border: rgba(255, 255, 255, 0.38);
-      --toy-accent: #ffcc22;
       --toy-green: #38e07b;
       --toy-coral: #ff5757;
     }
@@ -107,6 +106,33 @@
       border-color: var(--toy-coral);
       box-shadow: 0 0 10px var(--toy-coral);
     }
+    /* DRIFT button beside the left stick (ticket #41): holds Handbrake while driving. */
+    #drift {
+      position: fixed;
+      left: 164px;
+      bottom: 28px;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: rgba(255, 138, 36, 0.48);
+      border: 3px solid rgba(255, 255, 255, 0.68);
+      color: #fff;
+      font: 800 13px system-ui, sans-serif;
+      display: none;
+      touch-action: none;
+      user-select: none;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      z-index: 4;
+    }
+    #drift.active {
+      background: rgba(255, 87, 87, 0.78);
+      transform: scale(0.95);
+    }
+    /* Keep stick + DRIFT inside the left half on narrow portrait phones. */
+    @media (max-width: 520px) {
+      #stick { left: 12px; bottom: 20px; width: 104px; height: 104px; }
+      #drift { left: 122px; bottom: 24px; width: 56px; height: 56px; font-size: 11px; }
+    }
     /* Jump button: left of fire */
     #jump {
       position: fixed;
@@ -142,58 +168,22 @@
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
       z-index: 4;
     }
-    /* Ammo/Health/Car HUD */
-    #hud {
+    /* Test plain debug line (ticket #38): the only HUD while playing.
+       Top-left, under the Leave button. */
+    #debug-line {
       position: fixed;
-      right: 24px;
-      bottom: 224px;
-      padding: 8px 14px;
-      border-radius: 12px;
-      background: var(--toy-bg);
-      border: 2px solid var(--toy-border);
-      color: #fff;
-      font: 700 14px system-ui, sans-serif;
-      user-select: none;
-      pointer-events: none;
-    }
-    /* Top-center objective pill */
-    #objective {
-      position: fixed;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 10px 20px;
+      left: 20px;
+      top: 70px;
+      padding: 6px 14px;
       border-radius: 999px;
-      background: var(--toy-bg);
-      border: 2px solid var(--toy-accent);
-      color: #fff;
-      font: 800 15px system-ui, sans-serif;
-      text-align: center;
-      max-width: min(560px, 76vw);
-      user-select: none;
+      background: rgba(0, 0, 0, 0.42);
+      color: rgba(255, 255, 255, 0.85);
+      font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
       pointer-events: none;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-    }
-    /* Story dialogue banner below objective */
-    #story-banner {
-      position: fixed;
-      top: 64px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 10px 18px;
-      border-radius: 14px;
-      background: rgba(18, 30, 52, 0.86);
-      border: 2px solid rgba(255, 255, 255, 0.35);
-      color: #fff;
-      font: 600 14px/1.35 system-ui, sans-serif;
-      max-width: min(520px, 84vw);
-      text-align: center;
+      user-select: none;
       z-index: 6;
-      transition: opacity 0.3s ease;
-      cursor: pointer;
     }
-    #story-banner strong { color: var(--toy-accent); }
-    #story-banner[hidden] { display: none; }
     /* Desktop controls hint */
     #controls-hint {
       position: fixed;
@@ -208,11 +198,11 @@
       pointer-events: none;
       user-select: none;
     }
-    @media (pointer: coarse) { #controls-hint { display: none; } }
-    /* Top-right mute and stats buttons */
-    #mute-btn, #stats-btn {
+    /* Top-right mute button */
+    #mute-btn {
       position: fixed;
       top: 14px;
+      right: 24px;
       min-width: 48px;
       min-height: 48px;
       padding: 8px 14px;
@@ -225,81 +215,6 @@
       user-select: none;
       cursor: pointer;
       z-index: 6;
-    }
-    #mute-btn { right: 24px; }
-    #stats-btn { right: 82px; }
-    /* Live level count-up timer */
-    #level-timer {
-      position: fixed;
-      left: 20px;
-      top: 70px;
-      padding: 8px 14px;
-      border-radius: 12px;
-      background: var(--toy-bg);
-      border: 2px solid var(--toy-accent);
-      color: #fff;
-      font: 800 16px ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-variant-numeric: tabular-nums;
-      user-select: none;
-      pointer-events: none;
-      z-index: 6;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-    }
-    /* Stats modal & cards */
-    #stats-modal { z-index: 20; }
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 12px;
-      width: min(600px, 92vw);
-    }
-    .stat-card {
-      padding: 16px 14px;
-      border-radius: 16px;
-      background: rgba(14, 22, 38, 0.88);
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      text-align: center;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-    }
-    .stat-label {
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #bfdbfe;
-      margin-bottom: 6px;
-    }
-    .stat-value {
-      font-size: 30px;
-      font-weight: 800;
-      color: var(--toy-accent);
-      font-variant-numeric: tabular-nums;
-    }
-    .stat-sub {
-      margin-top: 6px;
-      font-size: 12px;
-      color: rgba(255, 255, 255, 0.8);
-    }
-    .stats-summary {
-      padding: 10px 16px;
-      border-radius: 12px;
-      background: rgba(14, 22, 38, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      color: #e0f2fe;
-      font: 700 14px system-ui, sans-serif;
-      text-align: center;
-      max-width: min(560px, 92vw);
-    }
-    .stats-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      justify-content: center;
-    }
-    .screen button.secondary-btn {
-      min-width: 150px;
-      background: rgba(255, 255, 255, 0.14);
-      font-size: 16px;
     }
     /* Menu overlays */
     .screen {
@@ -334,16 +249,36 @@
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
     }
     .screen button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.1); }
-    .screen button:disabled { opacity: 0.45; font-weight: normal; cursor: default; }
-    #level-grid {
+    /* Controls setting picker on the title screen (ticket #41) */
+    .controls-picker {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      width: min(440px, 88vw);
-      max-height: 52vh;
-      overflow-y: auto;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
     }
-    #level-grid button { width: 100%; }
+    .controls-label {
+      font: 700 13px system-ui, sans-serif;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #bfdbfe;
+    }
+    .controls-options {
+      display: flex;
+      gap: 8px;
+    }
+    .controls-options button {
+      min-width: 96px;
+      min-height: 48px;
+      padding: 10px 16px;
+      font-size: 15px;
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+    .controls-options button.active {
+      background: linear-gradient(135deg, rgba(56, 224, 123, 0.42), rgba(56, 189, 248, 0.42));
+      border-color: var(--toy-green);
+    }
     #leave-level {
       position: fixed;
       left: 20px;
@@ -362,80 +297,53 @@
     }
     #leave-level[hidden] { display: none; }
     body:not([data-screen="playing"]) #stick,
+    body:not([data-screen="playing"]) #drift,
     body:not([data-screen="playing"]) #aim-zone,
     body:not([data-screen="playing"]) #aim-base,
     body:not([data-screen="playing"]) #reticle,
     body:not([data-screen="playing"]) #jump,
     body:not([data-screen="playing"]) #action,
-    body:not([data-screen="playing"]) #hud,
-    body:not([data-screen="playing"]) #objective,
-    body:not([data-screen="playing"]) #story-banner,
+    body:not([data-screen="playing"]) #debug-line,
     body:not([data-screen="playing"]) #controls-hint,
-    body:not([data-screen="playing"]) #mute-btn,
-    body:not([data-screen="playing"]) #stats-btn,
-    body:not([data-screen="playing"]) #level-timer {
+    body:not([data-screen="playing"]) #mute-btn {
+      display: none !important;
+    }
+    /* Hide touch overlays while Desktop Input backend is active (ADR-0005, ticket #40/#41). */
+    body[data-input-backend="desktop"] #stick,
+    body[data-input-backend="desktop"] #drift,
+    body[data-input-backend="desktop"] #aim-zone,
+    body[data-input-backend="desktop"] #aim-base,
+    body[data-input-backend="desktop"] #jump,
+    body[data-input-backend="desktop"] #action {
+      display: none !important;
+    }
+    body[data-input-backend="touch"] #controls-hint {
       display: none !important;
     }
   </style>
 </head>
 <body>
   <div id="stick"><div id="stick-knob"></div></div>
+  <button id="drift">DRIFT</button>
   <div id="aim-zone"></div>
   <div id="aim-base"><div id="aim-knob"></div></div>
   <div id="reticle"></div>
   <button id="jump">JUMP</button>
   <button id="action"></button>
-  <div id="hud"></div>
-  <div id="objective"></div>
-  <div id="story-banner" hidden></div>
-  <div id="controls-hint">WASD Move · Click/Space Shoot · Shift Jump · E Enter/Exit Car · Tab Stats</div>
-  <div id="level-timer">0:00.0</div>
-  <button id="stats-btn" title="View stats (Tab)">Stats</button>
+  <div id="debug-line"></div>
+  <div id="controls-hint">WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit Car</div>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
     <h1>Blink and It's Over</h1>
-    <p class="subtitle">Toy-box procedural puzzle shooter &amp; stunt drifter! Blast sequence switches, smash crates, launch off ramps, and save the neighborhood block party.</p>
+    <p class="subtitle">A toy-box delivery roguelite: drive food across a small zombie-infested planet, get out to hand it over, and come back stronger next Run.</p>
     <button id="play">Play</button>
-    <button id="open-level-select">Level Select</button>
-    <button class="open-stats secondary-btn">Stats</button>
-  </div>
-  <div id="level-select" class="screen" hidden>
-    <h2>Levels</h2>
-    <div id="level-grid"></div>
-    <button id="new-seed">New Random World</button>
-    <button class="open-stats secondary-btn">Stats</button>
-  </div>
-  <div id="level-complete" class="screen" hidden>
-    <h2>Level Complete!</h2>
-    <p id="complete-story" class="subtitle"></p>
-    <div id="complete-stats" class="stats-summary"></div>
-    <button id="next-level">Next Level</button>
-    <button id="to-level-select">Level Select</button>
-    <button class="open-stats secondary-btn">Stats</button>
-  </div>
-  <div id="stats-modal" class="screen" hidden>
-    <h2>Player Stats</h2>
-    <div id="stat-run-bar" class="stats-summary" hidden></div>
-    <div class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-label">Avg Level Time</div>
-        <div id="stat-avg-time" class="stat-value">—</div>
-        <div id="stat-time-sub" class="stat-sub">0 levels cleared</div>
+    <div class="controls-picker" role="group" aria-label="Controls">
+      <span class="controls-label">Controls</span>
+      <div class="controls-options">
+        <button type="button" data-controls-mode="auto">Auto</button>
+        <button type="button" data-controls-mode="touch">Touch</button>
+        <button type="button" data-controls-mode="desktop">Desktop</button>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">Accuracy</div>
-        <div id="stat-accuracy" class="stat-value">—</div>
-        <div id="stat-accuracy-sub" class="stat-sub">0 / 0 hits</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Driving Score</div>
-        <div id="stat-driving" class="stat-value">—</div>
-        <div id="stat-driving-sub" class="stat-sub">No driving yet</div>
-      </div>
-    </div>
-    <div class="stats-actions">
-      <button id="close-stats">Close</button>
-      <button id="reset-stats" class="secondary-btn">Reset Stats</button>
     </div>
   </div>
   <button id="leave-level" hidden>Leave</button>

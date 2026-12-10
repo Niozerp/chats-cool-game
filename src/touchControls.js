@@ -1,17 +1,72 @@
-// Touch input backend: a virtual stick element the player drags; it writes
-// analog values into the same shared InputState as the keyboard backend.
-// The element is injected so the stick math is testable headlessly.
-// Pointer identity (ticket #33): moves and releases only apply to the
-// pointer that pressed the stick, so the aim stick on the other half of the
-// screen can be used at the same time (multi-touch).
+// Touch Input backend (ADR-0005): owns its own state and maps it into shared
+// game commands. The left stick drags for analog move/drive; aimStick.js writes
+// into the same TouchInputState; action and jump buttons set one-shot flags.
+// Pointer identity keeps multi-touch safe next to the aim stick.
 
 /**
- * @param {import('./input.js').InputState} state shared input state
+ * @typedef {{
+ *   moveX: number,
+ *   moveZ: number,
+ *   aimVecX: number,
+ *   aimVecY: number,
+ *   aimActive: boolean,
+ *   aimYaw: number,
+ *   aimSeen: boolean,
+ *   fireTouch: boolean,
+ *   action: boolean,
+ *   jump: boolean,
+ * }} TouchInputState
+ * @returns {TouchInputState}
+ */
+export function createTouchState() {
+  return {
+    moveX: 0,
+    moveZ: 0,
+    handbrake: false,
+    aimVecX: 0,
+    aimVecY: 0,
+    aimActive: false,
+    aimYaw: 0,
+    aimSeen: false,
+    fireTouch: false,
+    action: false,
+    jump: false,
+  };
+}
+
+/**
+ * Map TouchInputState into the shared GameCommands shape.
+ * @param {TouchInputState} state
+ * @returns {import('./input.js').GameCommands}
+ */
+export function touchToCommands(state) {
+  return {
+    drive: {
+      throttle: state.moveZ,
+      steer: state.moveX,
+      handbrake: Boolean(state.handbrake),
+    },
+    walk: {
+      moveX: state.moveX,
+      moveZ: state.moveZ,
+    },
+    aimPoint: null,
+    aimYaw: state.aimActive ? state.aimYaw : null,
+    aimActive: state.aimActive,
+    fire: state.fireTouch,
+    action: state.action,
+    jump: state.jump,
+  };
+}
+
+/**
+ * @param {TouchInputState} state Touch backend's own state
  * @param {HTMLElement} stickEl the draggable knob area (position: relative)
- * @param {{ addEventListener?: Function, removeEventListener?: Function }} target window for pointerup
+ * @param {{ addEventListener?: Function, removeEventListener?: Function }} [target] window for pointermove/pointerup
+ * @param {{ onActivity?: Function }} [opts]
  * @returns {{ dispose: Function }}
  */
-export function touchBackend(state, stickEl, target = globalThis) {
+export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   const radius = 50; // px of stick travel treated as full deflection
   let pointerId = null;
 
@@ -37,9 +92,12 @@ export function touchBackend(state, stickEl, target = globalThis) {
   };
 
   const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
     e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
     pointerId = e.pointerId ?? 'down';
     setFromPoint(e.clientX, e.clientY);
+    opts.onActivity?.();
   };
   const move = (e) => {
     if (pointerId !== null && (e.pointerId ?? pointerId) === pointerId) setFromPoint(e.clientX, e.clientY);
@@ -61,6 +119,57 @@ export function touchBackend(state, stickEl, target = globalThis) {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
+    },
+  };
+}
+
+/**
+ * Hold-to-Handbrake DRIFT button beside the left stick (ticket #41).
+ * Tracks its own pointerId so it stays multi-touch safe next to the sticks.
+ * @param {TouchInputState} state
+ * @param {HTMLElement} buttonEl
+ * @param {{ addEventListener?: Function, removeEventListener?: Function }} [target]
+ * @param {{ onActivity?: Function, onChange?: Function }} [opts]
+ * @returns {{ dispose: Function }}
+ */
+export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opts = {}) {
+  let pointerId = null;
+
+  const release = () => {
+    pointerId = null;
+    if (state.handbrake) {
+      state.handbrake = false;
+      opts.onChange?.(false);
+    }
+  };
+
+  const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
+    e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
+    if (pointerId !== null) return;
+    pointerId = e.pointerId ?? 'down';
+    state.handbrake = true;
+    opts.onActivity?.();
+    opts.onChange?.(true);
+  };
+
+  const up = (e) => {
+    if (pointerId === null || (e.pointerId ?? pointerId) !== pointerId) return;
+    release();
+  };
+
+  buttonEl.addEventListener('pointerdown', down);
+  target.addEventListener('pointerup', up);
+  target.addEventListener('pointercancel', up);
+  target.addEventListener('blur', release);
+  return {
+    dispose() {
+      buttonEl.removeEventListener('pointerdown', down);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      target.removeEventListener('blur', release);
+      release();
     },
   };
 }

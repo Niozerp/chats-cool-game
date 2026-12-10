@@ -61,25 +61,27 @@ export function findCarWheels(root) {
  */
 export function updateCarVisuals(carObj, wheels, car, input, dt) {
   if (!carObj) return;
-  const speed = Math.hypot(car.vx, car.vz);
-  const fwd = car.vx * Math.sin(car.heading) + car.vz * Math.cos(car.heading);
+  const steer = input.steer ?? 0;
+  const isSphereCar = typeof car.vf === 'number';
+  const speed = isSphereCar ? Math.hypot(car.vf, car.vl ?? 0) : Math.hypot(car.vx, car.vz);
+  const fwd = isSphereCar ? car.vf : car.vx * Math.sin(car.heading) + car.vz * Math.cos(car.heading);
   const spin = (fwd / 0.35) * dt;
   for (const w of wheels.front) {
     w.rotation.x += spin;
-    w.rotation.y = -input.moveX * 0.42;
+    w.rotation.y = -steer * 0.42;
   }
   for (const w of wheels.rear) {
     w.rotation.x += spin;
   }
   // Subtle body roll on drift/steer and pitch on ramp/airborne
-  const targetRoll = (car.drifting ? 0.14 : 0.05) * input.moveX * Math.min(1, speed / 6);
+  const targetRoll = (car.drifting ? 0.14 : 0.05) * steer * Math.min(1, speed / 6);
   const targetPitch = -(car.pitch ?? 0);
   carObj.rotation.z += (targetRoll - carObj.rotation.z) * Math.min(1, dt * 10);
   carObj.rotation.x += (targetPitch - carObj.rotation.x) * Math.min(1, dt * 10);
 }
 
 /**
- * Crisp high-contrast floating badge sprite (for puzzle numbers 1/2/3, A/B, ★, NPC names).
+ * Crisp high-contrast floating badge sprite for world labels.
  */
 export function makeLabelSprite(text, bgColor = '#ff4455', scale = 1.1) {
   const canvas = document.createElement('canvas');

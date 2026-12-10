@@ -27,18 +27,24 @@ export function createParticleSystem(scene) {
     }
   }
 
-  function spawnSmoke(x, y, z) {
+  function spawnSmoke(x, y, z, up = { x: 0, y: 1, z: 0 }) {
     const mat = new THREE.MeshBasicMaterial({ color: 0xf4f6f8, transparent: true, opacity: 0.65 });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x + (Math.random() - 0.5) * 0.5, y + 0.15, z + (Math.random() - 0.5) * 0.5);
+    mesh.position.set(
+      x + up.x * 0.15 + (Math.random() - 0.5) * 0.5,
+      y + up.y * 0.15 + (Math.random() - 0.5) * 0.5,
+      z + up.z * 0.15 + (Math.random() - 0.5) * 0.5,
+    );
     mesh.scale.setScalar(1.3);
     scene.add(mesh);
+    const rise = 1.2 + Math.random() * 0.8;
     particles.push({
       mesh,
       mat,
-      vx: (Math.random() - 0.5) * 0.8,
-      vy: 1.2 + Math.random() * 0.8,
-      vz: (Math.random() - 0.5) * 0.8,
+      vx: up.x * rise + (Math.random() - 0.5) * 0.8,
+      vy: up.y * rise + (Math.random() - 0.5) * 0.8,
+      vz: up.z * rise + (Math.random() - 0.5) * 0.8,
+      up,
       life: 0.42,
       maxLife: 0.42,
       gravity: -1,
@@ -59,10 +65,19 @@ export function createParticleSystem(scene) {
         particles.splice(i, 1);
         continue;
       }
-      p.vy -= p.gravity * dt;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y = Math.max(0.05, p.mesh.position.y + p.vy * dt);
-      p.mesh.position.z += p.vz * dt;
+      if (p.up) {
+        p.vx -= p.up.x * p.gravity * dt;
+        p.vy -= p.up.y * p.gravity * dt;
+        p.vz -= p.up.z * p.gravity * dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+      } else {
+        p.vy -= p.gravity * dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y = Math.max(0.05, p.mesh.position.y + p.vy * dt);
+        p.mesh.position.z += p.vz * dt;
+      }
       p.mesh.rotation.x += dt * 4;
       p.mesh.rotation.y += dt * 5;
       const ratio = p.life / p.maxLife;

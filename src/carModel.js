@@ -12,7 +12,17 @@
 // below DRIFT_EXIT, so the slide is a stable, controllable state rather than
 // flicker.
 
-import { ARCHETYPE_ORDER } from './generationRules.js';
+import {
+  PLANET_RADIUS,
+  localFrame,
+  rotateInTangentPlane,
+  advanceOnSphere,
+  moveOnSphere,
+  greatCircleDistance,
+} from './sphere.js';
+import { sampleTerrainHeight } from './terrain.js';
+
+export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
 
 export const MAX_SPEED = 20; // m/s forward
 export const MAX_REVERSE = 6; // m/s backward
@@ -24,19 +34,18 @@ export const SPEED_DRAG = 0.35; // proportional drag coefficient (1/s)
 export const STEER_RATE = 2.4; // rad/s at full speed
 export const GRIP_NORMAL = 5.0; // lateral decay rate (1/s)
 export const GRIP_DRIFT = 1.8; // reduced grip while sliding
+export const HANDBRAKE_GRIP_FACTOR = 0.5; // grip multiplier on gripDrift while Handbrake is held
 export const DRIFT_ENTER = 1.5; // lateral m/s that breaks grip
+export const HANDBRAKE_DRIFT_ENTER = 0.3; // lateral m/s that starts a Drift while Handbrake is held
 export const DRIFT_EXIT = 0.8; // lateral m/s where grip recovers
+export const DRIFT_MIN_SPEED = 4; // m/s below which a Car cannot start a Drift
 
 export const ENTER_RADIUS = 2.5; // how close on foot to enter the car
 const EXIT_DISTANCE = 2; // spawn distance from the car center on exit
 
-// ---- earned-Car variants (ticket #23) ----
-// A Gate reward grants a stat variant of one of the THREE existing
-// archetypes - never a new archetype. Earn order is ARCHETYPE_ORDER
-// (generationRules): fast, then heavy, then drifty. Each
-// variant raises at least one stat over the base, which is what makes the
-// next Ceiling reachable. Only stats are extended; the physics model is the
-// same for every Car.
+// ---- Car stat variants ----
+// Three handling archetypes in ARCHETYPE_ORDER: fast, heavy, drifty.
+// Only stats vary; the physics model is the same for every Car.
 
 /** The stats the shipped (unearned) car drives with: the module constants. */
 export const BASE_CAR_STATS = {
@@ -115,7 +124,7 @@ export function createCarState(x = 0, z = 0, heading = 0) {
 /**
  * Step the car one fixed tick.
  * @param {CarState} car mutated in place and returned
- * @param {{ throttle: number, steer: number }} input throttle -1..1, steer -1..1
+ * @param {{ throttle: number, steer: number, handbrake?: boolean }} input throttle -1..1, steer -1..1
  * @param {number} dt seconds
  */
 export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
@@ -132,6 +141,20 @@ export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   let vf = car.vx * sin + car.vz * cos; // forward speed
   let vl = car.vx * cos - car.vz * sin; // lateral speed (positive = slide right)
 
+  const next = stepLocalCarDynamics(vf, vl, car.drifting, speed, input, dt, stats);
+  vf = next.vf;
+  vl = next.vl;
+  car.drifting = next.drifting;
+
+  // Recompose and integrate.
+  car.vx = vf * sin + vl * cos;
+  car.vz = vf * cos - vl * sin;
+  car.x += car.vx * dt;
+  car.z += car.vz * dt;
+  return car;
+}
+
+function stepLocalCarDynamics(vf, vl, drifting, speed, input, dt, stats) {
   // Throttle: accelerate, brake against motion, or reverse.
   const throttle = Math.max(-1, Math.min(1, input.throttle));
   if (throttle !== 0) {
@@ -151,23 +174,26 @@ export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   // Clamp speed limits.
   vf = Math.max(-MAX_REVERSE, Math.min(stats.maxSpeed, vf));
 
-  // Grip: lateral velocity decays; less grip while drifting.
-  const grip = car.drifting ? stats.gripDrift : stats.gripNormal;
+  // Grip: lateral velocity decays; less grip while drifting, cut further by Handbrake.
+  const handbrake = Boolean(input.handbrake);
+  const grip = handbrake
+    ? stats.gripDrift * HANDBRAKE_GRIP_FACTOR
+    : drifting
+      ? stats.gripDrift
+      : stats.gripNormal;
   vl -= vl * Math.min(1, grip * dt);
 
   // Drift state hysteresis. Stationary cars can't drift.
-  if (!car.drifting && Math.abs(vl) > DRIFT_ENTER && speed > 4) {
-    car.drifting = true;
-  } else if (car.drifting && Math.abs(vl) < DRIFT_EXIT) {
-    car.drifting = false;
+  const driftThreshold = handbrake ? HANDBRAKE_DRIFT_ENTER : DRIFT_ENTER;
+  if (speed <= DRIFT_MIN_SPEED) {
+    drifting = false;
+  } else if (!drifting && Math.abs(vl) > driftThreshold) {
+    drifting = true;
+  } else if (drifting && !handbrake && Math.abs(vl) < DRIFT_EXIT) {
+    drifting = false;
   }
 
-  // Recompose and integrate.
-  car.vx = vf * sin + vl * cos;
-  car.vz = vf * cos - vl * sin;
-  car.x += car.vx * dt;
-  car.z += car.vz * dt;
-  return car;
+  return { vf, vl, drifting };
 }
 
 /**
@@ -212,4 +238,110 @@ export function exitPosition(car) {
     x: car.x - cos * EXIT_DISTANCE,
     z: car.z + sin * EXIT_DISTANCE,
   };
+}
+
+/**
+ * Create a Car state positioned on the spherical Planet (ADR-0004, ticket #42).
+ * `pos` is the unit outward normal; `forward` is the unit nose tangent vector;
+ * `vf` and `vl` are forward and lateral speeds in the local ground frame (m/s).
+ * @param {{ x: number, y: number, z: number }} [pos]
+ * @param {{ x: number, y: number, z: number }} [forward]
+ */
+export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }) {
+  const frame = localFrame(pos, forward);
+  return {
+    pos: frame.up,
+    forward: frame.forward,
+    vf: 0,
+    vl: 0,
+    drifting: false,
+  };
+}
+
+/**
+ * Step the Car one fixed tick in its local ground frame on the spherical Planet.
+ * Mutates `car` in place and returns it.
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {{ throttle: number, steer: number, handbrake?: boolean }} input
+ * @param {number} dt seconds
+ * @param {typeof BASE_CAR_STATS} [stats]
+ * @param {number} [planetRadius]
+ */
+const HILL_SLOPE_GRAVITY = 4.0; // m/s^2 gentle grade pull so hills feel tactile without stalling
+const HILL_SLOPE_STEP = 1.0; // meters ahead/behind for forward grade check
+
+export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRadius = PLANET_RADIUS, terrain = null) {
+  const speed = Math.hypot(car.vf, car.vl);
+  const speedFactor = Math.min(speed / stats.maxSpeed, 1) * Math.sign(car.vf || 0);
+
+  // Rotate the nose in the local tangent plane; velocity keeps its direction
+  // until grip acts, generating lateral slip just like flat stepCar.
+  const dHeading = -input.steer * stats.steerRate * speedFactor * dt;
+  const cosH = Math.cos(dHeading);
+  const sinH = Math.sin(dHeading);
+  let vf = car.vf * cosH + car.vl * sinH;
+  let vl = -car.vf * sinH + car.vl * cosH;
+  const rotatedForward = rotateInTangentPlane(car.forward, car.pos, dHeading);
+
+  const next = stepLocalCarDynamics(vf, vl, car.drifting, speed, input, dt, stats);
+  car.vf = next.vf;
+  car.vl = next.vl;
+  car.drifting = next.drifting;
+
+  // Local left axis = up x forward = -right (matches flat vl sign).
+  const frame = localFrame(car.pos, rotatedForward);
+  if (terrain) {
+    const eps = HILL_SLOPE_STEP / planetRadius;
+    const hAhead = sampleTerrainHeight(terrain, {
+      x: frame.up.x + frame.forward.x * eps,
+      y: frame.up.y + frame.forward.y * eps,
+      z: frame.up.z + frame.forward.z * eps,
+    });
+    const hBehind = sampleTerrainHeight(terrain, {
+      x: frame.up.x - frame.forward.x * eps,
+      y: frame.up.y - frame.forward.y * eps,
+      z: frame.up.z - frame.forward.z * eps,
+    });
+    const grade = (hAhead - hBehind) / (2 * HILL_SLOPE_STEP);
+    car.vf = Math.max(-MAX_REVERSE, Math.min(stats.maxSpeed, car.vf - grade * HILL_SLOPE_GRAVITY * dt));
+  }
+  const disp = {
+    x: (frame.forward.x * car.vf - frame.right.x * car.vl) * dt,
+    y: (frame.forward.y * car.vf - frame.right.y * car.vl) * dt,
+    z: (frame.forward.z * car.vf - frame.right.z * car.vl) * dt,
+  };
+  const moved = advanceOnSphere(car.pos, disp, [frame.forward], planetRadius);
+  car.pos = moved.pos;
+  car.forward = moved.vectors[0];
+  return car;
+}
+
+/**
+ * Is the On-foot player within great-circle enter range of the Car on the sphere?
+ * @param {{ pos: { x: number, y: number, z: number } }} player
+ * @param {{ pos: { x: number, y: number, z: number } }} car
+ * @param {number} [radius]
+ * @param {number} [planetRadius]
+ */
+export function nearCarOnSphere(player, car, radius = ENTER_RADIUS, planetRadius = PLANET_RADIUS) {
+  return greatCircleDistance(player.pos, car.pos, planetRadius) <= radius;
+}
+
+/**
+ * Where the player stands on the sphere when exiting the Car: EXIT_DISTANCE
+ * meters to the Car's right (matching flat exitPosition at heading 0 -> -x).
+ * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number } }} car
+ * @param {number} [planetRadius]
+ */
+export function exitPositionOnSphere(car, planetRadius = PLANET_RADIUS) {
+  const frame = localFrame(car.pos, car.forward);
+  return moveOnSphere(
+    car.pos,
+    {
+      x: frame.right.x * EXIT_DISTANCE,
+      y: frame.right.y * EXIT_DISTANCE,
+      z: frame.right.z * EXIT_DISTANCE,
+    },
+    planetRadius,
+  );
 }

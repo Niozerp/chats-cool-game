@@ -1,6 +1,6 @@
 // Touch aim backend (ticket #33): a floating twin-stick on the right half of
 // the screen. The stick appears wherever the thumb lands; while held it
-// writes the analog aim vector into the shared InputState (screen space,
+// writes the analog aim vector into TouchInputState (screen space,
 // x right+, y down+, length <= 1) and sets fireTouch once deflection passes
 // the fire deadzone. A separate pointerId makes it multi-touch safe next to
 // the movement stick. Visual placement is delegated via callbacks so the
@@ -10,10 +10,10 @@
 export const AIM_FIRE_DEADZONE = 0.25;
 
 /**
- * @param {import('./input.js').InputState} state shared input state
+ * @param {import('./touchControls.js').TouchInputState} state Touch backend state
  * @param {HTMLElement} zoneEl element covering the aim half of the screen
  * @param {{ addEventListener?: Function, removeEventListener?: Function }} target window for move/up
- * @param {{ radius?: number, onPlace?: Function, onMove?: Function, onEnd?: Function }} opts
+ * @param {{ radius?: number, onPlace?: Function, onMove?: Function, onEnd?: Function, onActivity?: Function }} opts
  *   radius: px of travel treated as full deflection (default 50).
  *   onPlace(x, y), onMove(dx, dy), onEnd(): stick visual hooks (screen px,
  *   dx/dy clamped knob offset in px).
@@ -34,6 +34,8 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
     state.aimVecX = dx || 0;
     state.aimVecY = dy || 0;
     state.aimActive = true;
+    state.aimYaw = Math.atan2(state.aimVecX, -state.aimVecY);
+    state.aimSeen = true;
     state.fireTouch = Math.hypot(state.aimVecX, state.aimVecY) >= AIM_FIRE_DEADZONE;
     opts.onMove?.(state.aimVecX * radius, state.aimVecY * radius);
   };
@@ -42,13 +44,16 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
   let originY = 0;
 
   const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
     if (pointerId !== null) return; // one aim stick at a time
     e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
     pointerId = e.pointerId ?? 'down';
     originX = e.clientX;
     originY = e.clientY;
     opts.onPlace?.(originX, originY);
     setFromPoint(e.clientX, e.clientY);
+    opts.onActivity?.();
   };
   const move = (e) => {
     if (pointerId !== null && (e.pointerId ?? pointerId) === pointerId) setFromPoint(e.clientX, e.clientY);

@@ -1,46 +1,52 @@
 # Blink and It's Over - Identity Doc
 
+Working title, kept from the puzzle game this replaces (ADR-0003). Capitalized terms are defined in `GLOSSARY.md`. Decisions and their reasons live in `docs/adr/`.
+
 ## One-liner
 
-A toy-box suburban shooter where the world is a puzzle, on foot or behind the wheel.
+A toy-box delivery roguelite: drive food across a small zombie-infested planet, get out to hand it over, and come back stronger next Run.
 
 ## Genre
 
-Shooter + Car Drifter + Puzzler.
+Driving + Twin-stick Shooter + Roguelite.
 
 ## Core gameplay loop
 
-1. **Run around** on foot through the suburban neighborhood.
-2. **Find cars** scattered around the map. Each car type handles and shoots differently.
-3. **Drift and shoot.** Shooting works both on foot and from the car. From the car it's the skill expression: the drift becomes part of the aim, and the car is movement, cover, and gun platform at once. On foot you trade mobility for precision and access to tight spots.
-4. **Solve puzzles.** Targets, switches, structures, and barriers are shootable from foot or car, but the right approach matters: some shots need a moving car's angle or momentum, some need a standing precise shot. The solved puzzle opens a path to the next area or next car.
+1. **Take a Delivery.** The game assigns one at random: a Restaurant to pick up from and a Customer at a random distance.
+2. **Drive.** Follow the compass and the Beacon. Roads are fast, Off-road is slower, and the swarm thickens the longer the Run lasts.
+3. **Get out.** The Car cannot enter the Customer's Yard. Leave it at the gate, walk to the door On foot, and walk back. This is where Runs are lost.
+4. **Get paid.** Deliveries pay Cash and Stars. Cash buys Guns, Gear, and Cars inside the Run. Stars buy Passive Upgrades between Runs.
+5. **Level up.** Deliveries and kills raise the Driver Level, and each level offers a choice of Perks.
 
-Loop repeats: explore -> shoot/puzzle on foot or by car -> acquire new car -> new area unlocks.
+The loop repeats until the player dies. Every Run generates a new Planet.
 
 ## Pillars
 
-1. **Shoot anywhere.** On foot or in a car, the gun is always live. Cars change how you shoot (angle, speed, drift), not whether you can.
-2. **Drifting is aiming.** Controls should make the drift feel like part of the shot, not a separate driving skill.
-3. **Toy-box readability.** Everything is chunky, colorful, and legible at a glance. A puzzle's solution should be visible before it is understood.
+1. **Shoot anywhere.** On foot or in a Car, the Gun is always live. The player carries it between Cars.
+2. **Drifting is positioning.** A Drift decides where the Car goes and how it dodges. Where shots go does not depend on the Car's angle.
+3. **The walk to the door is the risk.** The Car is armor and the place Hearts come back. Every Delivery makes the player leave it.
+4. **Toy-box readability.** Everything is chunky, colorful, and legible at a glance. The target, the Yard, and the swarm should read from the driver's seat.
 
 ## World and look
 
-- Suburban neighborhood: houses, fences, driveways, trees, streets. Cozy daytime palette.
+- One spherical Planet per Run (ADR-0004), with no map edges. Driving in any direction returns to the start.
+- Toy-box suburbs and open countryside: Towns of houses around a Restaurant, Roads between Towns, fenced Yards, lone farmhouses, and gentle hills.
 - Toy scale: cars feel like toys, buildings like a playset. Slightly exaggerated proportions welcome.
-- Blocky characters for the player and NPCs.
+- Cozy daytime palette with a toy-box infestation. Zombies are blocky toys that pop apart into pieces. Blasters, not realistic guns. No blood.
 
 ## Asset kits (all Kenney, all CC0 - no attribution required)
 
 | Kit | Use |
 | --- | --- |
-| [Blaster Kit](https://kenney.nl/assets/blaster-kit) (40 assets, v2.1, some animated) | The guns. All blasters (on foot and car-mounted), foam darts/bullets, clips, scopes, silencers, grenades, breakable targets, crates. |
-| [Toy Car Kit](https://kenney.nl/assets/toy-car-kit) (100 assets, v1.2) | Player cars, ramps, loops, track pieces, gates, item pickups. The shooter/drifter vehicles and stunt geometry. |
-| [City Kit (Suburban)](https://kenney.nl/assets/city-kit-suburban) (40 assets, v2.0) | The world: buildings A-U, fences, driveways, paths, trees, planters. Puzzle props get built from these. |
-| [Blocky Characters](https://kenney.nl/assets/blocky-characters) | Player character (on foot), NPCs, and any animated characters. |
-| [Racing Kit](https://kenney.nl/assets/racing-kit) (110 assets, v1.0) | Track tiles, racing vehicles, stunt/track props. Extra car types and driving-focused puzzle geometry. |
-| [Food Kit](https://kenney.nl/assets/food-kit) (200 assets, v2.0) | Food and kitchen props. Chunky pickup items, puzzle props, scene dressing. |
-| [Holiday Kit](https://kenney.nl/assets/holiday-kit) (100 assets, v2.0, some animated) | Seasonal dressing and props: cabins, trees, lights, candy canes, train. Holiday-themed areas and decorations. |
-| [3D Road Tiles](https://kenney.nl/assets/3d-road-tiles) | Modular road tiles. Street and road layouts connecting the neighborhood and track pieces. |
+| [Blaster Kit](https://kenney.nl/assets/blaster-kit) (40 assets, v2.1, some animated) | The Guns: Dart, Repeater, Scatter, Heavy, and their projectiles. |
+| [Toy Car Kit](https://kenney.nl/assets/toy-car-kit) (100 assets, v1.2) | Cars: the Starter Car, Found Cars, and garage Cars. Item pickups for coins and drops. |
+| [City Kit (Suburban)](https://kenney.nl/assets/city-kit-suburban) (40 assets, v2.0) | Towns: buildings, fences for Yards, driveways, paths, trees, planters. |
+| [Blocky Characters](https://kenney.nl/assets/blocky-characters) | The player character On foot and Customers. |
+| [Racing Kit](https://kenney.nl/assets/racing-kit) (110 assets, v1.0) | Extra Cars and roadside props. |
+| [Food Kit](https://kenney.nl/assets/food-kit) (200 assets, v2.0) | The food being delivered. Pickup dressing. |
+| [Holiday Kit](https://kenney.nl/assets/holiday-kit) (100 assets, v2.0, some animated) | Countryside dressing: cabins as farmhouses, trees, rocks. |
+| [3D Road Tiles](https://kenney.nl/assets/3d-road-tiles) | Modular road tiles for Town streets. |
+| [Animated Characters Survivors](https://kenney.nl/assets/animated-characters-survivors) (8 assets, animated) | The Zombies: Walker, Runner, Brute, told apart by scale and tint. |
 
 Formats: GLB preferred for three.js (load with GLTFLoader). FBX/OBJ fallbacks exist but GLB is the pipeline.
 
@@ -48,29 +54,34 @@ Download all kits and store their GLB assets in the repo under `public/assets/<k
 
 ## Platform
 
-- three.js, playable in the browser (desktop + phone).
-- Mobile-first constraints:
-  - Easy-to-read text, large touch targets, big menu buttons.
-  - Touch controls: virtual stick or drag steering + fire button; keep minimum hit area ~48px.
-  - Landscape orientation recommended; handle portrait with a rotate prompt.
-  - Low draw-call budget: merge static geometry (buildings/fences), share materials, keep shadows cheap or optional.
+- three.js, playable in the browser (desktop + phone), shipped as the single-file production build.
+- Mobile-first (see `GLOSSARY.md`): every feature ships working on phone touch controls, and phones set the performance budgets. The budgets for this game are about 150 Zombies alive in one instanced mesh, no shadows from Zombies, terrain built in a ring around the player, and a steady frame rate on a 2021 mid-range phone.
+- Touch and Desktop are separate Input backends (ADR-0005). Each is designed, tuned, and tested on its own. The game picks the active backend from the most recent input type, and a Controls setting (Auto, Touch, Desktop) overrides that.
+- Touch: the left stick drives or walks, the right aim stick aims, a DRIFT button sits beside the left stick, and an ACTION button enters and exits the Car. Keep the minimum hit area around 48px.
+- Desktop: W and Up throttle, S and Down brake and reverse, A, D and the arrows steer, Space is the Handbrake, E enters and exits the Car, and the mouse cursor aims at the ground. There is no pointer lock and no fire button.
+- Landscape orientation recommended; handle portrait with a rotate prompt.
+- Low draw-call budget: merge static geometry, share materials, instance the swarm, keep shadows cheap or optional.
 
 ## UI / UX
 
-- Big, readable type. High contrast. One idea per screen.
-- Menu options as large tiles, not small links.
-- In-game HUD kept minimal: car health, ammo/cooldown, objective text.
-- Objective text always visible and short ("Hit the red switch", "Find a car").
+- Big, readable type. High contrast. One idea per screen. Menu options as large tiles, not small links.
+- The HUD holds only these: the compass arrow and distance, the Freshness bar during the drop-off leg, Cash, Stars, the Driver Level bar, Hearts when On foot or Car health when driving, the Gun name, and the Radar.
+- Short text where it matters, and nothing else. No story and no NPC dialogue in this version.
 
-## Puzzle design language
+## Delivery design language
 
-- Puzzles can be solved from foot or car; some puzzles are tuned so the car's movement (angle, momentum, drift) is what makes the shot possible.
-- Puzzle elements must be visually distinct: color-coded targets, glowing switches, breakable structures.
-- Cars gate puzzles: some targets need a fast car (timing), some need a heavy car (breakable), some need a drifty car (precision while sliding).
-- Locked doors/gates open paths to new cars - cars are both the tool and the reward.
+- Every Delivery has two legs: a drive-through pickup at a Restaurant, then a walk from the gate to a Customer's door.
+- The Yard is always fenced. The player can clear it from the Car before getting out, and that choice is the heart of a Delivery.
+- Freshness decays and never fails a Delivery. Time pressure costs money, not the order.
+- The swarm is endless pressure. It scales with Run time, and no place on the Planet is safe. Opening a Shop pauses the game; nothing else does.
+- Cars are consumable. Car health, Wrecks, and Found Cars push the player from the Starter Car toward whatever runs next.
+- Kills pay a little and Deliveries pay a lot. Circling to farm Zombies should never beat driving.
 
 ## Out of scope (for now)
 
-- Multiplayer, character customization.
-
-Procedural levels moved into scope (see docs/procedural-rules.md and ADR-0002): Levels are generated from a Seed as the player plays, with validator guarantees.
+- Multiplayer, character customization, gamepad support, key rebinding.
+- Music, and audio files of any kind.
+- Day/night cycle, weather, scripted horde events, bosses, and any Zombie type beyond Walker, Runner, and Brute.
+- Shareable or daily-challenge Seeds.
+- Story, NPC dialogue, and biomes (one toy-box look).
+- Renaming the game.

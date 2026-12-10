@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { reticleWorldPoint, rayTargetHit, RETICLE_DISTANCE } from '../src/reticle.js';
 import { HIT_RADIUS } from '../src/gun.js';
-import { CAR_GUN_ARC, clampGunArc } from '../src/carModels.js';
 
 describe('reticleWorldPoint', () => {
   it('projects RETICLE_DISTANCE meters along the yaw', () => {
@@ -38,13 +37,4 @@ describe('rayTargetHit', () => {
   });
 });
 
-describe('clampGunArc (ticket #33)', () => {
-  it('clamps to ±60°', () => {
-    expect(clampGunArc(0)).toBe(0);
-    expect(clampGunArc(CAR_GUN_ARC)).toBe(CAR_GUN_ARC);
-    expect(clampGunArc(-CAR_GUN_ARC)).toBe(-CAR_GUN_ARC);
-    expect(clampGunArc(CAR_GUN_ARC + 0.5)).toBe(CAR_GUN_ARC);
-    expect(clampGunArc(-CAR_GUN_ARC - 0.5)).toBe(-CAR_GUN_ARC);
-    expect(CAR_GUN_ARC).toBeCloseTo(Math.PI / 3);
-  });
-});
+

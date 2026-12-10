@@ -5,6 +5,8 @@
 // glossary, drifting is part of aiming). Projectiles are fast stepped points;
 // hit detection is circular against targets and reports hits to callers.
 
+import { PLANET_RADIUS, localFrame, advanceOnSphere, greatCircleDistance } from './sphere.js';
+
 export const AMMO_MAX = 8;
 export const COOLDOWN = 0.25; // seconds between shots
 export const RELOAD_TIME = 1.2; // seconds to refill an empty gun
@@ -48,14 +50,38 @@ export function stepGun(gun, dt) {
  * @param {number} dz facing z component
  * @returns {Projectile | null}
  */
-export function tryFire(gun, x, z, dx, dz) {
-  if (gun.cooldown > 0 || gun.reloadTimer > 0) return null;
+function consumeShot(gun) {
+  if (gun.cooldown > 0 || gun.reloadTimer > 0) return false;
   if (gun.ammo <= 0) {
     gun.reloadTimer = RELOAD_TIME;
-    return null;
+    return false;
   }
   gun.ammo -= 1;
   gun.cooldown = COOLDOWN;
+  return true;
+}
+
+function matchHits(shots, targets, distFn, radius) {
+  const hits = [];
+  const remaining = [];
+  for (const s of shots) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const t of targets) {
+      const d = distFn(s, t);
+      if (d <= radius && d < bestDist) {
+        best = t;
+        bestDist = d;
+      }
+    }
+    if (best) hits.push(best);
+    else remaining.push(s);
+  }
+  return { hits, remaining };
+}
+
+export function tryFire(gun, x, z, dx, dz) {
+  if (!consumeShot(gun)) return null;
   const len = Math.hypot(dx, dz);
   if (len === 0) return { x, z, dx: 0, dz: 1, ttl: PROJECTILE_TTL };
   return { x, z, dx: dx / len, dz: dz / len, ttl: PROJECTILE_TTL };
@@ -89,20 +115,53 @@ export function stepProjectiles(shots, dt) {
  * @returns {{ hits: object[], remaining: Projectile[] }}
  */
 export function detectHits(shots, targets, radius = HIT_RADIUS) {
-  const hits = [];
-  const remaining = [];
+  return matchHits(shots, targets, (s, t) => Math.hypot(s.x - t.x, s.z - t.z), radius);
+}
+
+/**
+ * Attempt to fire a spherical projectile along a unit tangent direction.
+ * @param {GunState} gun
+ * @param {{ x: number, y: number, z: number }} pos unit sphere position
+ * @param {{ x: number, y: number, z: number }} dir tangent direction
+ */
+export function tryFireOnSphere(gun, pos, dir) {
+  if (!consumeShot(gun)) return null;
+  const frame = localFrame(pos, dir);
+  return { pos: frame.up, dir: frame.forward, ttl: PROJECTILE_TTL };
+}
+
+/**
+ * Advance spherical projectiles along great circles; expired shots are removed.
+ * @param {{ pos: { x: number, y: number, z: number }, dir: { x: number, y: number, z: number }, ttl: number }[]} shots
+ * @param {number} dt seconds
+ * @param {number} [planetRadius]
+ */
+export function stepProjectilesOnSphere(shots, dt, planetRadius = PLANET_RADIUS) {
+  const dist = PROJECTILE_SPEED * dt;
   for (const s of shots) {
-    let best = null;
-    let bestDist = Infinity;
-    for (const t of targets) {
-      const d = Math.hypot(s.x - t.x, s.z - t.z);
-      if (d <= radius && d < bestDist) {
-        best = t;
-        bestDist = d;
-      }
-    }
-    if (best) hits.push(best);
-    else remaining.push(s);
+    const moved = advanceOnSphere(
+      s.pos,
+      { x: s.dir.x * dist, y: s.dir.y * dist, z: s.dir.z * dist },
+      [s.dir],
+      planetRadius,
+    );
+    s.pos = moved.pos;
+    s.dir = moved.vectors[0];
+    s.ttl -= dt;
   }
-  return { hits, remaining };
+  for (let i = shots.length - 1; i >= 0; i--) {
+    if (shots[i].ttl <= 0) shots.splice(i, 1);
+  }
+  return shots;
+}
+
+/**
+ * Detect hits between spherical projectiles and targets by great-circle distance.
+ * @param {{ pos: { x: number, y: number, z: number } }[]} shots
+ * @param {{ pos: { x: number, y: number, z: number } }[]} targets
+ * @param {number} [radius]
+ * @param {number} [planetRadius]
+ */
+export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRadius = PLANET_RADIUS) {
+  return matchHits(shots, targets, (s, t) => greatCircleDistance(s.pos, t.pos, planetRadius), radius);
 }
