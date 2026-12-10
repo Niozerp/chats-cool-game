@@ -12,7 +12,7 @@ import {
   loadControlsSetting,
   saveControlsSetting,
 } from './input.js';
-import { shortestAngle, resolveGunAim } from './aim.js';
+import { resolveGunAimOnSphere } from './aim.js';
 import { createTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
 import { aimStickBackend } from './aimStick.js';
 import {
@@ -20,28 +20,36 @@ import {
   desktopBackend,
   stepDesktopState,
   desktopToCommands,
-  intersectGroundPlane,
 } from './desktopControls.js';
-import { createPlayerState, stepPlayer, clampToBounds, stepVertical } from './player.js';
+import { createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
 import {
   BASE_CAR_STATS,
-  createCarState,
-  stepCar,
-  clampCarToBounds,
-  nearCar,
-  exitPosition,
+  createCarOnSphere,
+  stepCarOnSphere,
+  nearCarOnSphere,
+  exitPositionOnSphere,
 } from './carModel.js';
 import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
-import { reticleWorldPoint, rayTargetHit } from './reticle.js';
+import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
   stepGun,
-  tryFire,
-  stepProjectiles,
-  detectHits,
+  tryFireOnSphere,
+  stepProjectilesOnSphere,
+  detectHitsOnSphere,
 } from './gun.js';
 import { createMenuState, play, leavePlay } from './menus.js';
-import { createTestPlain, plainDebugLine, PLAIN_HALF_SIZE } from './testPlain.js';
+import { createSmoothPlanet, planetDebugLine } from './planet.js';
+import {
+  surfacePoint,
+  localFrame,
+  rotateInTangentPlane,
+  moveOnSphere,
+  greatCircleDistance,
+  signedTangentAngle,
+  horizonDistance,
+  intersectSphereRay,
+} from './sphere.js';
 import { computePixelRatio } from './mobile.js';
 import { createSoundEngine } from './audio.js';
 import { createCharacterAnimator, findCarWheels, updateCarVisuals } from './animations.js';
@@ -49,9 +57,9 @@ import { createParticleSystem } from './effects.js';
 
 const FIXED_DT = 1 / 60;
 
-// The world Play opens (ticket #38): a flat, empty test plain defined in
-// src/testPlain.js.
-const plain = createTestPlain();
+// The world Play opens (ADR-0004, ticket #42): a smooth spherical Planet of
+// radius 1,500 m defined in src/planet.js.
+const planet = createSmoothPlanet();
 
 // Menus (ticket #15): the screen machine is pure (src/menus.js); the shell
 // renders the DOM overlays and forwards clicks. The sim only steps while
@@ -66,15 +74,15 @@ function renderMenu() {
   leaveEl.hidden = menu.screen !== 'playing';
 }
 
-// Play opens the test plain (ticket #38): the plain is rebuilt and the
-// bodies go back to their spawns, On foot.
-function playTestPlain() {
+// Play opens the smooth spherical Planet (ticket #42): bodies reset to
+// their spawns, On foot.
+function playPlanet() {
   menu = play(menu);
-  applyTestPlain();
+  applyPlanet();
   renderMenu();
 }
 
-document.getElementById('play').addEventListener('click', playTestPlain);
+document.getElementById('play').addEventListener('click', playPlanet);
 leaveEl.addEventListener('click', () => {
   menu = leavePlay(menu);
   renderMenu();
@@ -92,20 +100,16 @@ addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 addEventListener('keydown', () => sfx.unlock(), { once: true });
 renderMenu();
 
-// The test plain's palette: daytime sky over grass, as on the puzzle street.
-const PLAIN_SKY_COLOR = 0x87ceeb;
-const PLAIN_GROUND_COLOR = '#7aa35c';
-const PLAIN_FOG_NEAR = 60; // meters from the camera where the haze starts
-const PLAIN_FOG_FAR = 140; // meters from the camera where the haze hides everything
-// The ground reaches this far past the plain's bounds on every side, so its
-// edge is always beyond the fog.
-const PLAIN_GROUND_SIZE = (PLAIN_HALF_SIZE + 450) * 2;
+// The Planet's palette: daytime sky over grass. Fog ends at the geometric
+// horizon (updated each frame from camera altitude and Planet radius).
+const PLANET_SKY_COLOR = 0x87ceeb;
+const PLANET_GROUND_COLOR = '#7aa35c';
+const INITIAL_HORIZON = horizonDistance(8, planet.radius);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(PLAIN_SKY_COLOR);
-scene.fog = new THREE.Fog(PLAIN_SKY_COLOR, PLAIN_FOG_NEAR, PLAIN_FOG_FAR);
+scene.background = new THREE.Color(PLANET_SKY_COLOR);
+scene.fog = new THREE.Fog(PLANET_SKY_COLOR, INITIAL_HORIZON * 0.45, INITIAL_HORIZON);
 
-
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 300);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 500);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(computePixelRatio(devicePixelRatio));
@@ -133,32 +137,42 @@ sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
 scene.add(sun);
 scene.add(sun.target); // the shadow rig below moves it every frame
-scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0));
+const hemiLight = new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0);
+scene.add(hemiLight);
 
-// The shadow box is only 90 m wide, so it follows the active body. Left at
-// the origin it would stop casting shadows 45 m into the plain. The point
-// it lights snaps to whole shadow-map texels along the shadow camera's own
-// axes, so the box's edges hold still in the world while the body moves
-// instead of crawling across the ground.
-const SHADOW_TEXEL_SIZE = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
-const shadowRight = new THREE.Vector3();
-const shadowUp = new THREE.Vector3();
-{
-  sun.target.position.set(0, 0, 0);
-  sun.updateMatrixWorld();
-  sun.target.updateMatrixWorld();
-  sun.shadow.updateMatrices(sun);
-  shadowRight.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 0);
-  shadowUp.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 1);
+// Reusable scratch vectors/matrix for placing objects in the local ground frame.
+const _up = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _left = new THREE.Vector3();
+const _basis = new THREE.Matrix4();
+const UP_Y = new THREE.Vector3(0, 1, 0);
+
+function orientOnSphere(obj, pos, forward, altitude = 0) {
+  const pt = surfacePoint(pos, planet.radius, altitude);
+  obj.position.set(pt.x, pt.y, pt.z);
+  _up.set(pos.x, pos.y, pos.z);
+  _fwd.set(forward.x, forward.y, forward.z);
+  _left.crossVectors(_up, _fwd).normalize();
+  _fwd.crossVectors(_left, _up).normalize();
+  _basis.makeBasis(_left, _up, _fwd);
+  obj.quaternion.setFromRotationMatrix(_basis);
 }
+
+// Keep daytime sun and sky fill aligned to the player's local up everywhere on
+// the sphere, tracking a smoothly parallel-transported reference forward so the
+// light never flips at poles.
+let sunRefForward = { ...planet.playerSpawn.forward };
 function updateShadowRig(focus) {
-  const target = sun.target.position.set(focus.x, 0, focus.z);
-  const right = target.dot(shadowRight);
-  const up = target.dot(shadowUp);
-  const snapRight = Math.round(right / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - right;
-  const snapUp = Math.round(up / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - up;
-  target.addScaledVector(shadowRight, snapRight).addScaledVector(shadowUp, snapUp);
-  sun.position.copy(target).add(SUN_OFFSET);
+  const frame = localFrame(focus.pos, sunRefForward);
+  sunRefForward = frame.forward;
+  const pt = surfacePoint(focus.pos, planet.radius, 0);
+  sun.target.position.set(pt.x, pt.y, pt.z);
+  sun.position.set(
+    pt.x + frame.up.x * SUN_OFFSET.y + frame.forward.x * SUN_OFFSET.z - frame.right.x * SUN_OFFSET.x,
+    pt.y + frame.up.y * SUN_OFFSET.y + frame.forward.y * SUN_OFFSET.z - frame.right.y * SUN_OFFSET.x,
+    pt.z + frame.up.z * SUN_OFFSET.y + frame.forward.z * SUN_OFFSET.z - frame.right.z * SUN_OFFSET.x,
+  );
+  hemiLight.position.set(frame.up.x, frame.up.y, frame.up.z);
 }
 
 // Environment (ticket #9): a gradient sky-to-ground equirect baked through
@@ -306,16 +320,90 @@ function groundTexFor(hexColor, tiles = 48) {
   groundTexCache.set(key, tex);
   return tex;
 }
-// The test plain's ground: one flat plane, sized by PLAIN_GROUND_SIZE above.
-// The texture keeps the puzzle street's density (48 tiles across 320 m).
-const PLAIN_GROUND_TILES = PLAIN_GROUND_SIZE / (320 / 48);
+// Smooth spherical Planet surface (ADR-0004, ticket #42): a horizon-bounded
+// spherical cap (260 m arc radius, well past the ~155 m horizon fog) whose
+// vertices sit on the exact 1,500 m sphere. World-space triplanar texture
+// sampling keeps the grass detail pinned to the Planet with zero UV seams,
+// pole pinching, or texture swimming as the cap follows the active body.
+function createSphereCapGeometry(radius, maxArcMeters = 260, rings = 28, sectors = 48) {
+  const maxTheta = maxArcMeters / radius;
+  const positions = [0, radius, 0];
+  const normals = [0, 1, 0];
+  const uvs = [0.5, 0.5];
+  for (let r = 1; r <= rings; r++) {
+    const t = r / rings;
+    const theta = Math.pow(t, 1.25) * maxTheta;
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    for (let s = 0; s < sectors; s++) {
+      const phi = (s / sectors) * Math.PI * 2;
+      const nx = sinT * Math.cos(phi);
+      const ny = cosT;
+      const nz = sinT * Math.sin(phi);
+      positions.push(nx * radius, ny * radius, nz * radius);
+      normals.push(nx, ny, nz);
+      uvs.push(0.5 + nx, 0.5 + nz);
+    }
+  }
+  const indices = [];
+  for (let s = 0; s < sectors; s++) {
+    const nextS = (s + 1) % sectors;
+    indices.push(0, 1 + nextS, 1 + s);
+  }
+  for (let r = 1; r < rings; r++) {
+    const rowA = 1 + (r - 1) * sectors;
+    const rowB = 1 + r * sectors;
+    for (let s = 0; s < sectors; s++) {
+      const nextS = (s + 1) % sectors;
+      const a = rowA + s;
+      const b = rowA + nextS;
+      const c = rowB + s;
+      const d = rowB + nextS;
+      indices.push(a, b, d, a, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+const GROUND_TILE_SCALE = 48 / 320; // same detail density as the flat plain
 const groundMat = new THREE.MeshStandardMaterial({
-  map: groundTexFor(PLAIN_GROUND_COLOR, PLAIN_GROUND_TILES),
+  map: groundTexFor(PLANET_GROUND_COLOR, 1),
   roughness: 1,
   metalness: 0,
 });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(PLAIN_GROUND_SIZE, PLAIN_GROUND_SIZE), groundMat);
-ground.rotation.x = -Math.PI / 2;
+groundMat.onBeforeCompile = (shader) => {
+  shader.uniforms.uTileScale = { value: GROUND_TILE_SCALE };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vPlanetWorldPos;`)
+    .replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+vPlanetWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vPlanetWorldPos;
+uniform float uTileScale;`)
+    .replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+        vec3 triN = abs(normalize(vPlanetWorldPos));
+        vec3 triW = pow(triN, vec3(4.0));
+        triW /= max(triW.x + triW.y + triW.z, 1e-5);
+        vec4 tx = texture2D(map, vPlanetWorldPos.zy * uTileScale);
+        vec4 ty = texture2D(map, vPlanetWorldPos.xz * uTileScale);
+        vec4 tz = texture2D(map, vPlanetWorldPos.xy * uTileScale);
+        diffuseColor *= tx * triW.x + ty * triW.y + tz * triW.z;
+      #endif`,
+    );
+};
+const ground = new THREE.Mesh(createSphereCapGeometry(planet.radius), groundMat);
 ground.receiveShadow = true;
 scene.add(ground);
 
@@ -391,7 +479,7 @@ function updateDesktopAimPoint() {
   if (!desktopState.cursorMoved) return;
   aimNdc.set(desktopState.cursorNdcX, desktopState.cursorNdcY);
   aimRaycaster.setFromCamera(aimNdc, camera);
-  desktopState.aimPoint = intersectGroundPlane(aimRaycaster.ray.origin, aimRaycaster.ray.direction, 0);
+  desktopState.aimPoint = intersectSphereRay(aimRaycaster.ray.origin, aimRaycaster.ray.direction, planet.radius);
 }
 
 // Per-backend adapter table so frame() reads shared commands instead of
@@ -417,14 +505,13 @@ const inputBackends = {
   },
 };
 
-// Spawns come from the plain's definition (src/testPlain.js), not hardcoded
-// numbers.
-const player = createPlayerState(plain.playerSpawn.x, plain.playerSpawn.z, 0);
+// Spawns come from the Planet's definition (src/planet.js).
+const player = createPlayerOnSphere(planet.playerSpawn.pos, planet.playerSpawn.forward);
 let playerObj = null;
-let viewYaw = 0;
+let viewForward = { ...planet.playerSpawn.forward };
 
 // The Car waits a short walk ahead of the player, who starts On foot.
-const car = createCarState(plain.carSpawn.x, plain.carSpawn.z, 0);
+const car = createCarOnSphere(planet.carSpawn.pos, planet.carSpawn.forward);
 let carObj = null;
 let driving = false;
 // The plain always runs the Starter Car.
@@ -481,23 +568,27 @@ if (aimZoneEl) {
 const gun = createGunState();
 const shots = [];
 const shotMeshes = new Map(); // projectile -> bolt mesh
-// Placeholder targets on the plain until Zombies exist (ticket #41).
-let liveTargets = plain.targets;
+// Placeholder targets on the Planet around the start until Zombies exist.
+let liveTargets = planet.targets;
 const targetGroup = new THREE.Group();
 {
   const postGeo = new THREE.CylinderGeometry(0.45, 0.55, 1.5, 10);
   const postMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.85, metalness: 0 });
   const capGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.22, 10);
   const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, metalness: 0 });
-  for (const t of plain.targets) {
+  for (const t of planet.targets) {
+    const holder = new THREE.Group();
     const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(t.x, 0.75, t.z);
+    post.position.set(0, 0.75, 0);
     post.castShadow = false;
     post.receiveShadow = true;
     const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.set(t.x, 1.6, t.z);
+    cap.position.set(0, 1.6, 0);
     cap.castShadow = false;
-    targetGroup.add(post, cap);
+    holder.add(post, cap);
+    const frame = localFrame(t.pos);
+    orientOnSphere(holder, t.pos, frame.forward, 0);
+    targetGroup.add(holder);
   }
 }
 scene.add(targetGroup);
@@ -522,25 +613,30 @@ const boltMat = new THREE.MeshBasicMaterial({ color: 0x7dff5a });
 const MUZZLE_LOCAL_X = 0.22;
 const MUZZLE_LOCAL_Z = 0.73;
 const MUZZLE_HEIGHT = 0.9;
-function muzzleOrigin() {
-  const c = Math.cos(player.heading);
-  const s = Math.sin(player.heading);
-  return {
-    x: player.x + MUZZLE_LOCAL_X * c + MUZZLE_LOCAL_Z * s,
-    z: player.z - MUZZLE_LOCAL_X * s + MUZZLE_LOCAL_Z * c,
-  };
+function muzzleOriginOnSphere() {
+  const frame = localFrame(player.pos, player.forward);
+  // Local +x is up x forward = -right; local +z is forward.
+  return moveOnSphere(
+    player.pos,
+    {
+      x: -frame.right.x * MUZZLE_LOCAL_X + frame.forward.x * MUZZLE_LOCAL_Z,
+      y: -frame.right.y * MUZZLE_LOCAL_X + frame.forward.y * MUZZLE_LOCAL_Z,
+      z: -frame.right.z * MUZZLE_LOCAL_X + frame.forward.z * MUZZLE_LOCAL_Z,
+    },
+    planet.radius,
+  );
 }
 
-// The plain's whole HUD: one small debug line (ticket #38).
+// Compact Planet HUD: one small debug line.
 const debugLineEl = document.getElementById('debug-line');
 
 function updateHud() {
   if (!debugLineEl) return;
-  debugLineEl.textContent = plainDebugLine({
+  const activePos = driving ? car.pos : player.pos;
+  debugLineEl.textContent = planetDebugLine({
     driving,
-    x: driving ? car.x : player.x,
-    z: driving ? car.z : player.z,
-    speed: driving ? Math.hypot(car.vx, car.vz) : 0,
+    distFromStart: greatCircleDistance(planet.startPos, activePos, planet.radius),
+    speed: driving ? Math.hypot(car.vf, car.vl) : 0,
   });
 }
 
@@ -563,33 +659,30 @@ function loadScaled(name, onDone, errorLabel) {
 // Put both bodies back on given spawns: the player On foot, the Car
 // stationary, the camera behind the player.
 function placeBodiesAtSpawns(playerSpawn, carSpawn) {
-  player.x = playerSpawn.x;
-  player.z = playerSpawn.z;
-  player.heading = 0;
-  car.x = carSpawn.x;
-  car.z = carSpawn.z;
-  car.heading = 0;
-  car.vx = 0;
-  car.vz = 0;
+  player.pos = { ...playerSpawn.pos };
+  player.forward = { ...playerSpawn.forward };
+  player.y = 0;
+  player.vy = 0;
+  player.airborne = false;
+  player.pitch = 0;
+  car.pos = { ...carSpawn.pos };
+  car.forward = { ...carSpawn.forward };
+  car.vf = 0;
+  car.vl = 0;
+  car.drifting = false;
   driving = false;
-  viewYaw = 0;
+  viewForward = { ...playerSpawn.forward };
+  sunRefForward = { ...playerSpawn.forward };
 }
 
-// Build (or rebuild) the flat, empty test plain (ticket #38). Nothing is
-// placed on it: the ground and sky are the whole world. The bodies go back
-// to their spawns, On foot.
-function applyTestPlain() {
-  scene.background = new THREE.Color(PLAIN_SKY_COLOR);
-  scene.fog = new THREE.Fog(PLAIN_SKY_COLOR, PLAIN_FOG_NEAR, PLAIN_FOG_FAR);
-  groundMat.map = groundTexFor(PLAIN_GROUND_COLOR, PLAIN_GROUND_TILES);
-  groundMat.needsUpdate = true;
-  ground.position.set(0, 0, 0);
-
-  placeBodiesAtSpawns(plain.playerSpawn, plain.carSpawn);
+// Reset the smooth spherical Planet (ticket #42).
+function applyPlanet() {
+  scene.background = new THREE.Color(PLANET_SKY_COLOR);
+  placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
 }
 
-// Boot into the test plain (ticket #38).
-applyTestPlain();
+// Boot onto the smooth spherical Planet (ticket #42).
+applyPlanet();
 
 // Load the player character and keep the handle for the follow camera
 let blasterPivot = null; // held blaster (ticket #18), parented once both load
@@ -647,7 +740,8 @@ loadScaled('blaster-a', (gltf, scale) => {
 // archetype changes. carObj carries pose and the shared kit scale; every
 // body child sits at scale 1 inside it, so mixed kits stay consistent.
 const carModelCache = new Map(); // asset name -> body scene
-let carBody = null; // current body child of carObj
+let carTiltGroup = null; // inner tilt/roll group so carObj keeps sphere quaternion
+let carBody = null; // current body child of carTiltGroup
 let pendingCarModel = null; // desired name while its GLB is still loading
 
 function cacheCarModel(name, gltf) {
@@ -663,10 +757,10 @@ function cacheCarModel(name, gltf) {
 
 function mountCarModel(name) {
   const body = carModelCache.get(name);
-  if (!body || !carObj) return;
-  if (carBody) carObj.remove(carBody);
+  if (!body || !carTiltGroup) return;
+  if (carBody) carTiltGroup.remove(carBody);
   carBody = body;
-  carObj.add(carBody);
+  carTiltGroup.add(carBody);
   carWheels = findCarWheels(carBody);
 }
 
@@ -683,6 +777,8 @@ function applyCarModel() {
 
 loadScaled(CAR_MODEL_BY_ARCHETYPE.base, (gltf) => {
   carObj = new THREE.Group();
+  carTiltGroup = new THREE.Group();
+  carObj.add(carTiltGroup);
   const { scale } = assets.resolve(CAR_MODEL_BY_ARCHETYPE.base);
   carObj.scale.setScalar(scale);
   cacheCarModel(CAR_MODEL_BY_ARCHETYPE.base, gltf);
@@ -740,11 +836,9 @@ function frame(now) {
     const cmd = backend.commands();
 
     if (driving) {
-      stepCar(car, cmd.drive, FIXED_DT, carStats);
-      clampCarToBounds(car, plain.bounds);
+      stepCarOnSphere(car, cmd.drive, FIXED_DT, carStats, planet.radius);
     } else {
-      stepPlayer(player, cmd.walk, FIXED_DT, viewYaw);
-      clampToBounds(player, plain.bounds);
+      stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius);
       const jumpNow = cmd.jump;
       backend.clearJump();
       stepVertical(player, FIXED_DT, { jumpPressed: jumpNow });
@@ -754,16 +848,14 @@ function frame(now) {
     const body = driving ? car : player;
 
     stepGun(gun, FIXED_DT);
-    const muzzle = driving ? body : muzzleOrigin();
-    const aim = resolveGunAim(cmd, body, muzzle, liveTargets, viewYaw);
+    const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
+    const aim = resolveGunAimOnSphere(cmd, body, muzzlePos, liveTargets, viewForward, planet.radius);
     if (!driving && aim.source !== 'heading') {
-      player.heading = aim.targetPoint
-        ? Math.atan2(aim.targetPoint.x - player.x, aim.targetPoint.z - player.z)
-        : aim.yaw;
+      player.forward = localFrame(player.pos, aim.dir).forward;
     }
     carGunYawOffset = driving ? aim.turretYawOffset : 0;
     if (aim.fire) {
-      const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(aim.yaw), Math.cos(aim.yaw));
+      const shot = tryFireOnSphere(gun, muzzlePos, aim.dir);
       if (shot) {
         shots.push(shot);
         sfx.shoot();
@@ -774,14 +866,15 @@ function frame(now) {
         }
       }
     }
-    stepProjectiles(shots, FIXED_DT);
+    stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
-      const { hits, remaining } = detectHits(shots, liveTargets);
+      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets, undefined, planet.radius);
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
         for (const hit of hits) {
-          particles.spawnSmoke(hit.x, MUZZLE_HEIGHT, hit.z);
+          const hpt = surfacePoint(hit.pos, planet.radius, MUZZLE_HEIGHT);
+          particles.spawnSmoke(hpt.x, hpt.y, hpt.z, hit.pos);
           sfx.hit();
         }
       }
@@ -792,12 +885,9 @@ function frame(now) {
       backend.clearAction();
       if (driving) {
         driving = false;
-        const spot = exitPosition(car);
-        player.x = spot.x;
-        player.z = spot.z;
-        clampToBounds(player, plain.bounds);
-        player.heading = car.heading;
-      } else if (nearCar(player, car)) {
+        player.pos = exitPositionOnSphere(car, planet.radius);
+        player.forward = localFrame(player.pos, car.forward).forward;
+      } else if (nearCarOnSphere(player, car, undefined, planet.radius)) {
         driving = true;
       }
     }
@@ -807,13 +897,15 @@ function frame(now) {
   const frameCmd = backend.commands();
 
   // Contextual enter/exit button: visible on Touch when it can do something.
-  actionEl.style.display = backend.showActionButton && (driving || nearCar(player, car)) ? 'block' : 'none';
+  actionEl.style.display =
+    backend.showActionButton && (driving || nearCarOnSphere(player, car, undefined, planet.radius))
+      ? 'block'
+      : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
 
   if (playerObj) {
     playerObj.visible = !driving;
-    playerObj.position.set(player.x, player.y ?? 0, player.z);
-    playerObj.rotation.y = player.heading;
+    orientOnSphere(playerObj, player.pos, player.forward, player.y ?? 0);
   }
   if (playerAnimator) {
     const moveMag = Math.hypot(frameCmd.walk.moveX, frameCmd.walk.moveZ);
@@ -846,60 +938,80 @@ function frame(now) {
   }
   if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
   if (carObj) {
-    carObj.position.set(car.x, car.y ?? 0, car.z);
-    carObj.rotation.y = car.heading;
-    updateCarVisuals(carObj, carWheels, car, frameCmd.drive, elapsed);
+    orientOnSphere(carObj, car.pos, car.forward, 0);
+    updateCarVisuals(carTiltGroup, carWheels, car, frameCmd.drive, elapsed);
     if (driving && car.drifting && Math.random() < 0.45) {
-      particles.spawnSmoke(car.x, car.y ?? 0, car.z);
+      const cpt = surfacePoint(car.pos, planet.radius, 0);
+      particles.spawnSmoke(cpt.x, cpt.y, cpt.z, car.pos);
     }
   }
-  // Car gun follows the nose; yaw = heading + arc offset.
+  // Car gun follows the nose on the sphere; yaw = car forward + turret offset.
   if (carGunGroup) {
-    const cs = Math.sin(car.heading);
-    const cc = Math.cos(car.heading);
-    carGunGroup.position.set(car.x + CAR_GUN_NOSE_OFFSET * cs, (car.y ?? 0) + CAR_GUN_HEIGHT, car.z + CAR_GUN_NOSE_OFFSET * cc);
-    carGunGroup.rotation.y = car.heading + carGunYawOffset;
+    const nosePos = moveOnSphere(
+      car.pos,
+      {
+        x: car.forward.x * CAR_GUN_NOSE_OFFSET,
+        y: car.forward.y * CAR_GUN_NOSE_OFFSET,
+        z: car.forward.z * CAR_GUN_NOSE_OFFSET,
+      },
+      planet.radius,
+    );
+    const gunDir = rotateInTangentPlane(car.forward, car.pos, carGunYawOffset);
+    orientOnSphere(carGunGroup, nosePos, localFrame(nosePos, gunDir).forward, CAR_GUN_HEIGHT);
     carGunGroup.visible = true;
   }
   particles.update(elapsed);
 
-  // Follow camera: behind and above, looking at the active body. Height and
-  // distance come from the active Input backend and body state (ADR-0005).
+  // Follow camera on the sphere: behind and above in the local ground frame,
+  // using local up as camera.up so laps never flip or jitter (ADR-0004).
   const focus = driving ? car : player;
+  viewForward = localFrame(focus.pos, viewForward).forward;
   if (driving || backend.followHeadingOnFoot) {
-    viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
+    const diff = signedTangentAngle(viewForward, focus.forward, focus.pos);
+    viewForward = rotateInTangentPlane(viewForward, focus.pos, diff * Math.min(1, elapsed * 4));
   }
   const { dist: camDist, height: camHeight } = cameraOffsetFor(activeBackend, driving);
-  const focusY = focus.y ?? 0;
+  const focusAltitude = focus.y ?? 0;
+  const camAnchor = surfacePoint(focus.pos, planet.radius, camHeight + focusAltitude * 0.65);
   camera.position.set(
-    focus.x - Math.sin(viewYaw) * camDist,
-    camHeight + focusY * 0.65,
-    focus.z - Math.cos(viewYaw) * camDist
+    camAnchor.x - viewForward.x * camDist,
+    camAnchor.y - viewForward.y * camDist,
+    camAnchor.z - viewForward.z * camDist,
   );
-  camera.lookAt(focus.x, 1 + focusY * 0.5, focus.z);
+  camera.up.set(focus.pos.x, focus.pos.y, focus.pos.z);
+  const lookAtPt = surfacePoint(focus.pos, planet.radius, 1 + focusAltitude * 0.5);
+  camera.lookAt(lookAtPt.x, lookAtPt.y, lookAtPt.z);
   camera.updateMatrixWorld();
+
+  // Fog ends at the geometric horizon for the current camera altitude.
+  const camAltitude = Math.max(1, camera.position.length() - planet.radius);
+  const horizonDist = horizonDistance(camAltitude, planet.radius);
+  scene.fog.near = horizonDist * 0.45;
+  scene.fog.far = horizonDist;
+
+  // Keep the smooth spherical cap centered under the active body.
+  _up.set(focus.pos.x, focus.pos.y, focus.pos.z);
+  ground.quaternion.setFromUnitVectors(UP_Y, _up);
+
   backend.preFrame();
 
-  // Reticle: shares resolveAim with the sim loop so Desktop and Touch stay in sync.
+  // Reticle: shares resolveGunAimOnSphere with the sim loop so Desktop and Touch stay in sync.
   if (reticleEl) {
     const showReticle = menu.screen === 'playing' && gun.reloadTimer === 0;
     if (showReticle) {
       const rBody = driving ? car : player;
-      const rOrigin = driving ? car : muzzleOrigin();
-      const rAim = resolveGunAim(backend.commands(), rBody, rOrigin, liveTargets, viewYaw);
-      let rPt;
-      if (rAim.targetPoint) {
-        rPt = new THREE.Vector3(rAim.targetPoint.x, rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT, rAim.targetPoint.z);
-      } else {
-        const pt = reticleWorldPoint(rOrigin, rAim.yaw);
-        rPt = new THREE.Vector3(pt.x, MUZZLE_HEIGHT, pt.z);
-      }
+      const rOrigin = driving ? car.pos : muzzleOriginOnSphere();
+      const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rOrigin, liveTargets, viewForward, planet.radius);
+      const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir, undefined, planet.radius);
+      const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;
+      const rWorld = surfacePoint(rSpherePos, planet.radius, rAlt);
+      const rPt = new THREE.Vector3(rWorld.x, rWorld.y, rWorld.z);
       const v = rPt.project(camera);
       if (v.z < 1) {
         reticleEl.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
         reticleEl.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
         reticleEl.style.display = 'block';
-        reticleEl.classList.toggle('hot', rayTargetHit(rOrigin, rAim.yaw, liveTargets));
+        reticleEl.classList.toggle('hot', rayTargetHitOnSphere(rOrigin, rAim.dir, liveTargets, undefined, undefined, planet.radius));
       } else {
         reticleEl.style.display = 'none';
       }
@@ -922,9 +1034,7 @@ function frame(now) {
       scene.add(mesh);
       shotMeshes.set(shot, mesh);
     }
-    mesh.position.set(shot.x, MUZZLE_HEIGHT, shot.z);
-    // Long axis along the travel direction (geometry pre-rotated to +z).
-    mesh.rotation.y = Math.atan2(shot.dx, shot.dz);
+    orientOnSphere(mesh, shot.pos, shot.dir, MUZZLE_HEIGHT);
   }
 
   updateHud();
@@ -937,6 +1047,7 @@ function frame(now) {
 window.__game = {
   player,
   car,
+  planet,
   gun,
   shots,
   desktopState,
@@ -945,13 +1056,14 @@ window.__game = {
   get screen() { return menu.screen; },
   get menu() { return menu; },
   get driving() { return driving; },
-  get bounds() { return plain.bounds; },
   get activeBackend() { return activeBackend; },
   get controlsSetting() { return inputSelector.setting; },
   setControlsSetting: applyControlsSetting,
   get targets() { return liveTargets; },
   get carGunYawOffset() { return carGunYawOffset; },
-  get viewYaw() { return viewYaw; },
+  get viewForward() { return viewForward; },
+  get horizonDistance() { return scene.fog.far; },
+  get distFromStart() { return greatCircleDistance(planet.startPos, driving ? car.pos : player.pos, planet.radius); },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
 };

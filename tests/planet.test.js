@@ -1,0 +1,125 @@
+import { describe, it, expect } from 'vitest';
+import { createPlayerOnSphere, stepPlayerOnSphere, WALK_SPEED } from '../src/player.js';
+import { createCarOnSphere, nearCarOnSphere, ENTER_RADIUS } from '../src/carModel.js';
+import { createSmoothPlanet, planetDebugLine } from '../src/planet.js';
+import { resolveGunAimOnSphere } from '../src/aim.js';
+import { createGunState, tryFireOnSphere, stepProjectilesOnSphere, detectHitsOnSphere } from '../src/gun.js';
+import { reticlePointOnSphere, rayTargetHitOnSphere, RETICLE_DISTANCE } from '../src/reticle.js';
+import { PLANET_RADIUS, greatCircleDistance, moveOnSphere, surfacePoint } from '../src/sphere.js';
+
+const len = (v) => Math.hypot(v.x, v.y, v.z);
+const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+describe('On-foot player on the sphere', () => {
+  it('walks on the sphere surface in the local ground frame relative to viewForward', () => {
+    const start = { x: 0, y: 1, z: 0 };
+    const p = createPlayerOnSphere(start, { x: 0, y: 0, z: 1 });
+    stepPlayerOnSphere(p, { moveX: 0, moveZ: 1 }, 1, { x: 0, y: 0, z: 1 });
+    expect(len(p.pos)).toBeCloseTo(1, 9);
+    expect(dot(p.pos, p.forward)).toBeCloseTo(0, 9);
+    expect(greatCircleDistance(start, p.pos)).toBeCloseTo(WALK_SPEED, 4);
+    expect(p.pos.z).toBeGreaterThan(0);
+  });
+
+  it('strafing right (moveX=+1) moves toward screen-right (-x at north pole facing +z)', () => {
+    const p = createPlayerOnSphere({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 });
+    stepPlayerOnSphere(p, { moveX: 1, moveZ: 0 }, 1, { x: 0, y: 0, z: 1 });
+    expect(p.pos.x).toBeLessThan(0);
+    expect(greatCircleDistance({ x: 0, y: 1, z: 0 }, p.pos)).toBeCloseTo(WALK_SPEED, 4);
+  });
+});
+
+describe('createSmoothPlanet and planetDebugLine', () => {
+  it('spawns player, Car, and targets on the sphere surface', () => {
+    const planet = createSmoothPlanet();
+    expect(planet.radius).toBe(PLANET_RADIUS);
+    expect(len(planet.playerSpawn.pos)).toBeCloseTo(1, 9);
+    expect(len(planet.carSpawn.pos)).toBeCloseTo(1, 9);
+    const walk = greatCircleDistance(planet.playerSpawn.pos, planet.carSpawn.pos);
+    expect(walk).toBeGreaterThan(ENTER_RADIUS);
+    expect(walk).toBeLessThan(10);
+    const p = createPlayerOnSphere(planet.playerSpawn.pos, planet.playerSpawn.forward);
+    const c = createCarOnSphere(planet.carSpawn.pos, planet.carSpawn.forward);
+    expect(nearCarOnSphere(p, c)).toBe(false);
+    expect(planet.targets.length).toBeGreaterThanOrEqual(3);
+    for (const t of planet.targets) {
+      expect(len(t.pos)).toBeCloseTo(1, 9);
+      expect(greatCircleDistance(planet.playerSpawn.pos, t.pos)).toBeGreaterThan(5);
+    }
+  });
+
+  it('formats On foot and Driving debug lines without negative zero', () => {
+    expect(planetDebugLine({ driving: false, distFromStart: 12.34 })).toBe('On foot · 12.3 m from start');
+    expect(planetDebugLine({ driving: true, distFromStart: 120.56, speed: 18.44 })).toBe(
+      'Driving · 120.6 m from start · 18.4 m/s',
+    );
+    expect(planetDebugLine({ driving: true, distFromStart: -0.001, speed: -0.001 })).toBe(
+      'Driving · 0.0 m from start · 0.0 m/s',
+    );
+  });
+});
+
+describe('Gun, aim, and reticle on the sphere', () => {
+  it('resolves cursor aim, 360 touch aim, and nearest target on the sphere', () => {
+    const body = { pos: { x: 0, y: 1, z: 0 }, forward: { x: 0, y: 0, z: 1 } };
+    const viewFwd = { x: 0, y: 0, z: 1 };
+    const rightTarget = { pos: moveOnSphere(body.pos, { x: -10, y: 0, z: 0 }) };
+
+    const cursorPt = surfacePoint(rightTarget.pos, PLANET_RADIUS);
+    const cursorAim = resolveGunAimOnSphere(
+      { aimPoint: cursorPt, aimYaw: null, aimActive: true, fire: true },
+      body,
+      body.pos,
+      [],
+      viewFwd,
+    );
+    expect(cursorAim.source).toBe('cursor');
+    expect(cursorAim.turretYawOffset).toBeCloseTo(-Math.PI / 2, 4);
+
+    const stickAim = resolveGunAimOnSphere(
+      { aimPoint: null, aimYaw: Math.PI, aimActive: true, fire: true },
+      body,
+      body.pos,
+      [],
+      viewFwd,
+    );
+    expect(stickAim.source).toBe('stick');
+    expect(Math.abs(stickAim.turretYawOffset)).toBeCloseTo(Math.PI, 4);
+
+    const nearestAim = resolveGunAimOnSphere(
+      { aimPoint: null, aimYaw: null, aimActive: false, fire: false },
+      body,
+      body.pos,
+      [rightTarget],
+      viewFwd,
+    );
+    expect(nearestAim.source).toBe('nearest');
+    expect(nearestAim.fire).toBe(true);
+    expect(nearestAim.turretYawOffset).toBeCloseTo(-Math.PI / 2, 4);
+  });
+
+  it('steps projectiles along great circles and detects hits on the sphere', () => {
+    const gun = createGunState();
+    const origin = { x: 0, y: 1, z: 0 };
+    const dir = { x: 0, y: 0, z: 1 };
+    const target = { pos: moveOnSphere(origin, { x: 0, y: 0, z: 15 }) };
+    const shot = tryFireOnSphere(gun, origin, dir);
+    expect(shot).not.toBeNull();
+    const shots = [shot];
+    for (let i = 0; i < 30; i++) stepProjectilesOnSphere(shots, 1 / 60);
+    const { hits, remaining } = detectHitsOnSphere(shots, [target]);
+    expect(hits).toEqual([target]);
+    expect(remaining).toHaveLength(0);
+  });
+
+  it('projects reticlePointOnSphere and checks rayTargetHitOnSphere', () => {
+    const origin = { x: 0, y: 1, z: 0 };
+    const dir = { x: 0, y: 0, z: 1 };
+    const pt = reticlePointOnSphere(origin, dir);
+    expect(greatCircleDistance(origin, pt)).toBeCloseTo(RETICLE_DISTANCE, 4);
+    const onRay = { pos: moveOnSphere(origin, { x: 0, y: 0, z: 10 }) };
+    const offRay = { pos: moveOnSphere(origin, { x: 5, y: 0, z: 10 }) };
+    expect(rayTargetHitOnSphere(origin, dir, [onRay])).toBe(true);
+    expect(rayTargetHitOnSphere(origin, dir, [offRay])).toBe(false);
+  });
+});

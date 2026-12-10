@@ -8,6 +8,16 @@
  * @param {number} to
  * @returns {number}
  */
+import {
+  PLANET_RADIUS,
+  normalize,
+  localFrame,
+  rotateInTangentPlane,
+  tangentDirection,
+  signedTangentAngle,
+  greatCircleDistance,
+} from './sphere.js';
+
 export function shortestAngle(from, to) {
   let diff = to - from;
   while (diff > Math.PI) diff -= Math.PI * 2;
@@ -97,5 +107,86 @@ export function resolveGunAim(cmd, body, origin, targets = [], viewYaw = 0) {
     fire: Boolean(cmd.fire),
     source: 'heading',
     targetPoint: null,
+  };
+}
+
+/**
+ * Find the target closest to `originPos` by great-circle distance on the sphere.
+ * @param {{ x: number, y: number, z: number }} originPos
+ * @param {{ pos: { x: number, y: number, z: number } }[]} targets
+ * @param {number} [planetRadius]
+ */
+export function nearestTargetOnSphere(originPos, targets, planetRadius = PLANET_RADIUS) {
+  if (!targets || targets.length === 0) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const t of targets) {
+    const d = greatCircleDistance(originPos, t.pos, planetRadius);
+    if (d < bestDist) {
+      bestDist = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/**
+ * Resolve Gun tangent aim direction, full-360 turret offset, fire flag, and
+ * target unit position on the spherical Planet.
+ * @param {Pick<import('./input.js').GameCommands, 'aimPoint' | 'aimYaw' | 'aimActive' | 'fire'>} cmd
+ * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number } }} body
+ * @param {{ x: number, y: number, z: number }} originPos
+ * @param {{ pos: { x: number, y: number, z: number } }[]} [targets]
+ * @param {{ x: number, y: number, z: number }} [viewForward]
+ * @param {number} [planetRadius]
+ */
+export function resolveGunAimOnSphere(
+  cmd,
+  body,
+  originPos,
+  targets = [],
+  viewForward = body.forward,
+  planetRadius = PLANET_RADIUS,
+) {
+  const frame = localFrame(originPos, body.forward);
+  if (cmd.aimPoint) {
+    const targetPos = normalize(cmd.aimPoint);
+    const dir = tangentDirection(originPos, targetPos) ?? frame.forward;
+    return {
+      dir,
+      turretYawOffset: signedTangentAngle(frame.forward, dir, frame.up),
+      fire: Boolean(cmd.fire),
+      source: 'cursor',
+      targetPos,
+    };
+  }
+  if (cmd.aimActive && cmd.aimYaw !== null) {
+    const camFrame = localFrame(originPos, viewForward);
+    const dir = rotateInTangentPlane(camFrame.forward, camFrame.up, -cmd.aimYaw);
+    return {
+      dir,
+      turretYawOffset: signedTangentAngle(frame.forward, dir, frame.up),
+      fire: Boolean(cmd.fire),
+      source: 'stick',
+      targetPos: null,
+    };
+  }
+  const target = nearestTargetOnSphere(originPos, targets, planetRadius);
+  if (target) {
+    const dir = tangentDirection(originPos, target.pos) ?? frame.forward;
+    return {
+      dir,
+      turretYawOffset: signedTangentAngle(frame.forward, dir, frame.up),
+      fire: true,
+      source: 'nearest',
+      targetPos: target.pos,
+    };
+  }
+  return {
+    dir: frame.forward,
+    turretYawOffset: 0,
+    fire: Boolean(cmd.fire),
+    source: 'heading',
+    targetPos: null,
   };
 }

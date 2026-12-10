@@ -2,6 +2,14 @@
 // timestep, no three.js inside. Input vector is rotated by camera yaw so
 // "forward" means away from the camera; heading turns toward movement.
 
+import {
+  PLANET_RADIUS,
+  localFrame,
+  rotateInTangentPlane,
+  signedTangentAngle,
+  advanceOnSphere,
+} from './sphere.js';
+
 export const WALK_SPEED = 4; // meters/sec
 export const TURN_RATE = 10; // rad/sec toward desired heading
 export const HEALTH_MAX = 3; // HUD stat for the finalized minimal HUD (ticket #6)
@@ -107,4 +115,65 @@ export function stepVertical(body, dt, opts = {}) {
     ? Math.max(-0.42, Math.min(0.42, body.vy * 0.032))
     : 0;
   return body;
+}
+
+/**
+ * Create an On-foot player state on the spherical Planet (ADR-0004, ticket #42).
+ * `y` is altitude in meters above the sphere surface (used by stepVertical).
+ * @param {{ x: number, y: number, z: number }} [pos]
+ * @param {{ x: number, y: number, z: number }} [forward]
+ */
+export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }) {
+  const frame = localFrame(pos, forward);
+  return {
+    pos: frame.up,
+    forward: frame.forward,
+    y: 0,
+    vy: 0,
+    airborne: false,
+    pitch: 0,
+    health: HEALTH_MAX,
+  };
+}
+
+/**
+ * Step the On-foot player one fixed tick on the spherical Planet in the
+ * camera's local ground frame.
+ * @param {ReturnType<typeof createPlayerOnSphere>} p
+ * @param {{ moveX: number, moveZ: number }} input
+ * @param {number} dt seconds
+ * @param {{ x: number, y: number, z: number }} viewForward camera tangent forward
+ * @param {number} [planetRadius]
+ */
+export function stepPlayerOnSphere(p, input, dt, viewForward, planetRadius = PLANET_RADIUS) {
+  const ix = input.moveX;
+  const iz = input.moveZ;
+  let len = Math.hypot(ix, iz);
+  if (len === 0) return p;
+  const nx = ix / len;
+  const nz = iz / len;
+  len = Math.min(len, 1);
+
+  const camFrame = localFrame(p.pos, viewForward ?? p.forward);
+  const moveDir = {
+    x: camFrame.right.x * nx + camFrame.forward.x * nz,
+    y: camFrame.right.y * nx + camFrame.forward.y * nz,
+    z: camFrame.right.z * nx + camFrame.forward.z * nz,
+  };
+
+  const angleDiff = signedTangentAngle(p.forward, moveDir, camFrame.up);
+  const maxStep = TURN_RATE * dt;
+  const stepAngle = Math.abs(angleDiff) <= maxStep ? angleDiff : Math.sign(angleDiff) * maxStep;
+  const turnedForward = rotateInTangentPlane(p.forward, camFrame.up, stepAngle);
+
+  const dist = WALK_SPEED * len * dt;
+  const moved = advanceOnSphere(
+    p.pos,
+    { x: moveDir.x * dist, y: moveDir.y * dist, z: moveDir.z * dist },
+    [turnedForward],
+    planetRadius,
+  );
+  p.pos = moved.pos;
+  p.forward = moved.vectors[0];
+  return p;
 }
