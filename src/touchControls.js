@@ -1,6 +1,9 @@
 // Touch input backend: a virtual stick element the player drags; it writes
 // analog values into the same shared InputState as the keyboard backend.
 // The element is injected so the stick math is testable headlessly.
+// Pointer identity (ticket #33): moves and releases only apply to the
+// pointer that pressed the stick, so the aim stick on the other half of the
+// screen can be used at the same time (multi-touch).
 
 /**
  * @param {import('./input.js').InputState} state shared input state
@@ -10,6 +13,7 @@
  */
 export function touchBackend(state, stickEl, target = globalThis) {
   const radius = 50; // px of stick travel treated as full deflection
+  let pointerId = null;
 
   const setFromPoint = (clientX, clientY) => {
     const rect = stickEl.getBoundingClientRect();
@@ -32,19 +36,19 @@ export function touchBackend(state, stickEl, target = globalThis) {
     state.moveZ = 0;
   };
 
-  let active = false;
-
   const down = (e) => {
     e.preventDefault();
-    active = true;
+    pointerId = e.pointerId ?? 'down';
     setFromPoint(e.clientX, e.clientY);
   };
   const move = (e) => {
-    if (active) setFromPoint(e.clientX, e.clientY);
+    if (pointerId !== null && (e.pointerId ?? pointerId) === pointerId) setFromPoint(e.clientX, e.clientY);
   };
-  const up = () => {
-    active = false;
-    clear();
+  const up = (e) => {
+    if (pointerId === null || (e.pointerId ?? pointerId) === pointerId) {
+      pointerId = null;
+      clear();
+    }
   };
 
   stickEl.addEventListener('pointerdown', down);

@@ -1,0 +1,78 @@
+// Touch aim backend (ticket #33): a floating twin-stick on the right half of
+// the screen. The stick appears wherever the thumb lands; while held it
+// writes the analog aim vector into the shared InputState (screen space,
+// x right+, y down+, length <= 1) and sets fireTouch once deflection passes
+// the fire deadzone. A separate pointerId makes it multi-touch safe next to
+// the movement stick. Visual placement is delegated via callbacks so the
+// stick math stays headless-testable.
+
+/** Deflection at or above which the aim stick fires. Below it: aim only. */
+export const AIM_FIRE_DEADZONE = 0.25;
+
+/**
+ * @param {import('./input.js').InputState} state shared input state
+ * @param {HTMLElement} zoneEl element covering the aim half of the screen
+ * @param {{ addEventListener?: Function, removeEventListener?: Function }} target window for move/up
+ * @param {{ radius?: number, onPlace?: Function, onMove?: Function, onEnd?: Function }} opts
+ *   radius: px of travel treated as full deflection (default 50).
+ *   onPlace(x, y), onMove(dx, dy), onEnd(): stick visual hooks (screen px,
+ *   dx/dy clamped knob offset in px).
+ * @returns {{ dispose: Function }}
+ */
+export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
+  const radius = opts.radius ?? 50;
+  let pointerId = null;
+
+  const setFromPoint = (clientX, clientY) => {
+    let dx = (clientX - originX) / radius;
+    let dy = (clientY - originY) / radius;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) {
+      dx /= len;
+      dy /= len;
+    }
+    state.aimVecX = dx || 0;
+    state.aimVecY = dy || 0;
+    state.aimActive = true;
+    state.fireTouch = Math.hypot(state.aimVecX, state.aimVecY) >= AIM_FIRE_DEADZONE;
+    opts.onMove?.(state.aimVecX * radius, state.aimVecY * radius);
+  };
+
+  let originX = 0;
+  let originY = 0;
+
+  const down = (e) => {
+    if (pointerId !== null) return; // one aim stick at a time
+    e.preventDefault();
+    pointerId = e.pointerId ?? 'down';
+    originX = e.clientX;
+    originY = e.clientY;
+    opts.onPlace?.(originX, originY);
+    setFromPoint(e.clientX, e.clientY);
+  };
+  const move = (e) => {
+    if (pointerId !== null && (e.pointerId ?? pointerId) === pointerId) setFromPoint(e.clientX, e.clientY);
+  };
+  const up = (e) => {
+    if (pointerId === null || (e.pointerId ?? pointerId) !== pointerId) return;
+    pointerId = null;
+    state.aimVecX = 0;
+    state.aimVecY = 0;
+    state.aimActive = false;
+    state.fireTouch = false;
+    opts.onEnd?.();
+  };
+
+  zoneEl.addEventListener('pointerdown', down);
+  target.addEventListener('pointermove', move);
+  target.addEventListener('pointerup', up);
+  target.addEventListener('pointercancel', up);
+  return {
+    dispose() {
+      zoneEl.removeEventListener('pointerdown', down);
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+    },
+  };
+}

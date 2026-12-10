@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
 import { createInputState, keyboardBackend } from './input.js';
 import { touchBackend } from './touchControls.js';
+import { aimStickBackend } from './aimStick.js';
 import { desktopBackend } from './desktopControls.js';
 import { createPlayerState, stepPlayer, clampToBounds, HEALTH_MAX } from './player.js';
 import {
@@ -15,7 +16,8 @@ import {
   exitPosition,
   carStatsForOwned,
 } from './carModel.js';
-import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
+import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT, clampGunArc } from './carModels.js';
+import { reticleWorldPoint, rayTargetHit } from './reticle.js';
 import {
   createGunState,
   stepGun,
@@ -661,19 +663,29 @@ if (jumpEl) {
 const stickKnobEl = document.getElementById('stick-knob');
 const particles = createParticleSystem(scene);
 
-// Fire button (ticket #4): held flag, matching the keyboard's fire keys.
-const fireEl = document.getElementById('fire');
-fireEl.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  input.fire = true;
-});
-// Cancelled touches and window blur must also release the held fire flag,
-// or a touch cancelled off-button would leave the gun auto-firing.
-addEventListener('pointerup', releaseFire);
-addEventListener('pointercancel', releaseFire);
-addEventListener('blur', releaseFire);
-function releaseFire() {
-  input.fire = false;
+// Aim stick (ticket #33): floating twin-stick on the right half; it fires
+// past the deadzone, so the old fire button is gone on touch. Base + knob
+// visuals appear where the thumb lands.
+const aimZoneEl = document.getElementById('aim-zone');
+const aimBaseEl = document.getElementById('aim-base');
+const aimKnobEl = document.getElementById('aim-knob');
+if (aimZoneEl) {
+  aimStickBackend(input, aimZoneEl, globalThis, {
+    onPlace(x, y) {
+      if (aimBaseEl) {
+        aimBaseEl.style.left = `${x - 62}px`;
+        aimBaseEl.style.top = `${y - 62}px`;
+        aimBaseEl.style.display = 'block';
+      }
+      if (aimKnobEl) aimKnobEl.style.transform = 'translate(0px, 0px)';
+    },
+    onMove(dx, dy) {
+      if (aimKnobEl) aimKnobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    },
+    onEnd() {
+      if (aimBaseEl) aimBaseEl.style.display = 'none';
+    },
+  });
 }
 
 // The always-live gun (ticket #4). Pose comes from the active body: on foot
@@ -681,6 +693,13 @@ function releaseFire() {
 const gun = createGunState();
 const shots = [];
 const shotMeshes = new Map(); // projectile -> bolt mesh
+// Touch aim state (ticket #33): last absolute aim yaw and whether the aim
+// stick has ever been used (touch devices only).
+let touchAimYaw = 0;
+let touchAimSeen = false;
+// Live shootable targets for the reticle highlight preview (ticket #33).
+let liveTargets = [];
+const reticleEl = document.getElementById('reticle');
 // Blaster bolt (ticket #28): an elongated energy bolt aligned along its
 // travel direction, sized to read as a blaster shot at mobile scale. One
 // shared geometry + material for every bolt in flight (no per-shot alloc).
@@ -1507,9 +1526,36 @@ function frame(now) {
     // On foot (ticket #28) the spawn point is the blaster barrel tip; car
     // shots keep the body-pose origin.
     stepGun(gun, FIXED_DT);
-    const fireYaw = pointerLocked ? viewYaw : body.heading;
+    // Touch aim (ticket #33): the stick's analog vector becomes an absolute
+    // yaw; it persists after release so the gun holds the last aim direction.
+    if (input.aimActive) {
+      touchAimYaw = Math.atan2(input.aimVecX, -input.aimVecY);
+      touchAimSeen = true;
+    }
+    // On foot the character faces the aim while the stick is held.
+    if (!driving && input.aimActive) player.heading = touchAimYaw;
+    // Fire direction: pointer-lock mouse yaw, else the touch aim (persisted
+    // after release), else the body heading. From the car the touch aim is
+    // clamped to the ±60° gun arc so drift still shapes where shots go.
+    let fireYaw;
+    if (pointerLocked) {
+      fireYaw = viewYaw;
+      carGunArcOffset = 0;
+    } else if (touchAimSeen) {
+      if (driving) {
+        carGunArcOffset = clampGunArc(shortestAngle(car.heading, touchAimYaw));
+        fireYaw = car.heading + carGunArcOffset;
+      } else {
+        carGunArcOffset = 0;
+        fireYaw = touchAimYaw;
+      }
+    } else {
+      carGunArcOffset = 0;
+      fireYaw = body.heading;
+    }
     const muzzle = driving ? body : muzzleOrigin();
-    if (input.fire) {
+    const firing = input.fire || input.fireTouch;
+    if (firing) {
       const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) {
         shots.push(shot);
@@ -1524,6 +1570,8 @@ function frame(now) {
     }
     stepProjectiles(shots, FIXED_DT);
     const live = targetsList.flat().filter((t) => !targetObjs.get(t)?.respawnAt);
+    // Reticle highlight preview reads this list in the render phase.
+    liveTargets = live;
     const richNodeMap = new Map();
     const richCrateMap = new Map();
     for (let i = 0; i < puzzles.length; i++) {
@@ -1670,7 +1718,7 @@ function frame(now) {
     const moveMag = Math.hypot(input.moveX, input.moveZ);
     if (driving) {
       playerAnimator.play('drive');
-    } else if (muzzleTimer > 0 || input.fire) {
+    } else if (muzzleTimer > 0 || input.fire || input.fireTouch) {
       playerAnimator.play('holding-right-shoot', { speed: 1.3 });
     } else if (moveMag > 0.75) {
       playerAnimator.play('sprint', { speed: 1.1 });
@@ -1743,6 +1791,37 @@ function frame(now) {
     focus.z - Math.cos(viewYaw) * camDist
   );
   camera.lookAt(focus.x, 1 + focusY * 0.5, focus.z);
+
+  // Reticle (ticket #33): a DOM crosshair projected RETICLE_DISTANCE meters
+  // along the fire direction, on every platform. Hidden outside play and
+  // while reloading; highlighted when the shot ray would connect.
+  if (reticleEl) {
+    const showReticle = menu.screen === 'playing' && !statsOpen && gun.reloadTimer === 0;
+    if (showReticle) {
+      const rBody = driving ? car : player;
+      const rOrigin = driving ? car : muzzleOrigin();
+      let rYaw;
+      if (pointerLocked) {
+        rYaw = viewYaw;
+      } else if (touchAimSeen) {
+        rYaw = driving ? car.heading + clampGunArc(shortestAngle(car.heading, touchAimYaw)) : touchAimYaw;
+      } else {
+        rYaw = rBody.heading;
+      }
+      const pt = reticleWorldPoint(rOrigin, rYaw);
+      const v = new THREE.Vector3(pt.x, MUZZLE_HEIGHT, pt.z).project(camera);
+      if (v.z < 1) {
+        reticleEl.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
+        reticleEl.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+        reticleEl.style.display = 'block';
+        reticleEl.classList.toggle('hot', rayTargetHit(rOrigin, rYaw, liveTargets));
+      } else {
+        reticleEl.style.display = 'none';
+      }
+    } else {
+      reticleEl.style.display = 'none';
+    }
+  }
 
   // Projectile meshes mirror the logic-layer list (ticket #4)
   for (const [shot, mesh] of shotMeshes) {
