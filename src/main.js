@@ -15,7 +15,7 @@ import {
   exitPosition,
   carStatsForOwned,
 } from './carModel.js';
-import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats } from './carModels.js';
+import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
 import {
   createGunState,
   stepGun,
@@ -1341,6 +1341,25 @@ for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
   loadScaled(name, (gltf) => cacheCarModel(name, gltf), `failed to load ${name}:`);
 }
 
+// Car-mounted blaster (ticket #32): a Blaster Kit model at the car's nose,
+// aimed along the car's gun direction. It lives in scene space (meters) and
+// follows the car pose each frame - the blaster kit's manifest scale is not
+// the toy-car kit's, so it must not parent inside carObj. The blaster aims
+// along +z like every Blaster Kit model (measured on blaster-a, ticket #18),
+// matching the game heading convention, so no pivot flip. This is the visible
+// muzzle only; car shots keep the body-pose origin. The arc offset is owned
+// by the dual-stick ticket (#33) and stays 0 until then.
+let carGunGroup = null;
+let carGunArcOffset = 0; // radians relative to car.heading
+loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
+  carGunGroup = new THREE.Group();
+  gltf.scene.scale.setScalar(scale * 1.6); // 1.6x: read at toy-car proportions
+  repairMaterials(gltf.scene);
+  carGunGroup.add(gltf.scene);
+  carGunGroup.visible = false; // until the first pose update
+  scene.add(carGunGroup);
+}, 'failed to load blaster-l:');
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -1687,6 +1706,14 @@ function frame(now) {
     if (driving && car.drifting && Math.random() < 0.45) {
       particles.spawnSmoke(car.x, car.y ?? 0, car.z);
     }
+  }
+  // Car gun follows the nose; yaw = heading + arc offset (ticket #33).
+  if (carGunGroup) {
+    const cs = Math.sin(car.heading);
+    const cc = Math.cos(car.heading);
+    carGunGroup.position.set(car.x + CAR_GUN_NOSE_OFFSET * cs, (car.y ?? 0) + CAR_GUN_HEIGHT, car.z + CAR_GUN_NOSE_OFFSET * cc);
+    carGunGroup.rotation.y = car.heading + carGunArcOffset;
+    carGunGroup.visible = true;
   }
   particles.update(elapsed);
 
