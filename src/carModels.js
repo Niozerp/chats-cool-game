@@ -24,3 +24,10 @@ export const CAR_MODEL_BY_ARCHETYPE = {
 export function carModelAssetForStats(stats) {
   return CAR_MODEL_BY_ARCHETYPE[stats?.archetype ?? 'base'] ?? CAR_MODEL_BY_ARCHETYPE.base;
 }
+
+// Car-mounted gun (ticket #32): one Blaster Kit model on the car's nose.
+// The mount lives in scene space (meters), not inside carObj, because the
+// blaster kit's manifest scale differs from the toy-car kit's.
+export const CAR_GUN_ASSET = 'blaster-l';
+export const CAR_GUN_NOSE_OFFSET = 1.35; // meters forward of the car center
+export const CAR_GUN_HEIGHT = 0.55; // meters above the ground plane
