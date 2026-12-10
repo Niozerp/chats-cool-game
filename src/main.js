@@ -36,11 +36,10 @@ import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_N
 import {
   TOWN_BUILDING_ASSETS,
   TOWN_PAD_RADIUS,
-  ROAD_WIDTH,
-  ROAD_SURFACE_OFFSET,
   isOnRoad,
   distanceToRoadSegment,
   buildRoadRibbonData,
+  buildTownStreetsData,
 } from './planetGenerator.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
@@ -579,11 +578,15 @@ let viewForward = { ...planet.playerSpawn.forward };
 
 // Starter Car + Found Cars on the Planet (ticket #45). Leaving a Car parks it
 // where it stopped; any Car within ENTER_RADIUS can be entered.
+function createStarterCar(pos, forward) {
+  const starter = createCarOnSphere(pos, forward);
+  starter.id = 'starter-car';
+  starter.archetype = null;
+  starter.stats = BASE_CAR_STATS;
+  return starter;
+}
 let cars = [];
-let activeCar = createCarOnSphere(planet.carSpawn.pos, planet.carSpawn.forward);
-activeCar.id = 'starter-car';
-activeCar.archetype = null;
-activeCar.stats = BASE_CAR_STATS;
+let activeCar = createStarterCar(planet.carSpawn.pos, planet.carSpawn.forward);
 let driving = false;
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
@@ -788,6 +791,17 @@ const ALL_TOWN_PROP_ASSETS = [
   ...TOWN_BUILDING_ASSETS.trees,
 ];
 let townTemplatesLoaded = 0;
+let townTemplatesDirty = false;
+
+function buildBufferGeometryFromData(data) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
 
 function disposeTownEntry(entry) {
   worldFeaturesGroup.remove(entry.group);
@@ -811,28 +825,12 @@ function clearWorldFeatures() {
 
 function buildTownInstancedEntry(town) {
   const group = new THREE.Group();
-  // Flat central cross-streets & plaza on the Town pad (2 merged-style planes -> 1 group).
-  const plazaGeo = new THREE.CircleGeometry(22, 20);
-  plazaGeo.rotateX(-Math.PI / 2);
-  const plaza = new THREE.Mesh(plazaGeo, townPadMat);
-  plaza.receiveShadow = true;
-  orientOnTerrain(plaza, town.center, town.forward, ROAD_SURFACE_OFFSET * 0.8, false);
-  group.add(plaza);
-
-  const streetLen = town.padRadius * 1.9;
-  const nsGeo = new THREE.PlaneGeometry(ROAD_WIDTH, streetLen);
-  nsGeo.rotateX(-Math.PI / 2);
-  const ns = new THREE.Mesh(nsGeo, townPadMat);
-  ns.receiveShadow = true;
-  orientOnTerrain(ns, town.center, town.forward, ROAD_SURFACE_OFFSET * 0.75, false);
-  group.add(ns);
-
-  const ewGeo = new THREE.PlaneGeometry(streetLen, ROAD_WIDTH);
-  ewGeo.rotateX(-Math.PI / 2);
-  const ew = new THREE.Mesh(ewGeo, townPadMat);
-  ew.receiveShadow = true;
-  orientOnTerrain(ew, town.center, town.forward, ROAD_SURFACE_OFFSET * 0.75, false);
-  group.add(ew);
+  // Single merged spherical-surface mesh for Town plaza + N-S / E-W cross-streets (1 draw call).
+  const streetsData = buildTownStreetsData(planet.terrain, town);
+  const streetsMesh = new THREE.Mesh(buildBufferGeometryFromData(streetsData), townPadMat);
+  streetsMesh.receiveShadow = true;
+  streetsMesh.castShadow = false;
+  group.add(streetsMesh);
 
   // Group all static Town props by asset name into one THREE.InstancedMesh per asset.
   const allProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
@@ -873,6 +871,11 @@ function buildTownInstancedEntry(town) {
 
 function syncWorldFeatures(focusPos) {
   if (!planet.layout) return;
+  if (townTemplatesDirty) {
+    for (const entry of streamedTowns.values()) disposeTownEntry(entry);
+    streamedTowns.clear();
+    townTemplatesDirty = false;
+  }
   const townLoad = CHUNK_LOAD_RADIUS + TOWN_PAD_RADIUS;
   const townDrop = CHUNK_DROP_RADIUS + TOWN_PAD_RADIUS;
   for (const town of planet.layout.towns) {
@@ -893,13 +896,7 @@ function syncWorldFeatures(focusPos) {
     const existing = streamedRoads.get(road.id);
     if (!existing && dist <= CHUNK_LOAD_RADIUS) {
       const data = buildRoadRibbonData(planet.terrain, road);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
-      geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
-      geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, roadMat);
+      const mesh = new THREE.Mesh(buildBufferGeometryFromData(data), roadMat);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       worldFeaturesGroup.add(mesh);
@@ -925,12 +922,7 @@ for (const name of ALL_TOWN_PROP_ASSETS) {
     geometry.applyMatrix4(mesh.matrixWorld);
     townPropTemplates.set(name, { geometry, material: mesh.material, scale });
     townTemplatesLoaded++;
-    if (townTemplatesLoaded === ALL_TOWN_PROP_ASSETS.length) {
-      // Rebuild streamed Towns once all prop templates are ready.
-      for (const entry of streamedTowns.values()) disposeTownEntry(entry);
-      streamedTowns.clear();
-      syncWorldFeatures(driving ? activeCar.pos : player.pos);
-    }
+    townTemplatesDirty = true;
   }, `failed to load ${name}:`);
 }
 
@@ -943,10 +935,7 @@ function placeBodiesAtSpawns(playerSpawn, carSpawn) {
   player.vy = 0;
   player.airborne = false;
   player.pitch = 0;
-  const starter = createCarOnSphere(carSpawn.pos, carSpawn.forward);
-  starter.id = 'starter-car';
-  starter.archetype = null;
-  starter.stats = BASE_CAR_STATS;
+  const starter = createStarterCar(carSpawn.pos, carSpawn.forward);
   const found = (planet.layout?.foundCars ?? []).map((fc) => createFoundCarOnSphere(fc));
   cars = [starter, ...found];
   activeCar = starter;

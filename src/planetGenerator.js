@@ -3,6 +3,8 @@
 
 import {
   PLANET_RADIUS,
+  dot,
+  cross,
   normalize,
   localFrame,
   moveOnSphere,
@@ -11,7 +13,7 @@ import {
   tangentDirection,
   rotateInTangentPlane,
 } from './sphere.js';
-import { sampleTerrainHeight, sampleTerrainNormal, terrainSurfacePoint } from './terrain.js';
+import { mulberry32, sampleTerrainHeight, sampleTerrainNormal, terrainSurfacePoint } from './terrain.js';
 import { ARCHETYPE_ORDER } from './carModel.js';
 
 export const TOWN_COUNT = 10;
@@ -22,8 +24,10 @@ export const TOWN_MAX_HOUSES = 40;
 export const TOWN_PAD_RADIUS = 105; // meters flat pad radius around Town center
 export const TOWN_PAD_BLEND = 40; // meters smooth transition band outside pad
 export const ROAD_WIDTH = 12; // meters total paved width
-export const TOWN_ROAD_RADIUS = 38; // meters paved central plaza radius
+export const TOWN_ROAD_RADIUS = 22; // meters paved central plaza radius (matches visual plaza)
+export const TOWN_STREET_HALF_LEN = TOWN_PAD_RADIUS * 0.95; // meters cross-street reach from center
 export const ROAD_SURFACE_OFFSET = 0.14; // meters above terrain to avoid z-fighting
+export const ROAD_BUILDING_CLEARANCE = ROAD_WIDTH * 0.5 + 8; // meters from road centerline to building center
 
 // Curated Kenney city-kit-suburban assets (all verified in asset-index.json).
 export const TOWN_BUILDING_ASSETS = {
@@ -43,28 +47,6 @@ export const TOWN_BUILDING_ASSETS = {
   mechanic: 'building-type-n',
   trees: ['tree-large', 'tree-small'],
 };
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function dot(a, b) {
-  return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-function cross(a, b) {
-  return {
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x,
-  };
-}
 
 /**
  * Rotate vector `v` around unit `axis` by `angle` radians (Rodrigues).
@@ -151,18 +133,60 @@ function shuffleInPlace(arr, rand) {
   return arr;
 }
 
-function buildTown(index, center, terrain, rand, radius) {
+function minDistToRoads(pos, roads, radius) {
+  let best = Infinity;
+  for (let i = 0; i < roads.length; i++) {
+    const d = distanceToRoadSegment(pos, roads[i].startPos, roads[i].endPos, radius);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function buildTown(index, center, incidentRoads, terrain, rand, radius) {
   const baseFrame = localFrame(center);
-  const yaw = index === 0 ? 0 : rand() * Math.PI * 2;
-  const townForward = rotateInTangentPlane(baseFrame.forward, baseFrame.up, yaw);
-  const frame = localFrame(center, townForward);
+  const baseYaw = index === 0 ? 0 : rand() * Math.PI * 2;
   const padHeight = sampleTerrainHeight(terrain, center);
 
-  // Central landmark quartet around the cross-street plaza (40 m apart, 28 m from center).
-  const restaurantPose = placeInTown(center, frame, 20, 20, Math.PI, radius);
-  const gunShopPose = placeInTown(center, frame, -20, 20, Math.PI, radius);
-  const garagePose = placeInTown(center, frame, 20, -20, 0, radius);
-  const mechanicPose = placeInTown(center, frame, -20, -20, 0, radius);
+  // Pick a yaw (starting at baseYaw) whose 4 central landmarks stay clear of
+  // every incoming inter-Town Road.
+  const landmarkOffsets = [
+    { x: 22, z: 22, yaw: Math.PI },
+    { x: -22, z: 22, yaw: Math.PI },
+    { x: 22, z: -22, yaw: 0 },
+    { x: -22, z: -22, yaw: 0 },
+  ];
+  let bestYaw = baseYaw;
+  let bestClearance = -1;
+  const candidateSteps = 12;
+  for (let s = 0; s < candidateSteps; s++) {
+    const tryYaw = baseYaw + (s * Math.PI) / (2 * candidateSteps);
+    const tryForward = rotateInTangentPlane(baseFrame.forward, baseFrame.up, tryYaw);
+    const tryFrame = localFrame(center, tryForward);
+    let minClear = Infinity;
+    for (const lm of landmarkOffsets) {
+      const pose = placeInTown(center, tryFrame, lm.x, lm.z, lm.yaw, radius);
+      const d = minDistToRoads(pose.pos, incidentRoads, radius);
+      if (d < minClear) minClear = d;
+    }
+    if (minClear >= ROAD_BUILDING_CLEARANCE) {
+      bestYaw = tryYaw;
+      bestClearance = minClear;
+      break;
+    }
+    if (minClear > bestClearance) {
+      bestClearance = minClear;
+      bestYaw = tryYaw;
+    }
+  }
+
+  const townForward = rotateInTangentPlane(baseFrame.forward, baseFrame.up, bestYaw);
+  const frame = localFrame(center, townForward);
+
+  // Central landmark quartet around the cross-street plaza (clear of incoming Roads).
+  const restaurantPose = placeInTown(center, frame, landmarkOffsets[0].x, landmarkOffsets[0].z, landmarkOffsets[0].yaw, radius);
+  const gunShopPose = placeInTown(center, frame, landmarkOffsets[1].x, landmarkOffsets[1].z, landmarkOffsets[1].yaw, radius);
+  const garagePose = placeInTown(center, frame, landmarkOffsets[2].x, landmarkOffsets[2].z, landmarkOffsets[2].yaw, radius);
+  const mechanicPose = placeInTown(center, frame, landmarkOffsets[3].x, landmarkOffsets[3].z, landmarkOffsets[3].yaw, radius);
 
   const restaurant = {
     kind: 'restaurant',
@@ -176,19 +200,22 @@ function buildTown(index, center, terrain, rand, radius) {
     { kind: 'mechanic', asset: TOWN_BUILDING_ASSETS.mechanic, ...mechanicPose },
   ];
 
-  // Suburban grid lots outside the central cross-streets (|x| >= 20, |z| >= 20, 18 m spacing).
-  const coords = [-74, -56, -38, -20, 20, 38, 56, 74];
+  // Suburban grid lots outside the central cross-streets and clear of incoming Roads.
+  const coords = [-82, -66, -50, -34, -18, 18, 34, 50, 66, 82];
   const candidateLots = [];
   for (const x of coords) {
     for (const z of coords) {
-      if (Math.abs(x) === 20 && Math.abs(z) === 20) continue; // reserved for Restaurant + Shops
-      if (Math.hypot(x, z) > TOWN_PAD_RADIUS - 12) continue;
+      if (Math.abs(x) === 18 && Math.abs(z) === 18) continue; // reserved for Restaurant + Shops
+      if (Math.hypot(x, z) > TOWN_PAD_RADIUS - 10) continue;
+      const probe = placeInTown(center, frame, x, z, 0, radius);
+      if (minDistToRoads(probe.pos, incidentRoads, radius) < ROAD_BUILDING_CLEARANCE) continue;
       candidateLots.push({ x, z });
     }
   }
   shuffleInPlace(candidateLots, rand);
 
-  const houseCount = TOWN_MIN_HOUSES + Math.floor(rand() * (TOWN_MAX_HOUSES - TOWN_MIN_HOUSES + 1));
+  const desiredHouses = TOWN_MIN_HOUSES + Math.floor(rand() * (TOWN_MAX_HOUSES - TOWN_MIN_HOUSES + 1));
+  const houseCount = Math.min(desiredHouses, candidateLots.length);
   const houses = [];
   for (let i = 0; i < houseCount; i++) {
     const lot = candidateLots[i];
@@ -204,9 +231,9 @@ function buildTown(index, center, terrain, rand, radius) {
     houses.push({ kind: 'house', asset, ...pose });
   }
 
-  // Place suburban trees on remaining lots (up to 12 per Town) for toy-box greenery.
+  // Place suburban trees on remaining clear lots (up to 12 per Town).
   const trees = [];
-  const treeLimit = Math.min(12, candidateLots.length - houseCount);
+  const treeLimit = Math.min(12, Math.max(0, candidateLots.length - houseCount));
   for (let i = 0; i < treeLimit; i++) {
     const lot = candidateLots[houseCount + i];
     const asset = TOWN_BUILDING_ASSETS.trees[Math.floor(rand() * TOWN_BUILDING_ASSETS.trees.length)];
@@ -234,8 +261,8 @@ function buildTown(index, center, terrain, rand, radius) {
  * Connect each Town to its 2 or 3 nearest neighbours and ensure the Road graph
  * is a single connected component.
  */
-function buildRoadGraph(towns, rand, radius) {
-  const n = towns.length;
+function buildRoadGraph(centers, rand, radius) {
+  const n = centers.length;
   const edgeMap = new Map();
   const adj = Array.from({ length: n }, () => new Set());
 
@@ -244,8 +271,8 @@ function buildRoadGraph(towns, rand, radius) {
     const to = Math.max(a, b);
     const key = `${from}-${to}`;
     if (edgeMap.has(key)) return;
-    const startPos = towns[from].center;
-    const endPos = towns[to].center;
+    const startPos = centers[from];
+    const endPos = centers[to];
     const length = greatCircleDistance(startPos, endPos, radius);
     edgeMap.set(key, {
       id: `road-${from}-${to}`,
@@ -261,8 +288,8 @@ function buildRoadGraph(towns, rand, radius) {
   }
 
   for (let i = 0; i < n; i++) {
-    const sorted = towns
-      .map((t, j) => ({ j, d: greatCircleDistance(towns[i].center, t.center, radius) }))
+    const sorted = centers
+      .map((c, j) => ({ j, d: greatCircleDistance(centers[i], c, radius) }))
       .filter((e) => e.j !== i)
       .sort((a, b) => a.d - b.d);
     const targetLinks = rand() < 0.5 ? 2 : 3;
@@ -291,7 +318,7 @@ function buildRoadGraph(towns, rand, radius) {
     for (const a of visited) {
       for (let b = 0; b < n; b++) {
         if (visited.has(b)) continue;
-        const d = greatCircleDistance(towns[a].center, towns[b].center, radius);
+        const d = greatCircleDistance(centers[a], centers[b], radius);
         if (d < bestD) {
           bestD = d;
           bestA = a;
@@ -317,8 +344,8 @@ function buildFoundCars(towns, roads, rand, radius) {
     return ARCHETYPE_ORDER[Math.floor(rand() * ARCHETYPE_ORDER.length)];
   }
 
-  // 1-2 Found Cars parked on the streets of every Town (clear of spawn and buildings).
-  // Town 0 always gets a Found Car right along the main street near spawn for easy access.
+  // 1-2 Found Cars parked on the streets of every Town (clear of start and buildings).
+  // Town 0 always gets a Found Car right along the main street near HQ for easy access.
   const townSpots = [
     { x: 10, z: 22, yaw: 0 },
     { x: -10, z: -26, yaw: Math.PI },
@@ -392,14 +419,17 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
   const rand = mulberry32(normalizedSeed ^ 0x51f2a7c3);
 
   const centers = generateTownCenters(rand, TOWN_COUNT, radius);
-  const towns = centers.map((c, idx) => buildTown(idx, c, terrain, rand, radius));
+  const roads = buildRoadGraph(centers, rand, radius);
+  const towns = centers.map((c, idx) => {
+    const incident = roads.filter((r) => r.from === idx || r.to === idx);
+    return buildTown(idx, c, incident, terrain, rand, radius);
+  });
   const pads = towns.map((t) => ({
     center: t.center,
     radius: t.padRadius,
     blendRadius: t.blendRadius,
     height: t.padHeight,
   }));
-  const roads = buildRoadGraph(towns, rand, radius);
   const foundCars = buildFoundCars(towns, roads, rand, radius);
 
   return {
@@ -443,12 +473,12 @@ export function isOnRoad(layout, pos, radius = layout.radius ?? PLANET_RADIUS) {
   const u = normalize(pos);
   const halfWidth = ROAD_WIDTH * 0.5;
 
-  // Check Town plazas and main cross-streets first.
+  // Check Town plazas and main cross-streets first (matches visual plaza + cross-streets).
   for (let i = 0; i < layout.towns.length; i++) {
     const t = layout.towns[i];
     const dist = greatCircleDistance(u, t.center, radius);
     if (dist <= TOWN_ROAD_RADIUS) return true;
-    if (dist <= t.padRadius) {
+    if (dist <= TOWN_STREET_HALF_LEN) {
       const frame = localFrame(t.center, t.forward);
       const dx = dot(u, frame.right) * radius;
       const dz = dot(u, frame.forward) * radius;
@@ -559,4 +589,117 @@ export function buildRoadRibbonData(terrain, road, opts = {}) {
   }
 
   return { positions, normals, uvs, indices };
+}
+
+/**
+ * Merge multiple indexed geometry chunks (`positions`, `normals`, `uvs`, `indices`)
+ * into one single draw-call buffer.
+ */
+function mergeGeometryParts(parts) {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (const p of parts) {
+    totalVerts += p.positions.length / 3;
+    totalIndices += p.indices.length;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const indices = new Uint16Array(totalIndices);
+
+  let vOff = 0;
+  let iOff = 0;
+  for (const p of parts) {
+    positions.set(p.positions, vOff * 3);
+    normals.set(p.normals, vOff * 3);
+    uvs.set(p.uvs, vOff * 2);
+    for (let k = 0; k < p.indices.length; k++) {
+      indices[iOff + k] = p.indices[k] + vOff;
+    }
+    vOff += p.positions.length / 3;
+    iOff += p.indices.length;
+  }
+  return { positions, normals, uvs, indices };
+}
+
+/**
+ * Build a single merged spherical-surface mesh for one Town's central plaza
+ * and N-S / E-W cross-streets. Every vertex hugs `terrainSurfacePoint`, so
+ * streets never float above the curved sphere and render in 1 draw call.
+ */
+export function buildTownStreetsData(terrain, town, opts = {}) {
+  const radius = terrain.radius;
+  const surfaceOffset = opts.surfaceOffset ?? ROAD_SURFACE_OFFSET * 0.8;
+  const frame = localFrame(town.center, town.forward);
+  const halfLen = TOWN_STREET_HALF_LEN;
+
+  // Curved N-S and E-W cross-street ribbons hugging the sphere.
+  const nEnd = moveOnSphere(town.center, { x: frame.forward.x * halfLen, y: frame.forward.y * halfLen, z: frame.forward.z * halfLen }, radius);
+  const sEnd = moveOnSphere(town.center, { x: -frame.forward.x * halfLen, y: -frame.forward.y * halfLen, z: -frame.forward.z * halfLen }, radius);
+  const eEnd = moveOnSphere(town.center, { x: frame.right.x * halfLen, y: frame.right.y * halfLen, z: frame.right.z * halfLen }, radius);
+  const wEnd = moveOnSphere(town.center, { x: -frame.right.x * halfLen, y: -frame.right.y * halfLen, z: -frame.right.z * halfLen }, radius);
+
+  const nsRibbon = buildRoadRibbonData(
+    terrain,
+    { startPos: sEnd, endPos: nEnd, length: halfLen * 2, width: ROAD_WIDTH },
+    { stepMeters: 14, surfaceOffset },
+  );
+  const ewRibbon = buildRoadRibbonData(
+    terrain,
+    { startPos: wEnd, endPos: eEnd, length: halfLen * 2, width: ROAD_WIDTH },
+    { stepMeters: 14, surfaceOffset: surfaceOffset + 0.01 },
+  );
+
+  // Spherical plaza fan (radius = TOWN_ROAD_RADIUS) conforming to the terrain.
+  const segs = 24;
+  const plazaPositions = new Float32Array((segs + 1) * 3);
+  const plazaNormals = new Float32Array((segs + 1) * 3);
+  const plazaUvs = new Float32Array((segs + 1) * 2);
+  const plazaIndices = new Uint16Array(segs * 3);
+
+  const cPt = terrainSurfacePoint(terrain, town.center, surfaceOffset + 0.02);
+  const cN = sampleTerrainNormal(terrain, town.center);
+  plazaPositions[0] = cPt.x;
+  plazaPositions[1] = cPt.y;
+  plazaPositions[2] = cPt.z;
+  plazaNormals[0] = cN.x;
+  plazaNormals[1] = cN.y;
+  plazaNormals[2] = cN.z;
+  plazaUvs[0] = 0.5;
+  plazaUvs[1] = 0.5;
+
+  for (let i = 0; i < segs; i++) {
+    const ang = (i / segs) * Math.PI * 2;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const disp = {
+      x: (frame.right.x * cos + frame.forward.x * sin) * TOWN_ROAD_RADIUS,
+      y: (frame.right.y * cos + frame.forward.y * sin) * TOWN_ROAD_RADIUS,
+      z: (frame.right.z * cos + frame.forward.z * sin) * TOWN_ROAD_RADIUS,
+    };
+    const pos = moveOnSphere(town.center, disp, radius);
+    const pt = terrainSurfacePoint(terrain, pos, surfaceOffset + 0.02);
+    const n = sampleTerrainNormal(terrain, pos);
+    const vi = (i + 1) * 3;
+    plazaPositions[vi] = pt.x;
+    plazaPositions[vi + 1] = pt.y;
+    plazaPositions[vi + 2] = pt.z;
+    plazaNormals[vi] = n.x;
+    plazaNormals[vi + 1] = n.y;
+    plazaNormals[vi + 2] = n.z;
+    plazaUvs[(i + 1) * 2] = 0.5 + 0.5 * cos;
+    plazaUvs[(i + 1) * 2 + 1] = 0.5 + 0.5 * sin;
+
+    const next = i + 1 < segs ? i + 2 : 1;
+    // Outward CCW winding when viewed from outside the sphere (right x forward = +up).
+    plazaIndices[i * 3] = 0;
+    plazaIndices[i * 3 + 1] = i + 1;
+    plazaIndices[i * 3 + 2] = next;
+  }
+
+  return mergeGeometryParts([
+    nsRibbon,
+    ewRibbon,
+    { positions: plazaPositions, normals: plazaNormals, uvs: plazaUvs, indices: plazaIndices },
+  ]);
 }

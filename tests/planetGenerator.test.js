@@ -8,10 +8,13 @@ import {
   TOWN_MAX_SPACING,
   TOWN_MIN_HOUSES,
   TOWN_MAX_HOUSES,
+  TOWN_ROAD_RADIUS,
   ROAD_WIDTH,
   generatePlanetLayout,
   isOnRoad,
+  distanceToRoadSegment,
   buildRoadRibbonData,
+  buildTownStreetsData,
 } from '../src/planetGenerator.js';
 import { createTerrain, setTerrainPads, sampleTerrainHeight } from '../src/terrain.js';
 import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/sphere.js';
@@ -196,5 +199,63 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
       expect(dot(fc.pos, fc.forward)).toBeCloseTo(0, 9);
     }
     expect(seenArchetypes.size).toBe(ARCHETYPE_ORDER.length);
+  });
+
+  it('keeps all Town buildings clear of incoming inter-Town Roads', () => {
+    for (const seed of [4501, 7777, 1337, 9001]) {
+      const terrain = createTerrain(seed);
+      const layout = generatePlanetLayout(seed, terrain);
+      for (const town of layout.towns) {
+        const buildings = [town.restaurant, ...town.shops, ...town.houses];
+        for (const b of buildings) {
+          for (const road of layout.roads) {
+            const d = distanceToRoadSegment(b.pos, road.startPos, road.endPos, PLANET_RADIUS);
+            expect(d).toBeGreaterThanOrEqual(ROAD_WIDTH * 0.5);
+          }
+        }
+      }
+    }
+  });
+
+  it('builds merged Town streets conforming to the curved sphere and matching isOnRoad', () => {
+    const terrain = createTerrain(4501);
+    const layout = generatePlanetLayout(4501, terrain);
+    setTerrainPads(terrain, layout.pads);
+    const town = layout.towns[0];
+    const streets = buildTownStreetsData(terrain, town);
+    expect(streets.positions.length).toBeGreaterThan(30);
+    expect(streets.indices.length).toBeGreaterThan(30);
+
+    // Every vertex sits right on the curved sphere surface (no tangent-plane float).
+    for (let i = 0; i < streets.positions.length; i += 3) {
+      const x = streets.positions[i];
+      const y = streets.positions[i + 1];
+      const z = streets.positions[i + 2];
+      const r = Math.hypot(x, y, z);
+      const u = { x: x / r, y: y / r, z: z / r };
+      const expectedR = PLANET_RADIUS + sampleTerrainHeight(terrain, u);
+      expect(r - expectedR).toBeGreaterThan(0.05);
+      expect(r - expectedR).toBeLessThan(0.25);
+    }
+
+    // All triangles wind outward (CCW viewed from outside the sphere).
+    for (let i = 0; i < streets.indices.length; i += 3) {
+      const ia = streets.indices[i] * 3;
+      const ib = streets.indices[i + 1] * 3;
+      const ic = streets.indices[i + 2] * 3;
+      const ax = streets.positions[ia], ay = streets.positions[ia + 1], az = streets.positions[ia + 2];
+      const bx = streets.positions[ib] - ax, by = streets.positions[ib + 1] - ay, bz = streets.positions[ib + 2] - az;
+      const cx = streets.positions[ic] - ax, cy = streets.positions[ic + 1] - ay, cz = streets.positions[ic + 2] - az;
+      const nx = by * cz - bz * cy;
+      const ny = bz * cx - bx * cz;
+      const nz = bx * cy - by * cx;
+      expect(nx * ax + ny * ay + nz * az).toBeGreaterThan(0);
+    }
+
+    // Visual plaza radius matches isOnRoad: inside TOWN_ROAD_RADIUS is Road,
+    // and the off-pavement restaurant lot at (22, 22) (31 m from center) is Off-road.
+    expect(isOnRoad(layout, town.center)).toBe(true);
+    expect(isOnRoad(layout, town.restaurant.pos)).toBe(false);
+    expect(TOWN_ROAD_RADIUS).toBe(22);
   });
 });
