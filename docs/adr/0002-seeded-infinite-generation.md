@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0003
+---
+
 # Seeded infinite generation with validator guarantees
 
 Levels are generated procedurally as the player plays (infinite mode), but not freely: the Generator emits whole Levels from a Seed and every Level must pass four named, validator-style checks before it is shown (docs/procedural-rules.md). We decided on seeded deterministic generation over a slot-machine generator, and soft failure over roguelite runs.
