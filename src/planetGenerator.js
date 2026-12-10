@@ -36,6 +36,8 @@ export const TOWN_ROAD_RADIUS = 22; // meters paved central plaza radius (matche
 export const TOWN_STREET_HALF_LEN = TOWN_PAD_RADIUS * 0.95; // meters cross-street reach from center
 export const ROAD_SURFACE_OFFSET = 0.14; // meters above terrain to avoid z-fighting
 export const ROAD_BUILDING_CLEARANCE = ROAD_WIDTH * 0.5 + 8; // meters from road centerline to building center
+export const RESTAURANT_PICKUP_OFFSET = 10; // meters in front of Restaurant entrance
+export const RESTAURANT_PICKUP_RADIUS = 7.5; // meters drive-through pickup zone radius
 
 // Curated Kenney assets (all verified in asset-index.json).
 export const TOWN_BUILDING_ASSETS = {
@@ -215,19 +217,31 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
   const garagePose = placeInTown(center, frame, landmarkOffsets[2].x, landmarkOffsets[2].z, landmarkOffsets[2].yaw, radius);
   const mechanicPose = placeInTown(center, frame, landmarkOffsets[3].x, landmarkOffsets[3].z, landmarkOffsets[3].yaw, radius);
 
+  const townId = `town-${index}`;
+  const pickupPos = moveOnSphere(
+    restaurantPose.pos,
+    {
+      x: restaurantPose.forward.x * RESTAURANT_PICKUP_OFFSET,
+      y: restaurantPose.forward.y * RESTAURANT_PICKUP_OFFSET,
+      z: restaurantPose.forward.z * RESTAURANT_PICKUP_OFFSET,
+    },
+    radius,
+  );
   const restaurant = {
+    id: `restaurant-${townId}`,
+    townId,
     kind: 'restaurant',
     asset: TOWN_BUILDING_ASSETS.restaurant,
     isHQ: index === 0,
     ...restaurantPose,
+    pickupPos,
+    pickupRadius: RESTAURANT_PICKUP_RADIUS,
   };
   const shops = [
     { kind: 'gun-shop', asset: TOWN_BUILDING_ASSETS.gunShop, ...gunShopPose },
     { kind: 'garage', asset: TOWN_BUILDING_ASSETS.garage, ...garagePose },
     { kind: 'mechanic', asset: TOWN_BUILDING_ASSETS.mechanic, ...mechanicPose },
   ];
-
-  const townId = `town-${index}`;
   const landmarks = [restaurant, ...shops];
 
   // Customer houses with fenced Yards fronting directly onto the Town cross-streets.
@@ -549,9 +563,16 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     })),
   ];
 
+  // Starter Car starts parked at HQ (Town 0), on the street directly outside
+  // HQ Restaurant facing the central plaza, clear of the pickup zone.
+  const hqTown = towns[0];
+  const hqFrame = localFrame(hqTown.center, hqTown.forward);
+  const hqSpawn = placeInTown(hqTown.center, hqFrame, 22, 2, Math.PI / 2, radius);
+
   return {
     seed: normalizedSeed,
     radius,
+    hqSpawn,
     towns,
     roads,
     farmhouses,

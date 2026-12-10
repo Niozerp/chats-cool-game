@@ -184,6 +184,53 @@
       user-select: none;
       z-index: 6;
     }
+    /* Delivery HUD (ticket #47): names the food and the active target. */
+    #delivery-hud {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100vw - 180px);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 16px;
+      border-radius: 14px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
+      color: #fff;
+      font: 700 15px system-ui, sans-serif;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      user-select: none;
+      z-index: 6;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #delivery-phase {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font: 800 11px system-ui, sans-serif;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      background: #f59e0b;
+      color: #111827;
+      flex-shrink: 0;
+    }
+    #delivery-hud[data-phase="dropoff"] #delivery-phase {
+      background: var(--toy-green);
+    }
+    #delivery-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #delivery-count {
+      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #bfdbfe;
+      flex-shrink: 0;
+    }
+    #delivery-count:empty { display: none; }
     /* Desktop controls hint */
     #controls-hint {
       position: fixed;
@@ -304,6 +351,7 @@
     body:not([data-screen="playing"]) #jump,
     body:not([data-screen="playing"]) #action,
     body:not([data-screen="playing"]) #debug-line,
+    body:not([data-screen="playing"]) #delivery-hud,
     body:not([data-screen="playing"]) #controls-hint,
     body:not([data-screen="playing"]) #mute-btn {
       display: none !important;
@@ -331,6 +379,7 @@
   <button id="jump">JUMP</button>
   <button id="action"></button>
   <div id="debug-line"></div>
+  <div id="delivery-hud" data-phase="pickup"><span id="delivery-phase">PICK UP</span><span id="delivery-text"></span><span id="delivery-count"></span></div>
   <div id="controls-hint">WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit Car</div>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
