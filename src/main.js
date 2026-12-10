@@ -5,17 +5,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
 import {
   cameraOffsetFor,
-  CONTROLS_MODES,
   createInputSelector,
   activeBackend as resolveActiveBackend,
   recordInput,
   setControlsSetting,
   loadControlsSetting,
   saveControlsSetting,
-  shortestAngle,
-  resolveGunAim,
 } from './input.js';
-import { createTouchState, touchBackend, driftButtonBackend, touchToCommands } from './touchControls.js';
+import { shortestAngle, resolveGunAim } from './aim.js';
+import { createTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
 import { aimStickBackend } from './aimStick.js';
 import {
   createDesktopState,
@@ -331,17 +329,12 @@ const inputSelector = createInputSelector({
   setting: loadControlsSetting(),
 });
 let activeBackend = resolveActiveBackend(inputSelector);
-const CONTROLS_LABELS = { auto: 'Auto', touch: 'Touch', desktop: 'Desktop' };
-const controlsBtnEl = document.getElementById('controls-btn');
 const controlsOptionEls = Array.from(document.querySelectorAll('[data-controls-mode]'));
 
 function syncBackendUi() {
   activeBackend = resolveActiveBackend(inputSelector);
   document.body.dataset.inputBackend = activeBackend;
   document.body.dataset.controlsSetting = inputSelector.setting;
-  if (controlsBtnEl) {
-    controlsBtnEl.textContent = `Controls: ${CONTROLS_LABELS[inputSelector.setting]}`;
-  }
   for (const btn of controlsOptionEls) {
     const selected = btn.dataset.controlsMode === inputSelector.setting;
     btn.classList.toggle('active', selected);
@@ -357,15 +350,13 @@ function applyControlsSetting(mode) {
   saveControlsSetting(inputSelector.setting);
   syncBackendUi();
 }
+// In Auto mode, mouse clicks on touch controls belong to Desktop (switching
+// backends cleanly without mutating touchState); forced Touch accepts mouse.
+function acceptTouchPointer(e) {
+  return !e.pointerType || e.pointerType !== 'mouse' || inputSelector.setting === 'touch';
+}
 syncBackendUi();
 
-if (controlsBtnEl) {
-  controlsBtnEl.addEventListener('pointerdown', (e) => e.stopPropagation());
-  controlsBtnEl.addEventListener('click', () => {
-    const next = CONTROLS_MODES[(CONTROLS_MODES.indexOf(inputSelector.setting) + 1) % CONTROLS_MODES.length];
-    applyControlsSetting(next);
-  });
-}
 for (const btn of controlsOptionEls) {
   btn.addEventListener('pointerdown', (e) => e.stopPropagation());
   btn.addEventListener('click', () => applyControlsSetting(btn.dataset.controlsMode));
@@ -381,12 +372,14 @@ desktopBackend(desktopState, renderer.domElement, globalThis, {
 const stickEl = document.getElementById('stick');
 if (stickEl) {
   touchBackend(touchState, stickEl, globalThis, {
+    acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
   });
 }
 const driftEl = document.getElementById('drift');
 if (driftEl) {
-  driftButtonBackend(touchState, driftEl, globalThis, {
+  handbrakeButtonBackend(touchState, driftEl, globalThis, {
+    acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
     onChange: (active) => driftEl.classList.toggle('active', active),
   });
@@ -438,14 +431,18 @@ let driving = false;
 const carStats = BASE_CAR_STATS;
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
+  if (!acceptTouchPointer(e)) return;
   e.preventDefault();
+  if (e.pointerType === 'mouse') e.stopPropagation();
   onInputActivity('touch');
   touchState.action = true;
 });
 const jumpEl = document.getElementById('jump');
 if (jumpEl) {
   jumpEl.addEventListener('pointerdown', (e) => {
+    if (!acceptTouchPointer(e)) return;
     e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation();
     onInputActivity('touch');
     touchState.jump = true;
   });
@@ -461,6 +458,7 @@ const aimBaseEl = document.getElementById('aim-base');
 const aimKnobEl = document.getElementById('aim-knob');
 if (aimZoneEl) {
   aimStickBackend(touchState, aimZoneEl, globalThis, {
+    acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
     onPlace(x, y) {
       if (aimBaseEl) {
@@ -706,7 +704,7 @@ for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
 // muzzle only; car shots keep the body-pose origin. The arc offset is owned
 // by the dual-stick ticket (#33) and stays 0 until then.
 let carGunGroup = null;
-let carGunArcOffset = 0; // radians relative to car.heading
+let carGunYawOffset = 0; // radians relative to car.heading (full 360 deg)
 loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
   carGunGroup = new THREE.Group();
   gltf.scene.scale.setScalar(scale * 1.6); // 1.6x: read at toy-car proportions
@@ -758,12 +756,12 @@ function frame(now) {
     stepGun(gun, FIXED_DT);
     const muzzle = driving ? body : muzzleOrigin();
     const aim = resolveGunAim(cmd, body, muzzle, liveTargets, viewYaw);
-    if (!driving && cmd.aimActive) {
-      player.heading = cmd.aimPoint
-        ? Math.atan2(cmd.aimPoint.x - player.x, cmd.aimPoint.z - player.z)
+    if (!driving && aim.source !== 'heading') {
+      player.heading = aim.targetPoint
+        ? Math.atan2(aim.targetPoint.x - player.x, aim.targetPoint.z - player.z)
         : aim.yaw;
     }
-    carGunArcOffset = driving ? aim.carArcOffset : 0;
+    carGunYawOffset = driving ? aim.turretYawOffset : 0;
     if (aim.fire) {
       const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(aim.yaw), Math.cos(aim.yaw));
       if (shot) {
@@ -860,7 +858,7 @@ function frame(now) {
     const cs = Math.sin(car.heading);
     const cc = Math.cos(car.heading);
     carGunGroup.position.set(car.x + CAR_GUN_NOSE_OFFSET * cs, (car.y ?? 0) + CAR_GUN_HEIGHT, car.z + CAR_GUN_NOSE_OFFSET * cc);
-    carGunGroup.rotation.y = car.heading + carGunArcOffset;
+    carGunGroup.rotation.y = car.heading + carGunYawOffset;
     carGunGroup.visible = true;
   }
   particles.update(elapsed);
@@ -952,7 +950,7 @@ window.__game = {
   get controlsSetting() { return inputSelector.setting; },
   setControlsSetting: applyControlsSetting,
   get targets() { return liveTargets; },
-  get carGunArcOffset() { return carGunArcOffset; },
+  get carGunYawOffset() { return carGunYawOffset; },
   get viewYaw() { return viewYaw; },
   get drawCalls() { return renderer.info.render.calls; },
   scene,

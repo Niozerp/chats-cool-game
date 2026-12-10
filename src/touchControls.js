@@ -92,7 +92,9 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   };
 
   const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
     e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
     pointerId = e.pointerId ?? 'down';
     setFromPoint(e.clientX, e.clientY);
     opts.onActivity?.();
@@ -130,7 +132,7 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
  * @param {{ onActivity?: Function, onChange?: Function }} [opts]
  * @returns {{ dispose: Function }}
  */
-export function driftButtonBackend(state, buttonEl, target = globalThis, opts = {}) {
+export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opts = {}) {
   let pointerId = null;
 
   const release = () => {
@@ -142,7 +144,9 @@ export function driftButtonBackend(state, buttonEl, target = globalThis, opts = 
   };
 
   const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
     e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
     if (pointerId !== null) return;
     pointerId = e.pointerId ?? 'down';
     state.handbrake = true;

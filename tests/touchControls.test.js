@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   createTouchState,
   touchBackend,
-  driftButtonBackend,
+  handbrakeButtonBackend,
   touchToCommands,
 } from '../src/touchControls.js';
 import { createCarState, stepCar } from '../src/carModel.js';
@@ -123,14 +123,14 @@ describe('touchToCommands mapping', () => {
   });
 });
 
-describe('driftButtonBackend (ticket #41)', () => {
+describe('handbrakeButtonBackend (ticket #41)', () => {
   it('holds the Handbrake while pressed, stays multi-touch safe, and releases on pointerup or blur', () => {
     const state = createTouchState();
     const win = fakeWindow();
     const btn = fakeStick();
     const changes = [];
     let activity = 0;
-    const handle = driftButtonBackend(state, btn, win, {
+    const handle = handbrakeButtonBackend(state, btn, win, {
       onActivity: () => { activity++; },
       onChange: (active) => changes.push(active),
     });
@@ -163,7 +163,7 @@ describe('driftButtonBackend (ticket #41)', () => {
     const stick = fakeStick();
     const driftBtn = fakeStick();
     touchBackend(state, stick, win);
-    driftButtonBackend(state, driftBtn, win);
+    handbrakeButtonBackend(state, driftBtn, win);
 
     const car = createCarState(0, 0, 0);
     const dt = 1 / 60;
@@ -181,5 +181,22 @@ describe('driftButtonBackend (ticket #41)', () => {
       if (car.drifting) drifted = true;
     }
     expect(drifted).toBe(true);
+  });
+
+  it('ignores rejected pointers via acceptPointer without mutating Touch state', () => {
+    const state = createTouchState();
+    const win = fakeWindow();
+    const stick = fakeStick();
+    const driftBtn = fakeStick();
+    let activity = 0;
+    const touchOnly = (e) => e.pointerType === 'touch';
+    touchBackend(state, stick, win, { acceptPointer: touchOnly, onActivity: () => { activity++; } });
+    handbrakeButtonBackend(state, driftBtn, win, { acceptPointer: touchOnly, onActivity: () => { activity++; } });
+
+    stick.fire('pointerdown', { clientX: 60, clientY: 10, pointerId: 1, pointerType: 'mouse', preventDefault: () => {} });
+    driftBtn.fire('pointerdown', { pointerId: 2, pointerType: 'mouse', preventDefault: () => {} });
+    expect(state.moveZ).toBe(0);
+    expect(state.handbrake).toBe(false);
+    expect(activity).toBe(0);
   });
 });

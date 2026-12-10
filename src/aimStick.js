@@ -44,8 +44,10 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
   let originY = 0;
 
   const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
     if (pointerId !== null) return; // one aim stick at a time
     e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
     pointerId = e.pointerId ?? 'down';
     originX = e.clientX;
     originY = e.clientY;

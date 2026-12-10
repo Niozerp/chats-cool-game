@@ -10,10 +10,8 @@ import {
   setControlsSetting,
   loadControlsSetting,
   saveControlsSetting,
-  shortestAngle,
-  nearestTarget,
-  resolveGunAim,
 } from '../src/input.js';
+import { shortestAngle, nearestTarget, resolveGunAim } from '../src/aim.js';
 
 describe('cameraOffsetFor', () => {
   it('gives the desktop camera greater height and distance than touch', () => {
@@ -97,7 +95,7 @@ describe('resolveGunAim: 360 aim and nearest-target rule (ticket #41)', () => {
     const cmd = { aimPoint: null, aimYaw: Math.PI, aimActive: true, fire: true };
     const aim = resolveGunAim(cmd, body, origin, [], 0);
     expect(Math.abs(shortestAngle(0, aim.yaw))).toBeCloseTo(Math.PI, 4);
-    expect(Math.abs(aim.carArcOffset)).toBeCloseTo(Math.PI, 4);
+    expect(Math.abs(aim.turretYawOffset)).toBeCloseTo(Math.PI, 4);
     expect(aim.source).toBe('stick');
     expect(aim.fire).toBe(true);
 
@@ -105,7 +103,7 @@ describe('resolveGunAim: 360 aim and nearest-target rule (ticket #41)', () => {
     const rightCmd = { aimPoint: null, aimYaw: Math.PI / 2, aimActive: true, fire: true };
     const rightAim = resolveGunAim(rightCmd, body, origin, [], 0);
     expect(shortestAngle(0, rightAim.yaw)).toBeCloseTo(-Math.PI / 2, 4);
-    expect(rightAim.carArcOffset).toBeCloseTo(-Math.PI / 2, 4);
+    expect(rightAim.turretYawOffset).toBeCloseTo(-Math.PI / 2, 4);
   });
 
   it('hands the Gun to the nearest target and fires when aim is not active', () => {
@@ -120,7 +118,7 @@ describe('resolveGunAim: 360 aim and nearest-target rule (ticket #41)', () => {
     const aim = resolveGunAim(cmd, body, origin, targets, 0);
     expect(aim.source).toBe('nearest');
     expect(aim.yaw).toBeCloseTo(-Math.PI / 2, 4);
-    expect(aim.carArcOffset).toBeCloseTo(-Math.PI / 2, 4);
+    expect(aim.turretYawOffset).toBeCloseTo(-Math.PI / 2, 4);
     expect(aim.fire).toBe(true);
     expect(aim.targetPoint).toEqual({ x: -10, z: 0 });
   });
@@ -130,7 +128,7 @@ describe('resolveGunAim: 360 aim and nearest-target rule (ticket #41)', () => {
     const aim = resolveGunAim(cmd, { x: 0, z: 0, heading: 0.7 }, origin, [], 0);
     expect(aim.source).toBe('heading');
     expect(aim.yaw).toBeCloseTo(0.7, 4);
-    expect(aim.carArcOffset).toBe(0);
+    expect(aim.turretYawOffset).toBe(0);
     expect(aim.fire).toBe(false);
   });
 

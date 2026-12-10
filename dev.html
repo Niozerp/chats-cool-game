@@ -128,6 +128,11 @@
       background: rgba(255, 87, 87, 0.78);
       transform: scale(0.95);
     }
+    /* Keep stick + DRIFT inside the left half on narrow portrait phones. */
+    @media (max-width: 520px) {
+      #stick { left: 12px; bottom: 20px; width: 104px; height: 104px; }
+      #drift { left: 122px; bottom: 24px; width: 56px; height: 56px; font-size: 11px; }
+    }
     /* Jump button: left of fire */
     #jump {
       position: fixed;
@@ -192,23 +197,6 @@
       font: 600 12px system-ui, sans-serif;
       pointer-events: none;
       user-select: none;
-    }
-    /* Top-right Controls setting button while playing (ticket #41) */
-    #controls-btn {
-      position: fixed;
-      top: 14px;
-      right: 86px;
-      min-height: 48px;
-      padding: 8px 14px;
-      border-radius: 12px;
-      background: var(--toy-bg);
-      border: 2px solid var(--toy-border);
-      color: #fff;
-      font: 700 14px system-ui, sans-serif;
-      touch-action: manipulation;
-      user-select: none;
-      cursor: pointer;
-      z-index: 6;
     }
     /* Top-right mute button */
     #mute-btn {
@@ -317,7 +305,6 @@
     body:not([data-screen="playing"]) #action,
     body:not([data-screen="playing"]) #debug-line,
     body:not([data-screen="playing"]) #controls-hint,
-    body:not([data-screen="playing"]) #controls-btn,
     body:not([data-screen="playing"]) #mute-btn {
       display: none !important;
     }
@@ -345,7 +332,6 @@
   <button id="action"></button>
   <div id="debug-line"></div>
   <div id="controls-hint">WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit Car</div>
-  <button id="controls-btn" title="Switch Controls setting">Controls: Auto</button>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
     <h1>Blink and It's Over</h1>
