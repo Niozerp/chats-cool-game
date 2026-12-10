@@ -3,6 +3,7 @@
 // Play opens.
 
 import { PLANET_RADIUS, advanceOnSphere, moveOnSphere } from './sphere.js';
+import { createTerrain } from './terrain.js';
 
 const START_POS = { x: 0, y: 1, z: 0 };
 const START_FORWARD = { x: 0, y: 0, z: 1 };
@@ -41,6 +42,20 @@ export function createSmoothPlanet(radius = PLANET_RADIUS) {
       forward: carMoved.vectors[0],
     },
     targets,
+  };
+}
+
+/**
+ * Create a seeded spherical Planet with gentle rolling hills (ADR-0004, ticket #43).
+ * @param {{ seed?: number, radius?: number }} [opts]
+ */
+export function createPlanet({ seed = 1, radius = PLANET_RADIUS } = {}) {
+  const base = createSmoothPlanet(radius);
+  const terrain = createTerrain(seed);
+  return {
+    ...base,
+    seed: terrain.seed,
+    terrain,
   };
 }
 
