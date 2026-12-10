@@ -1,6 +1,9 @@
-// Logic layer: menu screen state and Level Select grid derivation
-// (ticket #15). Pure - no three.js and no DOM, so the shell renders whatever
-// this module decides and tests drive it headless.
+// Logic layer: menu screen state. `play` and `leavePlay` are the title
+// screen's two actions (ticket #38). Everything after them derives the
+// puzzle game's Level Select grid (ticket #15). That path is unreachable
+// since Play opened the test plain and stays only until ticket #39 deletes
+// the puzzle chain. Pure - no three.js and no DOM, so the shell renders
+// whatever this module decides and tests drive it headless.
 
 /**
  * @typedef {{ screen: 'title'|'select'|'playing'|'complete', levelId: string|null, nextLevelId?: string|null }} MenuState
@@ -15,16 +18,25 @@ export function createMenuState() {
 }
 
 /**
- * The title screen's one Play action (ticket #25): starts the continuation
- * level directly - no menu fiddling. The shell computes the continuation
- * level id from the persisted world (continuationLevelId in levels.js).
+ * The title screen's Play action (ticket #38): opens the flat test plain.
+ * No Level is held - the plain is not a Level.
  * @param {MenuState} state
- * @param {string} levelId
  * @returns {MenuState}
  */
-export function play(state, levelId) {
-  return { screen: 'playing', levelId };
+export function play(state) {
+  return { screen: 'playing', levelId: null };
 }
+
+/**
+ * Leaving the test plain returns to the title screen; nothing stays held.
+ * @param {MenuState} state
+ * @returns {MenuState}
+ */
+export function leavePlay(state) {
+  return { screen: 'title', levelId: null };
+}
+
+// ---- Retired puzzle Level path (ADR-0003): unreachable, deleted by ticket #39 ----
 
 /**
  * Opening the Level Select grid (its own button): lists previously
@@ -44,15 +56,6 @@ export function openLevelSelect(state) {
  */
 export function startLevel(state, levelId) {
   return { screen: 'playing', levelId };
-}
-
-/**
- * Leaving a level returns to the grid; no level stays held.
- * @param {MenuState} state
- * @returns {MenuState}
- */
-export function leaveLevel(state) {
-  return { screen: 'select', levelId: null };
 }
 
 /**
