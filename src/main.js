@@ -3,10 +3,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
-import { createInputState, keyboardBackend } from './input.js';
-import { touchBackend } from './touchControls.js';
+import { cameraOffsetFor } from './input.js';
+import { createTouchState, touchBackend, touchToCommands } from './touchControls.js';
 import { aimStickBackend } from './aimStick.js';
-import { desktopBackend } from './desktopControls.js';
+import {
+  createDesktopState,
+  desktopBackend,
+  stepDesktopState,
+  desktopToCommands,
+  intersectGroundPlane,
+} from './desktopControls.js';
 import { createPlayerState, stepPlayer, clampToBounds, stepVertical } from './player.js';
 import {
   BASE_CAR_STATS,
@@ -304,17 +310,36 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 
-// Input: both backends write one shared state
-const input = createInputState();
-keyboardBackend(input);
-const stickEl = document.getElementById('stick');
-if (stickEl) touchBackend(input, stickEl);
+// Input backends (ADR-0005, ticket #40): Touch and Desktop own separate state
+// objects and map into shared game commands. No input state is shared.
+const desktopState = createDesktopState();
+const touchState = createTouchState();
+let activeBackend = matchMedia('(pointer: coarse)').matches ? 'touch' : 'desktop';
+function setActiveBackend(next) {
+  if (activeBackend === next && document.body.dataset.inputBackend === next) return;
+  activeBackend = next;
+  document.body.dataset.inputBackend = next;
+}
+setActiveBackend(activeBackend);
 
-// Desktop pointer-lock backend (ticket #10): writes aim deltas and mouse
-// fire into the same shared state. Click the canvas to lock, Esc releases;
-// WASD/Space come from the keyboard backend above.
-const desktop = desktopBackend(input, renderer.domElement);
-const AIM_SENS = 0.0025; // radians per pixel of mouse travel
+desktopBackend(desktopState, renderer.domElement, globalThis, {
+  onActivity: () => setActiveBackend('desktop'),
+});
+const stickEl = document.getElementById('stick');
+if (stickEl) {
+  touchBackend(touchState, stickEl, globalThis, {
+    onActivity: () => setActiveBackend('touch'),
+  });
+}
+
+const aimRaycaster = new THREE.Raycaster();
+const aimNdc = new THREE.Vector2();
+function updateDesktopAimPoint() {
+  if (!desktopState.cursorMoved) return;
+  aimNdc.set(desktopState.cursorNdcX, desktopState.cursorNdcY);
+  aimRaycaster.setFromCamera(aimNdc, camera);
+  desktopState.aimPoint = intersectGroundPlane(aimRaycaster.ray.origin, aimRaycaster.ray.direction, 0);
+}
 
 // Spawns come from the plain's definition (src/testPlain.js), not hardcoded
 // numbers.
@@ -331,13 +356,15 @@ const carStats = BASE_CAR_STATS;
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  input.action = true;
+  setActiveBackend('touch');
+  touchState.action = true;
 });
 const jumpEl = document.getElementById('jump');
 if (jumpEl) {
   jumpEl.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    input.jump = true;
+    setActiveBackend('touch');
+    touchState.jump = true;
   });
 }
 const stickKnobEl = document.getElementById('stick-knob');
@@ -350,7 +377,8 @@ const aimZoneEl = document.getElementById('aim-zone');
 const aimBaseEl = document.getElementById('aim-base');
 const aimKnobEl = document.getElementById('aim-knob');
 if (aimZoneEl) {
-  aimStickBackend(input, aimZoneEl, globalThis, {
+  aimStickBackend(touchState, aimZoneEl, globalThis, {
+    onActivity: () => setActiveBackend('touch'),
     onPlace(x, y) {
       if (aimBaseEl) {
         aimBaseEl.style.left = `${x - 62}px`;
@@ -368,15 +396,10 @@ if (aimZoneEl) {
   });
 }
 
-// The always-live gun (ticket #4). Pose comes from the active body: on foot
-// the player heading, from the car the car heading (drift angle shapes shots).
+// The always-live gun (ticket #4).
 const gun = createGunState();
 const shots = [];
 const shotMeshes = new Map(); // projectile -> bolt mesh
-// Touch aim state (ticket #33): last absolute aim yaw and whether the aim
-// stick has ever been used (touch devices only).
-let touchAimYaw = 0;
-let touchAimSeen = false;
 // Live shootable targets for the reticle highlight preview (ticket #33).
 let liveTargets = [];
 const reticleEl = document.getElementById('reticle');
@@ -614,63 +637,62 @@ function frame(now) {
   last = now;
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
-  // Pointer lock state is read once per frame (ticket #10). NOTE: despite
-  // the name history, this is pointer-lock state, not aiming.
-  const pointerLocked = desktop.locked();
   // The sim only runs while the test plain is being played; menu screens
   // freeze the world.
   if (menu.screen !== 'playing') acc = 0;
+  if (activeBackend === 'desktop') updateDesktopAimPoint();
   while (acc >= FIXED_DT) {
+    if (activeBackend === 'desktop') stepDesktopState(desktopState, FIXED_DT);
+    const cmd = activeBackend === 'desktop'
+      ? desktopToCommands(desktopState)
+      : touchToCommands(touchState);
+
     if (driving) {
-      stepCar(car, { throttle: input.moveZ, steer: input.moveX }, FIXED_DT, carStats);
+      stepCar(car, cmd.drive, FIXED_DT, carStats);
       clampCarToBounds(car, plain.bounds);
     } else {
-      stepPlayer(player, input, FIXED_DT, viewYaw);
+      stepPlayer(player, cmd.walk, FIXED_DT, viewYaw);
       clampToBounds(player, plain.bounds);
-      const jumpNow = input.jump;
-      input.jump = false;
+      const jumpNow = cmd.jump;
+      if (activeBackend === 'touch') touchState.jump = false;
       stepVertical(player, FIXED_DT, { jumpPressed: jumpNow });
       if (player.justLaunched) sfx.jump();
       if (player.justLanded) sfx.land();
     }
     const body = driving ? car : player;
 
-    // Gun: fire from the active body's pose (ticket #4). From the car the
-    // heading includes the drift angle, so a slide shapes where shots go.
-    // While pointer-locked (ticket #10) shots go where the crosshair points.
-    // On foot (ticket #28) the spawn point is the blaster barrel tip; car
-    // shots keep the body-pose origin.
+    // Gun: fires continuously on Desktop toward the cursor's ground aim point
+    // (or body heading before first cursor move). On Touch, uses the aim stick
+    // with its current behavior.
     stepGun(gun, FIXED_DT);
-    // Touch aim (ticket #33): the stick's analog vector becomes an absolute
-    // yaw; it persists after release so the gun holds the last aim direction.
-    if (input.aimActive) {
-      touchAimYaw = Math.atan2(input.aimVecX, -input.aimVecY);
-      touchAimSeen = true;
-    }
-    // On foot the character faces the aim while the stick is held.
-    if (!driving && input.aimActive) player.heading = touchAimYaw;
-    // Fire direction: pointer-lock mouse yaw, else the touch aim (persisted
-    // after release), else the body heading. From the car the touch aim is
-    // clamped to the ±60° gun arc so drift still shapes where shots go.
+    const muzzle = driving ? body : muzzleOrigin();
     let fireYaw;
-    if (pointerLocked) {
-      fireYaw = viewYaw;
-      carGunArcOffset = 0;
-    } else if (touchAimSeen) {
-      if (driving) {
-        carGunArcOffset = clampGunArc(shortestAngle(car.heading, touchAimYaw));
-        fireYaw = car.heading + carGunArcOffset;
+    if (activeBackend === 'desktop') {
+      if (cmd.aimPoint) {
+        fireYaw = Math.atan2(cmd.aimPoint.x - muzzle.x, cmd.aimPoint.z - muzzle.z);
+        if (!driving) {
+          player.heading = Math.atan2(cmd.aimPoint.x - player.x, cmd.aimPoint.z - player.z);
+        }
+      } else {
+        fireYaw = body.heading;
+      }
+      carGunArcOffset = driving ? shortestAngle(car.heading, fireYaw) : 0;
+    } else {
+      if (!driving && cmd.aimActive && cmd.aimYaw !== null) player.heading = cmd.aimYaw;
+      if (cmd.aimYaw !== null) {
+        if (driving) {
+          carGunArcOffset = clampGunArc(shortestAngle(car.heading, cmd.aimYaw));
+          fireYaw = car.heading + carGunArcOffset;
+        } else {
+          carGunArcOffset = 0;
+          fireYaw = cmd.aimYaw;
+        }
       } else {
         carGunArcOffset = 0;
-        fireYaw = touchAimYaw;
+        fireYaw = body.heading;
       }
-    } else {
-      carGunArcOffset = 0;
-      fireYaw = body.heading;
     }
-    const muzzle = driving ? body : muzzleOrigin();
-    const firing = input.fire || input.fireTouch;
-    if (firing) {
+    if (cmd.fire) {
       const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(fireYaw), Math.cos(fireYaw));
       if (shot) {
         shots.push(shot);
@@ -685,8 +707,9 @@ function frame(now) {
     stepProjectiles(shots, FIXED_DT);
 
     // Enter/exit (one-shot action edge)
-    if (input.action) {
-      input.action = false;
+    if (cmd.action) {
+      if (activeBackend === 'desktop') desktopState.action = false;
+      else touchState.action = false;
       if (driving) {
         driving = false;
         const spot = exitPosition(car);
@@ -701,8 +724,12 @@ function frame(now) {
     acc -= FIXED_DT;
   }
 
-  // Contextual enter/exit button: visible when it can do something.
-  actionEl.style.display = driving || nearCar(player, car) ? 'block' : 'none';
+  const frameCmd = activeBackend === 'desktop'
+    ? desktopToCommands(desktopState)
+    : touchToCommands(touchState);
+
+  // Contextual enter/exit button: visible on Touch when it can do something.
+  actionEl.style.display = activeBackend === 'touch' && (driving || nearCar(player, car)) ? 'block' : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
 
   if (playerObj) {
@@ -711,10 +738,10 @@ function frame(now) {
     playerObj.rotation.y = player.heading;
   }
   if (playerAnimator) {
-    const moveMag = Math.hypot(input.moveX, input.moveZ);
+    const moveMag = Math.hypot(frameCmd.walk.moveX, frameCmd.walk.moveZ);
     if (driving) {
       playerAnimator.play('drive');
-    } else if (muzzleTimer > 0 || input.fire || input.fireTouch) {
+    } else if (muzzleTimer > 0) {
       playerAnimator.play('holding-right-shoot', { speed: 1.3 });
     } else if (moveMag > 0.75) {
       playerAnimator.play('sprint', { speed: 1.1 });
@@ -726,7 +753,7 @@ function frame(now) {
     playerAnimator.update(elapsed);
   }
   if (stickKnobEl) {
-    stickKnobEl.style.transform = `translate(${input.moveX * 36}px, ${-input.moveZ * 36}px)`;
+    stickKnobEl.style.transform = `translate(${touchState.moveX * 36}px, ${-touchState.moveZ * 36}px)`;
   }
   if (jumpEl) jumpEl.style.display = driving ? 'none' : 'block';
   // Held-blaster cue decay (ticket #18): flash window and recoil ease-back,
@@ -742,12 +769,12 @@ function frame(now) {
   if (carObj) {
     carObj.position.set(car.x, car.y ?? 0, car.z);
     carObj.rotation.y = car.heading;
-    updateCarVisuals(carObj, carWheels, car, input, elapsed);
+    updateCarVisuals(carObj, carWheels, car, frameCmd.drive, elapsed);
     if (driving && car.drifting && Math.random() < 0.45) {
       particles.spawnSmoke(car.x, car.y ?? 0, car.z);
     }
   }
-  // Car gun follows the nose; yaw = heading + arc offset (ticket #33).
+  // Car gun follows the nose; yaw = heading + arc offset.
   if (carGunGroup) {
     const cs = Math.sin(car.heading);
     const cc = Math.cos(car.heading);
@@ -757,25 +784,15 @@ function frame(now) {
   }
   particles.update(elapsed);
 
-  // Follow camera: behind and above, looking at the active body. viewYaw
-  // eases toward its heading so the camera doesn't snap on turns. While
-  // pointer-locked (ticket #10) the mouse owns the camera yaw directly and
-  // the on-foot character faces the crosshair.
+  // Follow camera: behind and above, looking at the active body. Height and
+  // distance come from the active Input backend and body state (ADR-0005).
+  // On Desktop while On foot, viewYaw holds steady so aiming with the cursor
+  // does not spin the camera; while driving, it eases behind the Car.
   const focus = driving ? car : player;
-  if (pointerLocked) {
-    viewYaw -= input.aimDX * AIM_SENS;
-    if (!driving) player.heading = viewYaw;
-  } else {
+  if (driving || activeBackend !== 'desktop') {
     viewYaw += shortestAngle(viewYaw, focus.heading) * Math.min(1, elapsed * 4);
   }
-  // aimDX/aimDY are the shared-state contract (InputState; tests depend on
-  // both). Aim is yaw-only here because the follow camera has no pitch;
-  // aimDX drives yaw and aimDY is reserved for when pitch exists. Both
-  // deltas are consumed each frame.
-  input.aimDX = 0;
-  input.aimDY = 0;
-  const camDist = 8;
-  const camHeight = 5;
+  const { dist: camDist, height: camHeight } = cameraOffsetFor(activeBackend, driving);
   const focusY = focus.y ?? 0;
   camera.position.set(
     focus.x - Math.sin(viewYaw) * camDist,
@@ -783,25 +800,31 @@ function frame(now) {
     focus.z - Math.cos(viewYaw) * camDist
   );
   camera.lookAt(focus.x, 1 + focusY * 0.5, focus.z);
+  camera.updateMatrixWorld();
+  if (activeBackend === 'desktop') updateDesktopAimPoint();
 
-  // Reticle (ticket #33): a DOM crosshair projected RETICLE_DISTANCE meters
-  // along the fire direction, on every platform. Hidden outside play and
-  // while reloading; highlighted when the shot ray would connect.
+  // Reticle: on Desktop sits at the raycasted ground aim point; on Touch
+  // projects RETICLE_DISTANCE meters along the fire direction.
   if (reticleEl) {
     const showReticle = menu.screen === 'playing' && gun.reloadTimer === 0;
     if (showReticle) {
       const rBody = driving ? car : player;
       const rOrigin = driving ? car : muzzleOrigin();
+      let worldPt;
       let rYaw;
-      if (pointerLocked) {
-        rYaw = viewYaw;
-      } else if (touchAimSeen) {
-        rYaw = driving ? car.heading + clampGunArc(shortestAngle(car.heading, touchAimYaw)) : touchAimYaw;
+      if (activeBackend === 'desktop' && desktopState.aimPoint) {
+        worldPt = new THREE.Vector3(desktopState.aimPoint.x, 0, desktopState.aimPoint.z);
+        rYaw = Math.atan2(desktopState.aimPoint.x - rOrigin.x, desktopState.aimPoint.z - rOrigin.z);
       } else {
-        rYaw = rBody.heading;
+        if (activeBackend === 'touch' && touchState.aimSeen) {
+          rYaw = driving ? car.heading + clampGunArc(shortestAngle(car.heading, touchState.aimYaw)) : touchState.aimYaw;
+        } else {
+          rYaw = rBody.heading;
+        }
+        const pt = reticleWorldPoint(rOrigin, rYaw);
+        worldPt = new THREE.Vector3(pt.x, MUZZLE_HEIGHT, pt.z);
       }
-      const pt = reticleWorldPoint(rOrigin, rYaw);
-      const v = new THREE.Vector3(pt.x, MUZZLE_HEIGHT, pt.z).project(camera);
+      const v = worldPt.project(camera);
       if (v.z < 1) {
         reticleEl.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
         reticleEl.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
@@ -846,11 +869,15 @@ window.__game = {
   car,
   gun,
   shots,
+  desktopState,
+  touchState,
+  camera,
   get screen() { return menu.screen; },
   get menu() { return menu; },
   get driving() { return driving; },
   get bounds() { return plain.bounds; },
-  get pointerLocked() { return desktop.locked(); },
+  get activeBackend() { return activeBackend; },
+  get viewYaw() { return viewYaw; },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
 };

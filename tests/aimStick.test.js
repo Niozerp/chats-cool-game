@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createInputState } from '../src/input.js';
 import { aimStickBackend, AIM_FIRE_DEADZONE } from '../src/aimStick.js';
-import { touchBackend } from '../src/touchControls.js';
+import { createTouchState, touchBackend } from '../src/touchControls.js';
 import { fakeWindow } from './helpers.js';
 
 function fakeZone(clientX, clientY) {
@@ -21,7 +20,7 @@ describe('aimStickBackend', () => {
   }
 
   it('aim from the touch point: up aims forward', () => {
-    const state = createInputState();
+    const state = createTouchState();
     const win = fakeWindow();
     const zone = fakeZone();
     aimStickBackend(state, zone, win);
@@ -33,7 +32,7 @@ describe('aimStickBackend', () => {
   });
 
   it('fires past the deadzone, aims only below it', () => {
-    const state = createInputState();
+    const state = createTouchState();
     const win = fakeWindow();
     const zone = fakeZone();
     aimStickBackend(state, zone, win);
@@ -46,7 +45,7 @@ describe('aimStickBackend', () => {
   });
 
   it('release clears the vector and fire, aimActive goes false', () => {
-    const state = createInputState();
+    const state = createTouchState();
     const win = fakeWindow();
     const zone = fakeZone();
     aimStickBackend(state, zone, win);
@@ -59,7 +58,7 @@ describe('aimStickBackend', () => {
   });
 
   it('ignores a second pointer so the move stick does not disturb aim', () => {
-    const state = createInputState();
+    const state = createTouchState();
     const win = fakeWindow();
     const zone = fakeZone();
     aimStickBackend(state, zone, win);
@@ -71,7 +70,7 @@ describe('aimStickBackend', () => {
   });
 
   it('visual hooks: place, move, end fire with px offsets', () => {
-    const state = createInputState();
+    const state = createTouchState();
     const win = fakeWindow();
     const zone = fakeZone();
     const calls = [];
@@ -91,7 +90,7 @@ describe('aimStickBackend', () => {
 
 describe('multi-touch move + aim (ticket #33)', () => {
   it('the move stick ignores the aim pointer and vice versa', () => {
-    const state = createInputState();
+    const state = createTouchState();
     const win = fakeWindow();
     const moveStick = fakeZone(); // reused shape: any element works
     const zone = fakeZone();

@@ -61,18 +61,19 @@ export function findCarWheels(root) {
  */
 export function updateCarVisuals(carObj, wheels, car, input, dt) {
   if (!carObj) return;
+  const steer = input.steer ?? input.moveX ?? 0;
   const speed = Math.hypot(car.vx, car.vz);
   const fwd = car.vx * Math.sin(car.heading) + car.vz * Math.cos(car.heading);
   const spin = (fwd / 0.35) * dt;
   for (const w of wheels.front) {
     w.rotation.x += spin;
-    w.rotation.y = -input.moveX * 0.42;
+    w.rotation.y = -steer * 0.42;
   }
   for (const w of wheels.rear) {
     w.rotation.x += spin;
   }
   // Subtle body roll on drift/steer and pitch on ramp/airborne
-  const targetRoll = (car.drifting ? 0.14 : 0.05) * input.moveX * Math.min(1, speed / 6);
+  const targetRoll = (car.drifting ? 0.14 : 0.05) * steer * Math.min(1, speed / 6);
   const targetPitch = -(car.pitch ?? 0);
   carObj.rotation.z += (targetRoll - carObj.rotation.z) * Math.min(1, dt * 10);
   carObj.rotation.x += (targetPitch - carObj.rotation.x) * Math.min(1, dt * 10);
