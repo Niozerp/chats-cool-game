@@ -15,6 +15,7 @@ import {
   exitPosition,
   carStatsForOwned,
 } from './carModel.js';
+import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats } from './carModels.js';
 import {
   createGunState,
   stepGun,
@@ -229,6 +230,7 @@ if (newSeedBtn) {
     progress = createProgress();
     ownedCars = 0;
     carStats = carStatsForOwned(0);
+    applyCarModel(); // back to the Starter body (ticket #31)
     saveWorld();
     saveProgress();
     menu = openLevelSelect(menu);
@@ -1286,16 +1288,58 @@ loadScaled('blaster-a', (gltf, scale) => {
   if (playerObj) playerObj.add(blasterPivot);
 }, 'failed to load blaster-a:');
 
-// Load the toy car (ticket #3)
-loadScaled('vehicle-suv', (gltf, scale) => {
+// Load the toy car (ticket #3). Every archetype body (ticket #31) preloads
+// into a cache; applyCarModel swaps the visible body when the earned
+// archetype changes. carObj carries pose and the shared kit scale; every
+// body child sits at scale 1 inside it, so mixed kits stay consistent.
+const carModelCache = new Map(); // asset name -> body scene
+let carBody = null; // current body child of carObj
+let pendingCarModel = null; // desired name while its GLB is still loading
+
+function cacheCarModel(name, gltf) {
+  gltf.scene.rotation.y = Math.PI; // kit nose ships along -z; flip to +z
+  gltf.scene.userData.assetName = name;
+  repairMaterials(gltf.scene);
+  carModelCache.set(name, gltf.scene);
+  if (pendingCarModel === name) {
+    pendingCarModel = null;
+    mountCarModel(name);
+  }
+}
+
+function mountCarModel(name) {
+  const body = carModelCache.get(name);
+  if (!body || !carObj) return;
+  if (carBody) carObj.remove(carBody);
+  carBody = body;
+  carObj.add(carBody);
+  carWheels = findCarWheels(carBody);
+}
+
+function applyCarModel() {
+  const name = carModelAssetForStats(carStats);
+  if (!carObj || carBody?.userData.assetName === name) return;
+  if (carModelCache.has(name)) {
+    mountCarModel(name);
+    return;
+  }
+  pendingCarModel = name;
+  loadScaled(name, (gltf) => cacheCarModel(name, gltf), `failed to load ${name}:`);
+}
+
+loadScaled(CAR_MODEL_BY_ARCHETYPE.base, (gltf) => {
   carObj = new THREE.Group();
-  gltf.scene.rotation.y = Math.PI;
-  carObj.add(gltf.scene);
+  const { scale } = assets.resolve(CAR_MODEL_BY_ARCHETYPE.base);
   carObj.scale.setScalar(scale);
-  repairMaterials(carObj);
-  carWheels = findCarWheels(gltf.scene);
+  cacheCarModel(CAR_MODEL_BY_ARCHETYPE.base, gltf);
   scene.add(carObj);
+  mountCarModel(CAR_MODEL_BY_ARCHETYPE.base);
+  if (carStats.archetype !== null) applyCarModel();
 }, 'failed to load vehicle-suv:');
+for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
+  if (name === CAR_MODEL_BY_ARCHETYPE.base) continue;
+  loadScaled(name, (gltf) => cacheCarModel(name, gltf), `failed to load ${name}:`);
+}
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -1334,6 +1378,7 @@ function finishCurrentLevel(areaIndex, nowS) {
   if (earned !== ownedCars) {
     ownedCars = earned;
     carStats = carStatsForOwned(ownedCars);
+    applyCarModel(); // earned archetype change swaps the visible body (ticket #31)
     carToastUntil = nowS + 3;
   }
   levelCompleted = true;
