@@ -16,9 +16,8 @@ import {
 import { mulberry32, sampleTerrainHeight, sampleTerrainNormal, terrainSurfacePoint } from './terrain.js';
 import { ARCHETYPE_ORDER } from './carModel.js';
 import {
-  HOUSE_BACK_DEPTH,
   createYardSpec,
-  toYardLocal,
+  overlapsYardFootprint,
 } from './yard.js';
 
 export const TOWN_COUNT = 10;
@@ -50,6 +49,9 @@ export const TOWN_BUILDING_ASSETS = {
     'building-type-g',
     'building-type-h',
   ],
+  // Holiday Kit ships only modular cabin wall/roof tiles (no whole-building GLB);
+  // farmhouses use distinct single-mesh cottage variants from city-kit-suburban
+  // to stay within the mobile instanced draw-call budget.
   farmhouses: [
     'building-type-i',
     'building-type-j',
@@ -281,12 +283,7 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
     if (minDistToRoads(yard.gatePos, incidentRoads, radius) < ROAD_WIDTH * 0.5 + 1.5) continue;
     let overlaps = false;
     for (const lm of landmarks) {
-      if (greatCircleDistance(lm.pos, yard.housePos, radius) < 15) { overlaps = true; break; }
-      const { lx, lz } = toYardLocal(yard, lm.pos, radius);
-      if (Math.abs(lx) <= yard.halfWidth + 7 && lz >= -yard.halfDepth - HOUSE_BACK_DEPTH - 5 && lz <= yard.halfDepth + 5) {
-        overlaps = true;
-        break;
-      }
+      if (overlapsYardFootprint(yard, lm.pos, 7, radius)) { overlaps = true; break; }
     }
     if (overlaps) continue;
     for (const prev of customers) {
@@ -316,12 +313,7 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
       if (minDistToRoads(probe.pos, incidentRoads, radius) < ROAD_BUILDING_CLEARANCE) continue;
       let hitsYard = false;
       for (const cy of customers) {
-        if (greatCircleDistance(probe.pos, cy.housePos, radius) < 15) { hitsYard = true; break; }
-        const { lx, lz } = toYardLocal(cy, probe.pos, radius);
-        if (Math.abs(lx) <= cy.halfWidth + 7.5 && lz >= -cy.halfDepth - HOUSE_BACK_DEPTH - 5 && lz <= cy.halfDepth + 5) {
-          hitsYard = true;
-          break;
-        }
+        if (overlapsYardFootprint(cy, probe.pos, 7.5, radius)) { hitsYard = true; break; }
       }
       if (hitsYard) continue;
       candidateLots.push({ x, z });

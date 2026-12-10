@@ -45,6 +45,15 @@ describe('Customers and fenced Yards (ticket #46)', () => {
     expect(isInDropOffZone(yard.gatePos, yard)).toBe(false);
     expect(yard.fences.length).toBeGreaterThanOrEqual(12);
     expect(yard.paths.length).toBeGreaterThanOrEqual(3);
+    expect(yard.gatePosts).toHaveLength(2);
+    // Back fence must sit behind the house, never cutting between the door and the house.
+    const doorLocal = toYardLocal(yard, yard.doorPos);
+    const houseLocal = toYardLocal(yard, yard.housePos);
+    for (const seg of yard.fences) {
+      const { lx, lz } = toYardLocal(yard, seg.pos);
+      const cutsDoor = Math.abs(lx) < yard.halfWidth - 0.5 && lz > houseLocal.lz && lz < doorLocal.lz;
+      expect(cutsDoor).toBe(false);
+    }
   });
 
   it('rejects gateToDoor outside [10, 20] m', () => {

@@ -804,6 +804,13 @@ const dropOffFillMat = new THREE.MeshBasicMaterial({
   polygonOffsetFactor: -2,
   polygonOffsetUnits: -2,
 });
+const gatePostGeo = new THREE.BoxGeometry(0.42, 2.35, 0.42);
+gatePostGeo.translate(0, 1.175, 0);
+const gatePostMat = new THREE.MeshStandardMaterial({
+  color: 0xffd23f,
+  roughness: 0.65,
+  metalness: 0,
+});
 
 const worldFeaturesGroup = new THREE.Group();
 scene.add(worldFeaturesGroup);
@@ -840,7 +847,7 @@ function disposeFeatureEntry(entry) {
   worldFeaturesGroup.remove(entry.group);
   entry.group.traverse((o) => {
     if (o.isInstancedMesh) o.dispose();
-    else if (o.isMesh && o.geometry && o.geometry !== dropOffRingGeo && o.geometry !== dropOffFillGeo) {
+    else if (o.isMesh && o.geometry && o.geometry !== dropOffRingGeo && o.geometry !== dropOffFillGeo && o.geometry !== gatePostGeo) {
       o.geometry.dispose();
     }
   });
@@ -901,10 +908,17 @@ function addDropOffMarkersToGroup(group, customers) {
   const dummy = new THREE.Object3D();
   const ringMesh = new THREE.InstancedMesh(dropOffRingGeo, dropOffRingMat, customers.length);
   const fillMesh = new THREE.InstancedMesh(dropOffFillGeo, dropOffFillMat, customers.length);
+  const postCount = customers.reduce((sum, c) => sum + (c.gatePosts?.length ?? 0), 0);
+  const postMesh = postCount > 0 ? new THREE.InstancedMesh(gatePostGeo, gatePostMat, postCount) : null;
   ringMesh.castShadow = false;
   ringMesh.receiveShadow = false;
   fillMesh.castShadow = false;
   fillMesh.receiveShadow = false;
+  if (postMesh) {
+    postMesh.castShadow = true;
+    postMesh.receiveShadow = true;
+  }
+  let postIdx = 0;
   for (let i = 0; i < customers.length; i++) {
     const c = customers[i];
     orientOnTerrain(dummy, c.doorPos, c.forward, 0.16, false);
@@ -912,12 +926,26 @@ function addDropOffMarkersToGroup(group, customers) {
     dummy.updateMatrix();
     ringMesh.setMatrixAt(i, dummy.matrix);
     fillMesh.setMatrixAt(i, dummy.matrix);
+    if (postMesh && c.gatePosts) {
+      for (const gp of c.gatePosts) {
+        orientOnTerrain(dummy, gp.pos, gp.forward, 0, false);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        postMesh.setMatrixAt(postIdx++, dummy.matrix);
+      }
+    }
   }
   ringMesh.instanceMatrix.needsUpdate = true;
   fillMesh.instanceMatrix.needsUpdate = true;
   ringMesh.computeBoundingSphere();
   fillMesh.computeBoundingSphere();
   group.add(ringMesh, fillMesh);
+  if (postMesh) {
+    postMesh.instanceMatrix.needsUpdate = true;
+    postMesh.computeBoundingSphere();
+    group.add(postMesh);
+    return 3;
+  }
   return 2;
 }
 
@@ -933,11 +961,7 @@ function buildTownInstancedEntry(town) {
   // Group all static Town props (buildings, trees, Yard fences, walkways, Customers) into InstancedMeshes.
   const allProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
   for (const c of town.customers ?? []) {
-    allProps.push(...c.fences, ...c.paths, {
-      asset: c.customerAsset,
-      pos: c.customerPos,
-      forward: c.customerForward,
-    });
+    allProps.push(...c.fences, ...c.paths, c.customer);
   }
   let instancedCount = addInstancedPropsToGroup(group, allProps);
   instancedCount += addDropOffMarkersToGroup(group, town.customers);
@@ -949,11 +973,11 @@ function buildTownInstancedEntry(town) {
 function buildFarmhouseInstancedEntry(farm) {
   const group = new THREE.Group();
   const allProps = [
-    { asset: farm.houseAsset, pos: farm.housePos, forward: farm.houseForward },
+    farm.house,
     ...farm.fences,
     ...farm.paths,
     ...(farm.trees ?? []),
-    { asset: farm.customerAsset, pos: farm.customerPos, forward: farm.customerForward },
+    farm.customer,
   ];
   let instancedCount = addInstancedPropsToGroup(group, allProps);
   instancedCount += addDropOffMarkersToGroup(group, [farm]);
@@ -1019,11 +1043,17 @@ function syncWorldFeatures(focusPos) {
 }
 
 function extractMergedTemplate(root, scale) {
-  const geos = [];
-  let material = null;
+  const meshes = [];
   root.traverse((o) => {
-    if (!o.isMesh) return;
-    if (!material) material = o.material;
+    if (o.isMesh) meshes.push(o);
+  });
+  if (meshes.length === 0) return null;
+  const material = meshes[0].material;
+  // Only merge sub-meshes that share the primary material (e.g. blocky-characters
+  // single-atlas rigs); otherwise keep the primary mesh to avoid dropping materials.
+  const sameMatMeshes = meshes.filter((m) => m.material === material);
+  const toMerge = sameMatMeshes.length === meshes.length ? sameMatMeshes : [meshes[0]];
+  const geos = toMerge.map((o) => {
     o.updateWorldMatrix(true, false);
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
@@ -1032,9 +1062,8 @@ function extractMergedTemplate(root, scale) {
         g.deleteAttribute(attr);
       }
     }
-    geos.push(g);
+    return g;
   });
-  if (geos.length === 0) return null;
   const geometry = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
   if (geos.length > 1) {
     for (const g of geos) g.dispose();
@@ -1507,8 +1536,8 @@ window.__game = {
   get streamedFarmhouseCount() { return streamedFarmhouses.size; },
   get streamedRoadCount() { return streamedRoads.size; },
   get inDropOffZone() {
-    const p = driving ? activeCar.pos : player.pos;
-    return planet.layout.customers.some((c) => isInDropOffZone(p, c, planet.radius));
+    if (driving) return false;
+    return planet.layout.customers.some((c) => isInDropOffZone(player.pos, c, planet.radius));
   },
   get instancedPropMeshes() {
     let n = 0;

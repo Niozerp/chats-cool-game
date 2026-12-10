@@ -291,18 +291,18 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
         // Approach point sits on a Road (Town cross-street or inter-Town Road).
         expect(isOnRoad(layout, customer.roadApproachPos)).toBe(true);
 
-        // Walking On foot from the Road passes through the gate and reaches the Drop-off zone.
+        // Moving On foot from the Road passes through the gate and reaches the Drop-off zone.
         const intoGate = {
           x: -customer.forward.x,
           y: -customer.forward.y,
           z: -customer.forward.z,
         };
-        const walker = createPlayerOnSphere(customer.roadApproachPos, intoGate);
+        const onFootPlayer = createPlayerOnSphere(customer.roadApproachPos, intoGate);
         let reachedDoor = false;
         for (let step = 0; step < 420; step++) {
-          stepPlayerOnSphere(walker, { moveX: 0, moveZ: 1 }, 1 / 60, intoGate, PLANET_RADIUS);
-          resolvePlayerYardCollision(walker, layout.customers, PLANET_RADIUS);
-          if (isInDropOffZone(walker.pos, customer, PLANET_RADIUS)) {
+          stepPlayerOnSphere(onFootPlayer, { moveX: 0, moveZ: 1 }, 1 / 60, intoGate, PLANET_RADIUS);
+          resolvePlayerYardCollision(onFootPlayer, layout.customers, PLANET_RADIUS);
+          if (isInDropOffZone(onFootPlayer.pos, customer, PLANET_RADIUS)) {
             reachedDoor = true;
             break;
           }

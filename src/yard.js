@@ -26,10 +26,32 @@ export const YARD_BROADPHASE_RADIUS = 42; // meters fast broadphase skip distanc
 
 const YARD_BACK_MARGIN = 1.5; // meters from doorPos to back fence line
 
-/**
- * Place a point at local tangent offset `(lx, lz)` from `center` in `frame`
- * with local yaw `localYaw` relative to `frame.forward`.
- */
+function pushBodyOutOnSphere(body, frame, hit, planetRadius) {
+  const push3D = {
+    x: frame.right.x * hit.px + frame.forward.x * hit.pz,
+    y: frame.right.y * hit.px + frame.forward.y * hit.pz,
+    z: frame.right.z * hit.px + frame.forward.z * hit.pz,
+  };
+  const moved = advanceOnSphere(body.pos, push3D, [body.forward], planetRadius);
+  body.pos = moved.pos;
+  body.forward = moved.vectors[0];
+}
+
+function addFenceRun(fences, center, frame, startX, startZ, endX, endZ, yaw, radius) {
+  const span = Math.hypot(endX - startX, endZ - startZ);
+  const halfSeg = FENCE_SEGMENT_LENGTH * 0.5;
+  const count = Math.max(1, Math.ceil(span / (FENCE_SEGMENT_LENGTH - 0.2)));
+  const usable = Math.max(0, span - FENCE_SEGMENT_LENGTH);
+  const dirX = span > 1e-6 ? (endX - startX) / span : 0;
+  const dirZ = span > 1e-6 ? (endZ - startZ) / span : 0;
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0.5 : i / (count - 1);
+    const d = span <= FENCE_SEGMENT_LENGTH ? span * 0.5 : halfSeg + t * usable;
+    const lx = startX + dirX * d;
+    const lz = startZ + dirZ * d;
+    fences.push({ asset: 'fence', ...placeInYardFrame(center, frame, lx, lz, yaw, radius) });
+  }
+}
 function placeInYardFrame(center, frame, lx, lz, localYaw, radius) {
   const disp = {
     x: frame.right.x * lx + frame.forward.x * lz,
@@ -109,44 +131,21 @@ export function createYardSpec(opts) {
   const housePose = placeInYardFrame(center, frame, 0, doorZ - HOUSE_BACK_OFFSET, 0, radius);
   const customerPose = placeInYardFrame(center, frame, 1.7, doorZ - 0.6, 0, radius);
   const roadApproachPos = placeInYardFrame(center, frame, 0, halfDepth + 3.5, 0, radius).pos;
+  const backFenceZ = -halfDepth - HOUSE_BACK_DEPTH;
 
-  // Build gap-free fence segments along all 4 sides, leaving the front gate open.
+  // Build gap-free fence segments enclosing the Yard and house, leaving only
+  // the front pedestrian gate open (flanked by visible gate posts).
   const fences = [];
-  const halfSeg = FENCE_SEGMENT_LENGTH * 0.5;
+  addFenceRun(fences, center, frame, -halfWidth, halfDepth, -gateHalfWidth, halfDepth, 0, radius);
+  addFenceRun(fences, center, frame, gateHalfWidth, halfDepth, halfWidth, halfDepth, 0, radius);
+  addFenceRun(fences, center, frame, -halfWidth, backFenceZ, halfWidth, backFenceZ, 0, radius);
+  addFenceRun(fences, center, frame, -halfWidth, backFenceZ, -halfWidth, halfDepth, Math.PI / 2, radius);
+  addFenceRun(fences, center, frame, halfWidth, backFenceZ, halfWidth, halfDepth, Math.PI / 2, radius);
 
-  // Front-left and front-right wings spanning [-halfWidth, -gateHalfWidth] and [+gateHalfWidth, +halfWidth].
-  const wingSpan = halfWidth - gateHalfWidth;
-  const wingCount = Math.max(1, Math.ceil(wingSpan / (FENCE_SEGMENT_LENGTH - 0.2)));
-  for (let i = 0; i < wingCount; i++) {
-    const t = wingCount === 1 ? 0.5 : i / (wingCount - 1);
-    const cx = gateHalfWidth + halfSeg + t * Math.max(0, wingSpan - FENCE_SEGMENT_LENGTH);
-    const clampedX = Math.min(halfWidth - halfSeg, Math.max(gateHalfWidth + halfSeg, cx));
-    const leftPose = placeInYardFrame(center, frame, -clampedX, halfDepth, 0, radius);
-    const rightPose = placeInYardFrame(center, frame, clampedX, halfDepth, 0, radius);
-    fences.push({ asset: 'fence', ...leftPose });
-    fences.push({ asset: 'fence', ...rightPose });
-  }
-
-  // Back fence spanning [-halfWidth, +halfWidth].
-  const backSpan = halfWidth * 2;
-  const backCount = Math.max(2, Math.ceil(backSpan / (FENCE_SEGMENT_LENGTH - 0.2)));
-  for (let i = 0; i < backCount; i++) {
-    const t = i / (backCount - 1);
-    const cx = -halfWidth + halfSeg + t * Math.max(0, backSpan - FENCE_SEGMENT_LENGTH);
-    const pose = placeInYardFrame(center, frame, cx, -halfDepth, 0, radius);
-    fences.push({ asset: 'fence', ...pose });
-  }
-
-  // Left and right side fences spanning [-halfDepth, +halfDepth].
-  const sideCount = Math.max(2, Math.ceil(yardDepth / (FENCE_SEGMENT_LENGTH - 0.2)));
-  for (let i = 0; i < sideCount; i++) {
-    const t = i / (sideCount - 1);
-    const cz = -halfDepth + halfSeg + t * Math.max(0, yardDepth - FENCE_SEGMENT_LENGTH);
-    const leftPose = placeInYardFrame(center, frame, -halfWidth, cz, Math.PI / 2, radius);
-    const rightPose = placeInYardFrame(center, frame, halfWidth, cz, Math.PI / 2, radius);
-    fences.push({ asset: 'fence', ...leftPose });
-    fences.push({ asset: 'fence', ...rightPose });
-  }
+  const gatePosts = [
+    placeInYardFrame(center, frame, -gateHalfWidth, halfDepth, 0, radius),
+    placeInYardFrame(center, frame, gateHalfWidth, halfDepth, 0, radius),
+  ];
 
   // Walkway tiles leading straight from the gate to the door's Drop-off zone.
   const paths = [];
@@ -167,13 +166,17 @@ export function createYardSpec(opts) {
     forward,
     halfWidth,
     halfDepth,
+    backFenceZ,
     gateWidth,
     gateHalfWidth,
     gateToDoor,
     gatePos: exactGatePos,
+    gatePosts,
     doorPos,
     dropOffRadius,
     roadApproachPos,
+    house: { asset: houseAsset, ...housePose },
+    customer: { asset: customerAsset, ...customerPose },
     housePos: housePose.pos,
     houseForward: housePose.forward,
     houseAsset,
@@ -207,6 +210,19 @@ export function toYardLocal(yard, pos, radius = PLANET_RADIUS) {
 export function isInsideYard(yard, pos, radius = PLANET_RADIUS) {
   const { lx, lz } = toYardLocal(yard, pos, radius);
   return Math.abs(lx) < yard.halfWidth && Math.abs(lz) < yard.halfDepth;
+}
+
+/**
+ * Return true when `pos` overlaps the fenced Yard or house footprint within `margin` meters.
+ */
+export function overlapsYardFootprint(yard, pos, margin = 5, radius = PLANET_RADIUS) {
+  if (greatCircleDistance(pos, yard.housePos, radius) < 15) return true;
+  const { lx, lz } = toYardLocal(yard, pos, radius);
+  return (
+    Math.abs(lx) <= yard.halfWidth + margin &&
+    lz >= -yard.halfDepth - HOUSE_BACK_DEPTH - 5 &&
+    lz <= yard.halfDepth + 5
+  );
 }
 
 /**
@@ -285,14 +301,7 @@ export function resolveCarYardCollision(car, yards, planetRadius = PLANET_RADIUS
     );
     if (!hit) continue;
 
-    const push3D = {
-      x: frame.right.x * hit.px + frame.forward.x * hit.pz,
-      y: frame.right.y * hit.px + frame.forward.y * hit.pz,
-      z: frame.right.z * hit.px + frame.forward.z * hit.pz,
-    };
-    const moved = advanceOnSphere(car.pos, push3D, [car.forward], planetRadius);
-    car.pos = moved.pos;
-    car.forward = moved.vectors[0];
+    pushBodyOutOnSphere(car, frame, hit, planetRadius);
 
     // Kill velocity component directed into the Yard; preserve tangential slide.
     const carFrame = localFrame(car.pos, car.forward);
@@ -342,13 +351,14 @@ export function resolvePlayerYardCollision(player, yards, planetRadius = PLANET_
     const hw = yard.halfWidth;
     const hd = yard.halfDepth;
     const ghw = yard.gateHalfWidth;
+    const backZ = yard.backFenceZ ?? (-hd - HOUSE_BACK_DEPTH);
     const walls = [
-      // Left fence wall
-      [-hw - t, -hw + t, -hd - t, hd + t],
+      // Left fence wall (runs from behind house to front gate line)
+      [-hw - t, -hw + t, backZ - t, hd + t],
       // Right fence wall
-      [hw - t, hw + t, -hd - t, hd + t],
-      // Back fence + house footprint
-      [-hw - t, hw + t, -hd - HOUSE_BACK_DEPTH, -hd + t],
+      [hw - t, hw + t, backZ - t, hd + t],
+      // House + back yard footprint (behind the door's Drop-off zone)
+      [-hw - t, hw + t, backZ - t, -hd + t],
       // Front-left fence wing (stops at gate jamb -ghw)
       [-hw - t, -ghw, hd - t, hd + t],
       // Front-right fence wing (starts at gate jamb +ghw)
@@ -360,14 +370,7 @@ export function resolvePlayerYardCollision(player, yards, planetRadius = PLANET_
       const [minX, maxX, minZ, maxZ] = walls[w];
       const hit = circleVsBox(lx, lz, PLAYER_COLLISION_RADIUS, minX, maxX, minZ, maxZ);
       if (!hit) continue;
-      const push3D = {
-        x: frame.right.x * hit.px + frame.forward.x * hit.pz,
-        y: frame.right.y * hit.px + frame.forward.y * hit.pz,
-        z: frame.right.z * hit.px + frame.forward.z * hit.pz,
-      };
-      const moved = advanceOnSphere(player.pos, push3D, [player.forward], planetRadius);
-      player.pos = moved.pos;
-      player.forward = moved.vectors[0];
+      pushBodyOutOnSphere(player, frame, hit, planetRadius);
       collided = true;
       yardId = yard.id;
     }
