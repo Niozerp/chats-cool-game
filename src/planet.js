@@ -3,7 +3,8 @@
 // Play opens.
 
 import { PLANET_RADIUS, advanceOnSphere, moveOnSphere } from './sphere.js';
-import { createTerrain } from './terrain.js';
+import { createTerrain, setTerrainPads } from './terrain.js';
+import { generatePlanetLayout } from './planetGenerator.js';
 
 const START_POS = { x: 0, y: 1, z: 0 };
 const START_FORWARD = { x: 0, y: 0, z: 1 };
@@ -46,31 +47,38 @@ export function createSmoothPlanet(radius = PLANET_RADIUS) {
 }
 
 /**
- * Create a seeded spherical Planet with gentle rolling hills (ADR-0004, ticket #43).
+ * Create a seeded spherical Planet with gentle rolling hills, Towns on flat
+ * pads, Roads, and Found Cars (ADR-0004, tickets #43, #45).
  * @param {{ seed?: number, radius?: number }} [opts]
  */
 export function createPlanet({ seed = 1, radius = PLANET_RADIUS } = {}) {
   const base = createSmoothPlanet(radius);
   const terrain = createTerrain(seed, radius);
+  const layout = generatePlanetLayout(terrain.seed, terrain, radius);
+  setTerrainPads(terrain, layout.pads);
   return {
     ...base,
     seed: terrain.seed,
     terrain,
+    layout,
   };
 }
 
 /**
  * Compact Planet HUD debug line: mode, great-circle distance from start, and
- * speed while driving.
- * @param {{ driving: boolean, distFromStart: number, speed?: number }} pose
+ * speed (plus Road / Off-road surface) while driving.
+ * @param {{ driving: boolean, distFromStart: number, speed?: number, onRoad?: boolean }} pose
  * @returns {string}
  */
-export function planetDebugLine({ driving, distFromStart, speed }) {
+export function planetDebugLine({ driving, distFromStart, speed, onRoad }) {
   const parts = [
     driving ? 'Driving' : 'On foot',
     `${oneDecimal(distFromStart)} m from start`,
   ];
-  if (driving) parts.push(`${oneDecimal(speed ?? 0)} m/s`);
+  if (driving) {
+    parts.push(`${oneDecimal(speed ?? 0)} m/s`);
+    if (typeof onRoad === 'boolean') parts.push(onRoad ? 'Road' : 'Off-road');
+  }
   return parts.join(' · ');
 }
 

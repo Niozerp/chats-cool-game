@@ -175,3 +175,26 @@ describe('Streaming terrain chunk ring (ticket #43)', () => {
     }
   });
 });
+
+describe('Flattened Town pads on terrain (ticket #45)', () => {
+  it('flattens terrain height and normal inside a pad and blends smoothly outside', () => {
+    const center = { x: 0, y: 1, z: 0 };
+    const raw = createTerrain(42);
+    const padHeight = sampleTerrainHeight(raw, center);
+    const pads = [{ center, radius: 100, blendRadius: 140, height: padHeight }];
+    const terrain = createTerrain(42, PLANET_RADIUS, pads);
+
+    // Everywhere well inside the pad sits at the exact padHeight with radial normal.
+    for (const offset of [{ x: 0, z: 0 }, { x: 45, z: 0 }, { x: 0, z: -70 }, { x: -60, z: 60 }]) {
+      const p = moveOnSphere(center, { x: offset.x, y: 0, z: offset.z }, PLANET_RADIUS);
+      expect(sampleTerrainHeight(terrain, p)).toBeCloseTo(padHeight, 6);
+      const n = sampleTerrainNormal(terrain, p);
+      const dotUp = n.x * p.x + n.y * p.y + n.z * p.z;
+      expect(dotUp).toBeGreaterThan(0.9999);
+    }
+
+    // Outside blendRadius the terrain matches the unflattened height.
+    const far = moveOnSphere(center, { x: 200, y: 0, z: 0 }, PLANET_RADIUS);
+    expect(sampleTerrainHeight(terrain, far)).toBeCloseTo(sampleTerrainHeight(raw, far), 6);
+  });
+});
