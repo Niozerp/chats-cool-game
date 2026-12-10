@@ -15,21 +15,30 @@ import {
 } from './sphere.js';
 import { mulberry32, sampleTerrainHeight, sampleTerrainNormal, terrainSurfacePoint } from './terrain.js';
 import { ARCHETYPE_ORDER } from './carModel.js';
+import {
+  HOUSE_BACK_DEPTH,
+  createYardSpec,
+  toYardLocal,
+} from './yard.js';
 
 export const TOWN_COUNT = 10;
 export const TOWN_MIN_SPACING = 1100; // meters great-circle
 export const TOWN_MAX_SPACING = 2400; // meters great-circle
 export const TOWN_MIN_HOUSES = 20;
 export const TOWN_MAX_HOUSES = 40;
+export const TOWN_MIN_CUSTOMERS = 3;
+export const TOWN_MAX_CUSTOMERS = 5;
 export const TOWN_PAD_RADIUS = 105; // meters flat pad radius around Town center
 export const TOWN_PAD_BLEND = 40; // meters smooth transition band outside pad
+export const FARMHOUSE_PAD_RADIUS = 26; // meters flat pad radius under lone farmhouses
+export const FARMHOUSE_PAD_BLEND = 14; // meters smooth transition band outside farmhouse pad
 export const ROAD_WIDTH = 12; // meters total paved width
 export const TOWN_ROAD_RADIUS = 22; // meters paved central plaza radius (matches visual plaza)
 export const TOWN_STREET_HALF_LEN = TOWN_PAD_RADIUS * 0.95; // meters cross-street reach from center
 export const ROAD_SURFACE_OFFSET = 0.14; // meters above terrain to avoid z-fighting
 export const ROAD_BUILDING_CLEARANCE = ROAD_WIDTH * 0.5 + 8; // meters from road centerline to building center
 
-// Curated Kenney city-kit-suburban assets (all verified in asset-index.json).
+// Curated Kenney assets (all verified in asset-index.json).
 export const TOWN_BUILDING_ASSETS = {
   houses: [
     'building-type-a',
@@ -41,11 +50,27 @@ export const TOWN_BUILDING_ASSETS = {
     'building-type-g',
     'building-type-h',
   ],
+  farmhouses: [
+    'building-type-i',
+    'building-type-j',
+    'building-type-l',
+    'building-type-q',
+    'building-type-r',
+  ],
   restaurant: 'building-type-t',
   gunShop: 'building-type-k',
   garage: 'building-type-m',
   mechanic: 'building-type-n',
   trees: ['tree-large', 'tree-small'],
+  fence: 'fence',
+  path: 'path-long',
+  customers: [
+    'character-b',
+    'character-c',
+    'character-d',
+    'character-e',
+    'character-f',
+  ],
 };
 
 /**
@@ -200,7 +225,87 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
     { kind: 'mechanic', asset: TOWN_BUILDING_ASSETS.mechanic, ...mechanicPose },
   ];
 
-  // Suburban grid lots outside the central cross-streets and clear of incoming Roads.
+  const townId = `town-${index}`;
+  const landmarks = [restaurant, ...shops];
+
+  // Customer houses with fenced Yards fronting directly onto the Town cross-streets.
+  // Gates sit 7 m from street centerline (1 m off pavement); doors stand 11-14 m inside.
+  const customerSlots = [
+    { gateX: 7, gateZ: 46, yaw: Math.PI / 2 },
+    { gateX: -7, gateZ: 46, yaw: -Math.PI / 2 },
+    { gateX: 7, gateZ: -46, yaw: Math.PI / 2 },
+    { gateX: -7, gateZ: -46, yaw: -Math.PI / 2 },
+    { gateX: 7, gateZ: 70, yaw: Math.PI / 2 },
+    { gateX: -7, gateZ: 70, yaw: -Math.PI / 2 },
+    { gateX: 7, gateZ: -70, yaw: Math.PI / 2 },
+    { gateX: -7, gateZ: -70, yaw: -Math.PI / 2 },
+    { gateX: 46, gateZ: 7, yaw: Math.PI },
+    { gateX: 46, gateZ: -7, yaw: 0 },
+    { gateX: -46, gateZ: 7, yaw: Math.PI },
+    { gateX: -46, gateZ: -7, yaw: 0 },
+    { gateX: 70, gateZ: 7, yaw: Math.PI },
+    { gateX: 70, gateZ: -7, yaw: 0 },
+    { gateX: -70, gateZ: 7, yaw: Math.PI },
+    { gateX: -70, gateZ: -7, yaw: 0 },
+  ];
+  // In HQ (Town 0), prefer the first front-street slots near the start so a
+  // Customer Yard is immediately visible ahead along the main street.
+  const orderedSlots = index === 0
+    ? [customerSlots[0], customerSlots[1], ...shuffleInPlace(customerSlots.slice(2), rand)]
+    : shuffleInPlace(customerSlots.slice(), rand);
+
+  const desiredCustomers = TOWN_MIN_CUSTOMERS + Math.floor(rand() * (TOWN_MAX_CUSTOMERS - TOWN_MIN_CUSTOMERS + 1));
+  const customers = [];
+  const houses = [];
+  for (const slot of orderedSlots) {
+    if (customers.length >= desiredCustomers) break;
+    const gatePose = placeInTown(center, frame, slot.gateX, slot.gateZ, slot.yaw, radius);
+    const gateToDoor = 11.5 + Math.floor(rand() * 5) * 0.5; // 11.5 - 13.5 m (strictly inside 10-20 m)
+    const houseAsset = TOWN_BUILDING_ASSETS.houses[Math.floor(rand() * TOWN_BUILDING_ASSETS.houses.length)];
+    const customerAsset = TOWN_BUILDING_ASSETS.customers[Math.floor(rand() * TOWN_BUILDING_ASSETS.customers.length)];
+    const yard = createYardSpec({
+      id: `customer-${townId}-${customers.length}`,
+      location: 'town',
+      townId,
+      gatePos: gatePose.pos,
+      gateForward: gatePose.forward,
+      gateToDoor,
+      houseAsset,
+      customerAsset,
+      radius,
+    });
+    // Keep Yard, house, and gate clear of incoming inter-Town Roads, pad edge, landmarks, and other Yards.
+    if (greatCircleDistance(center, yard.housePos, radius) > TOWN_PAD_RADIUS - 8) continue;
+    if (minDistToRoads(yard.housePos, incidentRoads, radius) < ROAD_BUILDING_CLEARANCE) continue;
+    if (minDistToRoads(yard.center, incidentRoads, radius) < ROAD_BUILDING_CLEARANCE) continue;
+    if (minDistToRoads(yard.gatePos, incidentRoads, radius) < ROAD_WIDTH * 0.5 + 1.5) continue;
+    let overlaps = false;
+    for (const lm of landmarks) {
+      if (greatCircleDistance(lm.pos, yard.housePos, radius) < 15) { overlaps = true; break; }
+      const { lx, lz } = toYardLocal(yard, lm.pos, radius);
+      if (Math.abs(lx) <= yard.halfWidth + 7 && lz >= -yard.halfDepth - HOUSE_BACK_DEPTH - 5 && lz <= yard.halfDepth + 5) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps) continue;
+    for (const prev of customers) {
+      if (greatCircleDistance(prev.center, yard.center, radius) < 22) { overlaps = true; break; }
+      if (greatCircleDistance(prev.housePos, yard.housePos, radius) < 16) { overlaps = true; break; }
+    }
+    if (overlaps) continue;
+    customers.push(yard);
+    houses.push({
+      kind: 'house',
+      isCustomer: true,
+      customerId: yard.id,
+      asset: yard.houseAsset,
+      pos: yard.housePos,
+      forward: yard.houseForward,
+    });
+  }
+
+  // Suburban grid lots outside the central cross-streets, clear of incoming Roads and Customer Yards.
   const coords = [-82, -66, -50, -34, -18, 18, 34, 50, 66, 82];
   const candidateLots = [];
   for (const x of coords) {
@@ -209,15 +314,24 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
       if (Math.hypot(x, z) > TOWN_PAD_RADIUS - 10) continue;
       const probe = placeInTown(center, frame, x, z, 0, radius);
       if (minDistToRoads(probe.pos, incidentRoads, radius) < ROAD_BUILDING_CLEARANCE) continue;
+      let hitsYard = false;
+      for (const cy of customers) {
+        if (greatCircleDistance(probe.pos, cy.housePos, radius) < 15) { hitsYard = true; break; }
+        const { lx, lz } = toYardLocal(cy, probe.pos, radius);
+        if (Math.abs(lx) <= cy.halfWidth + 7.5 && lz >= -cy.halfDepth - HOUSE_BACK_DEPTH - 5 && lz <= cy.halfDepth + 5) {
+          hitsYard = true;
+          break;
+        }
+      }
+      if (hitsYard) continue;
       candidateLots.push({ x, z });
     }
   }
   shuffleInPlace(candidateLots, rand);
 
   const desiredHouses = TOWN_MIN_HOUSES + Math.floor(rand() * (TOWN_MAX_HOUSES - TOWN_MIN_HOUSES + 1));
-  const houseCount = Math.min(desiredHouses, candidateLots.length);
-  const houses = [];
-  for (let i = 0; i < houseCount; i++) {
+  const extraHouses = Math.min(Math.max(0, desiredHouses - houses.length), candidateLots.length);
+  for (let i = 0; i < extraHouses; i++) {
     const lot = candidateLots[i];
     // Face the nearer main cross-street.
     let lotYaw;
@@ -228,21 +342,21 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
     }
     const asset = TOWN_BUILDING_ASSETS.houses[Math.floor(rand() * TOWN_BUILDING_ASSETS.houses.length)];
     const pose = placeInTown(center, frame, lot.x, lot.z, lotYaw, radius);
-    houses.push({ kind: 'house', asset, ...pose });
+    houses.push({ kind: 'house', isCustomer: false, asset, ...pose });
   }
 
   // Place suburban trees on remaining clear lots (up to 12 per Town).
   const trees = [];
-  const treeLimit = Math.min(12, Math.max(0, candidateLots.length - houseCount));
+  const treeLimit = Math.min(12, Math.max(0, candidateLots.length - extraHouses));
   for (let i = 0; i < treeLimit; i++) {
-    const lot = candidateLots[houseCount + i];
+    const lot = candidateLots[extraHouses + i];
     const asset = TOWN_BUILDING_ASSETS.trees[Math.floor(rand() * TOWN_BUILDING_ASSETS.trees.length)];
     const pose = placeInTown(center, frame, lot.x, lot.z, rand() * Math.PI * 2, radius);
     trees.push({ kind: 'tree', asset, ...pose });
   }
 
   return {
-    id: `town-${index}`,
+    id: townId,
     index,
     isHQ: index === 0,
     center,
@@ -253,6 +367,7 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
     restaurant,
     shops,
     houses,
+    customers,
     trees,
   };
 }
@@ -424,22 +539,149 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     const incident = roads.filter((r) => r.from === idx || r.to === idx);
     return buildTown(idx, c, incident, terrain, rand, radius);
   });
-  const pads = towns.map((t) => ({
-    center: t.center,
-    radius: t.padRadius,
-    blendRadius: t.blendRadius,
-    height: t.padHeight,
-  }));
   const foundCars = buildFoundCars(towns, roads, rand, radius);
+  const farmhouses = buildFarmhouses(towns, roads, foundCars, terrain, rand, radius);
+  const customers = [...towns.flatMap((t) => t.customers), ...farmhouses];
+  const pads = [
+    ...towns.map((t) => ({
+      center: t.center,
+      radius: t.padRadius,
+      blendRadius: t.blendRadius,
+      height: t.padHeight,
+    })),
+    ...farmhouses.map((f) => ({
+      center: f.center,
+      radius: f.padRadius,
+      blendRadius: f.blendRadius,
+      height: f.padHeight,
+    })),
+  ];
 
   return {
     seed: normalizedSeed,
     radius,
     towns,
     roads,
+    farmhouses,
+    customers,
     pads,
     foundCars,
   };
+}
+
+/**
+ * Place lone countryside farmhouses along inter-Town Roads, each with a fenced
+ * Yard whose gate opens directly onto the Road, a flat terrain pad, and a few
+ * countryside trees (ticket #46).
+ */
+function buildFarmhouses(towns, roads, foundCars, terrain, rand, radius) {
+  const farmhouses = [];
+  let nextId = 0;
+  const gateOffset = ROAD_WIDTH * 0.5 + 1.5; // 7.5 m from Road centerline
+
+  for (const road of roads) {
+    const dir = tangentDirection(road.startPos, road.endPos);
+    if (!dir) continue;
+    const otherRoads = roads.filter((r) => r.id !== road.id);
+    const desired = rand() < 0.5 ? 1 : 2;
+    const fracs = desired === 1
+      ? [0.42 + rand() * 0.16]
+      : [0.26 + rand() * 0.12, 0.62 + rand() * 0.12];
+
+    for (const frac of fracs) {
+      const distAlong = road.length * frac;
+      const along = advanceOnSphere(
+        road.startPos,
+        { x: dir.x * distAlong, y: dir.y * distAlong, z: dir.z * distAlong },
+        [dir],
+        radius,
+      );
+      const rFrame = localFrame(along.pos, along.vectors[0]);
+      const sideSign = rand() < 0.5 ? 1 : -1;
+      // Gate faces back toward the Road centerline (-sideSign * right).
+      const gateForward = {
+        x: -rFrame.right.x * sideSign,
+        y: -rFrame.right.y * sideSign,
+        z: -rFrame.right.z * sideSign,
+      };
+      const gateMoved = advanceOnSphere(
+        along.pos,
+        {
+          x: rFrame.right.x * gateOffset * sideSign,
+          y: rFrame.right.y * gateOffset * sideSign,
+          z: rFrame.right.z * gateOffset * sideSign,
+        },
+        [gateForward],
+        radius,
+      );
+      const gateToDoor = 12 + Math.floor(rand() * 7); // 12 - 18 m (strictly inside 10-20 m)
+      const houseAsset = TOWN_BUILDING_ASSETS.farmhouses[Math.floor(rand() * TOWN_BUILDING_ASSETS.farmhouses.length)];
+      const customerAsset = TOWN_BUILDING_ASSETS.customers[Math.floor(rand() * TOWN_BUILDING_ASSETS.customers.length)];
+      const yard = createYardSpec({
+        id: `customer-farmhouse-${nextId}`,
+        location: 'farmhouse',
+        roadId: road.id,
+        gatePos: gateMoved.pos,
+        gateForward: gateMoved.vectors[0],
+        gateToDoor,
+        houseAsset,
+        customerAsset,
+        radius,
+      });
+
+      // Stay well clear of Towns, other Roads, Found Cars, and other farmhouses.
+      let clear = true;
+      for (const town of towns) {
+        if (greatCircleDistance(town.center, yard.center, radius) < TOWN_PAD_RADIUS + 70) {
+          clear = false;
+          break;
+        }
+      }
+      if (!clear) continue;
+      if (minDistToRoads(yard.center, otherRoads, radius) < ROAD_BUILDING_CLEARANCE + 12) continue;
+      if (minDistToRoads(yard.housePos, otherRoads, radius) < ROAD_BUILDING_CLEARANCE + 12) continue;
+      for (const fc of foundCars) {
+        if (greatCircleDistance(fc.pos, yard.center, radius) < 26) { clear = false; break; }
+        if (greatCircleDistance(fc.pos, yard.gatePos, radius) < 16) { clear = false; break; }
+      }
+      if (!clear) continue;
+      for (const prev of farmhouses) {
+        if (greatCircleDistance(prev.center, yard.center, radius) < 55) { clear = false; break; }
+      }
+      if (!clear) continue;
+
+      // Place 2-3 countryside trees outside the Yard fence around the farmhouse.
+      const yFrame = localFrame(yard.center, yard.forward);
+      const treeOffsets = [
+        { lx: -(yard.halfWidth + 4.5), lz: -yard.halfDepth - 3 },
+        { lx: yard.halfWidth + 4.5, lz: -yard.halfDepth - 2 },
+        { lx: (rand() < 0.5 ? -1 : 1) * (yard.halfWidth + 5), lz: 2 },
+      ];
+      const trees = treeOffsets.map((o) => {
+        const disp = {
+          x: yFrame.right.x * o.lx + yFrame.forward.x * o.lz,
+          y: yFrame.right.y * o.lx + yFrame.forward.y * o.lz,
+          z: yFrame.right.z * o.lx + yFrame.forward.z * o.lz,
+        };
+        const facing = rotateInTangentPlane(yFrame.forward, yFrame.up, rand() * Math.PI * 2);
+        const moved = advanceOnSphere(yard.center, disp, [facing], radius);
+        const asset = TOWN_BUILDING_ASSETS.trees[Math.floor(rand() * TOWN_BUILDING_ASSETS.trees.length)];
+        return { kind: 'tree', asset, pos: moved.pos, forward: moved.vectors[0] };
+      });
+
+      const padHeight = sampleTerrainHeight(terrain, yard.center);
+      nextId++;
+      farmhouses.push({
+        ...yard,
+        padRadius: FARMHOUSE_PAD_RADIUS,
+        blendRadius: FARMHOUSE_PAD_RADIUS + FARMHOUSE_PAD_BLEND,
+        padHeight,
+        trees,
+      });
+    }
+  }
+
+  return farmhouses;
 }
 
 /**

@@ -18,11 +18,21 @@ import {
 } from '../src/planetGenerator.js';
 import { createTerrain, setTerrainPads, sampleTerrainHeight } from '../src/terrain.js';
 import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/sphere.js';
-import { ARCHETYPE_ORDER } from '../src/carModel.js';
+import { ARCHETYPE_ORDER, createCarOnSphere, stepCarOnSphere } from '../src/carModel.js';
+import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/player.js';
+import {
+  GATE_TO_DOOR_MIN,
+  GATE_TO_DOOR_MAX,
+  isInsideYard,
+  isInDropOffZone,
+  resolveCarYardCollision,
+  resolvePlayerYardCollision,
+} from '../src/yard.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
 const suburbanAssets = new Set(manifest['city-kit-suburban'].map((e) => e.name));
+const characterAssets = new Set(manifest['blocky-characters'].map((e) => e.name));
 
 const len = (v) => Math.hypot(v.x, v.y, v.z);
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -257,5 +267,65 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
     expect(isOnRoad(layout, town.center)).toBe(true);
     expect(isOnRoad(layout, town.restaurant.pos)).toBe(false);
     expect(TOWN_ROAD_RADIUS).toBe(22);
+  });
+
+  it('places Customers in Town houses and lone countryside farmhouses with 10-20 m Yards reachable On foot from the Road (ticket #46)', () => {
+    for (const seed of [4601, 7777, 1337]) {
+      const terrain = createTerrain(seed);
+      const layout = generatePlanetLayout(seed, terrain);
+      setTerrainPads(terrain, layout.pads);
+
+      const townCustomers = layout.customers.filter((c) => c.location === 'town');
+      const farmCustomers = layout.customers.filter((c) => c.location === 'farmhouse');
+      expect(townCustomers.length).toBeGreaterThanOrEqual(TOWN_COUNT * 2);
+      expect(farmCustomers.length).toBeGreaterThanOrEqual(5);
+      expect(layout.farmhouses.length).toBe(farmCustomers.length);
+
+      for (const customer of layout.customers) {
+        expect(suburbanAssets.has(customer.houseAsset)).toBe(true);
+        expect(characterAssets.has(customer.customerAsset)).toBe(true);
+        const g2d = greatCircleDistance(customer.gatePos, customer.doorPos, PLANET_RADIUS);
+        expect(g2d).toBeGreaterThanOrEqual(GATE_TO_DOOR_MIN);
+        expect(g2d).toBeLessThanOrEqual(GATE_TO_DOOR_MAX);
+
+        // Approach point sits on a Road (Town cross-street or inter-Town Road).
+        expect(isOnRoad(layout, customer.roadApproachPos)).toBe(true);
+
+        // Walking On foot from the Road passes through the gate and reaches the Drop-off zone.
+        const intoGate = {
+          x: -customer.forward.x,
+          y: -customer.forward.y,
+          z: -customer.forward.z,
+        };
+        const walker = createPlayerOnSphere(customer.roadApproachPos, intoGate);
+        let reachedDoor = false;
+        for (let step = 0; step < 420; step++) {
+          stepPlayerOnSphere(walker, { moveX: 0, moveZ: 1 }, 1 / 60, intoGate, PLANET_RADIUS);
+          resolvePlayerYardCollision(walker, layout.customers, PLANET_RADIUS);
+          if (isInDropOffZone(walker.pos, customer, PLANET_RADIUS)) {
+            reachedDoor = true;
+            break;
+          }
+        }
+        expect(reachedDoor).toBe(true);
+      }
+
+      // Farmhouses sit on flat terrain pads.
+      for (const farm of layout.farmhouses) {
+        expect(sampleTerrainHeight(terrain, farm.center)).toBeCloseTo(farm.padHeight, 4);
+        expect(sampleTerrainHeight(terrain, farm.doorPos)).toBeCloseTo(farm.padHeight, 4);
+      }
+
+      // A Car driven from the Road into a Customer's gate is blocked (Town + Farmhouse).
+      for (const sample of [townCustomers[0], farmCustomers[0]]) {
+        const intoGate = { x: -sample.forward.x, y: -sample.forward.y, z: -sample.forward.z };
+        const car = createCarOnSphere(sample.roadApproachPos, intoGate);
+        for (let step = 0; step < 150; step++) {
+          stepCarOnSphere(car, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, undefined, PLANET_RADIUS);
+          resolveCarYardCollision(car, layout.customers, PLANET_RADIUS);
+          expect(isInsideYard(sample, car.pos, PLANET_RADIUS)).toBe(false);
+        }
+      }
+    }
   });
 });
