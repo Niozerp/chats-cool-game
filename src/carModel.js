@@ -12,7 +12,7 @@
 // below DRIFT_EXIT, so the slide is a stable, controllable state rather than
 // flicker.
 
-import { ARCHETYPE_ORDER } from './generationRules.js';
+export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
 
 export const MAX_SPEED = 20; // m/s forward
 export const MAX_REVERSE = 6; // m/s backward
@@ -30,13 +30,9 @@ export const DRIFT_EXIT = 0.8; // lateral m/s where grip recovers
 export const ENTER_RADIUS = 2.5; // how close on foot to enter the car
 const EXIT_DISTANCE = 2; // spawn distance from the car center on exit
 
-// ---- earned-Car variants (ticket #23) ----
-// A Gate reward grants a stat variant of one of the THREE existing
-// archetypes - never a new archetype. Earn order is ARCHETYPE_ORDER
-// (generationRules): fast, then heavy, then drifty. Each
-// variant raises at least one stat over the base, which is what makes the
-// next Ceiling reachable. Only stats are extended; the physics model is the
-// same for every Car.
+// ---- Car stat variants ----
+// Three handling archetypes in ARCHETYPE_ORDER: fast, heavy, drifty.
+// Only stats vary; the physics model is the same for every Car.
 
 /** The stats the shipped (unearned) car drives with: the module constants. */
 export const BASE_CAR_STATS = {

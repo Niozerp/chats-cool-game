@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createPlayerState, stepPlayer, clampToBounds, WALK_SPEED, HEALTH_MAX } from '../src/player.js';
+import { createPlayerState, stepPlayer, clampToBounds, stepVertical, WALK_SPEED, HEALTH_MAX, GRAVITY, PLAYER_JUMP_SPEED } from '../src/player.js';
 import { createInputState, keyboardBackend } from '../src/input.js';
 import { createCarState, stepCar } from '../src/carModel.js';
 import { fakeWindow } from './helpers.js';
@@ -171,5 +171,25 @@ describe('health (ticket #6 HUD)', () => {
     const p = createPlayerState();
     stepPlayer(p, { moveX: 1, moveZ: 0 }, 0.1);
     expect(p.health).toBe(HEALTH_MAX);
+  });
+});
+
+describe('stepVertical', () => {
+  it('supports on-foot jumping and landing back at y=0', () => {
+    const p = { x: 0, z: 0 };
+    stepVertical(p, 1 / 60, { jumpPressed: true });
+    expect(p.airborne).toBe(true);
+    expect(p.justLaunched).toBe(true);
+    expect(p.vy).toBeCloseTo(PLAYER_JUMP_SPEED - GRAVITY / 60, 1);
+    for (let i = 0; i < 60; i++) stepVertical(p, 1 / 60);
+    expect(p.airborne).toBe(false);
+    expect(p.y).toBe(0);
+  });
+
+  it('stays grounded when jumpPressed is false', () => {
+    const p = { x: 0, z: 0 };
+    stepVertical(p, 1 / 60, { jumpPressed: false });
+    expect(p.airborne).toBe(false);
+    expect(p.y).toBe(0);
   });
 });

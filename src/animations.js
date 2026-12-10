@@ -79,7 +79,7 @@ export function updateCarVisuals(carObj, wheels, car, input, dt) {
 }
 
 /**
- * Crisp high-contrast floating badge sprite (for puzzle numbers 1/2/3, A/B, ★, NPC names).
+ * Crisp high-contrast floating badge sprite for world labels.
  */
 export function makeLabelSprite(text, bgColor = '#ff4455', scale = 1.1) {
   const canvas = document.createElement('canvas');
