@@ -24,10 +24,12 @@ import {
 import { createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
 import {
   BASE_CAR_STATS,
+  ENTER_RADIUS,
   createCarOnSphere,
   stepCarOnSphere,
   nearCarOnSphere,
-  exitPositionOnSphere,
+  exitCarOnSphere,
+  tryEnterCarOnSphere,
 } from './carModel.js';
 import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
@@ -538,6 +540,7 @@ function updateDesktopAimPoint() {
 
 // Per-backend adapter table so frame() reads shared commands instead of
 // branching on activeBackend and mutating backend state directly.
+const PARKED_CAR_INPUT = { throttle: 0, steer: 0, handbrake: false };
 const inputBackends = {
   desktop: {
     preFrame: updateDesktopAimPoint,
@@ -545,7 +548,6 @@ const inputBackends = {
     commands: () => desktopToCommands(desktopState),
     clearAction: () => { desktopState.action = false; },
     clearJump: () => {},
-    followHeadingOnFoot: false,
     showActionButton: false,
   },
   touch: {
@@ -554,7 +556,6 @@ const inputBackends = {
     commands: () => touchToCommands(touchState),
     clearAction: () => { touchState.action = false; },
     clearJump: () => { touchState.jump = false; },
-    followHeadingOnFoot: true,
     showActionButton: true,
   },
 };
@@ -909,11 +910,11 @@ function frame(now) {
     const body = driving ? car : player;
 
     stepGun(gun, FIXED_DT);
-    const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
-    const aim = resolveGunAimOnSphere(cmd, body, muzzlePos, liveTargets, viewForward, planet.radius);
+    const aim = resolveGunAimOnSphere(cmd, body, body.pos, liveTargets, viewForward, planet.radius);
     if (!driving && aim.source !== 'heading') {
       player.forward = localFrame(player.pos, aim.dir).forward;
     }
+    const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
     carGunYawOffset = driving ? aim.turretYawOffset : 0;
     if (aim.fire) {
       const shot = tryFireOnSphere(gun, muzzlePos, aim.dir);
@@ -945,11 +946,10 @@ function frame(now) {
     if (cmd.action) {
       backend.clearAction();
       if (driving) {
+        exitCarOnSphere(player, car, planet.radius);
         driving = false;
-        player.pos = exitPositionOnSphere(car, planet.radius);
-        player.forward = localFrame(player.pos, car.forward).forward;
-      } else if (nearCarOnSphere(player, car)) {
-        driving = true;
+      } else {
+        driving = tryEnterCarOnSphere(player, car, planet.radius);
       }
     }
     acc -= FIXED_DT;
@@ -959,7 +959,7 @@ function frame(now) {
 
   // Contextual enter/exit button: visible on Touch when it can do something.
   actionEl.style.display =
-    backend.showActionButton && (driving || nearCarOnSphere(player, car))
+    backend.showActionButton && (driving || nearCarOnSphere(player, car, ENTER_RADIUS, planet.radius))
       ? 'block'
       : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
@@ -1000,26 +1000,28 @@ function frame(now) {
   if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
   if (carObj) {
     orientOnTerrain(carObj, car.pos, car.forward, 0, true);
-    updateCarVisuals(carTiltGroup, carWheels, car, frameCmd.drive, elapsed);
+    updateCarVisuals(carTiltGroup, carWheels, car, driving ? frameCmd.drive : PARKED_CAR_INPUT, elapsed);
     if (driving && car.drifting && Math.random() < 0.45) {
       const cpt = terrainSurfacePoint(planet.terrain, car.pos, 0);
       particles.spawnSmoke(cpt.x, cpt.y, cpt.z, car.pos);
     }
   }
-  // Car gun follows the nose on the hilly terrain; yaw = car forward + turret offset.
+  // Car gun mounts on the nose only while driving; On foot the player holds it.
   if (carGunGroup) {
-    const nosePos = moveOnSphere(
-      car.pos,
-      {
-        x: car.forward.x * CAR_GUN_NOSE_OFFSET,
-        y: car.forward.y * CAR_GUN_NOSE_OFFSET,
-        z: car.forward.z * CAR_GUN_NOSE_OFFSET,
-      },
-      planet.radius,
-    );
-    const gunDir = rotateInTangentPlane(car.forward, car.pos, carGunYawOffset);
-    orientOnTerrain(carGunGroup, nosePos, localFrame(nosePos, gunDir).forward, CAR_GUN_HEIGHT, true);
-    carGunGroup.visible = true;
+    carGunGroup.visible = driving;
+    if (driving) {
+      const nosePos = moveOnSphere(
+        car.pos,
+        {
+          x: car.forward.x * CAR_GUN_NOSE_OFFSET,
+          y: car.forward.y * CAR_GUN_NOSE_OFFSET,
+          z: car.forward.z * CAR_GUN_NOSE_OFFSET,
+        },
+        planet.radius,
+      );
+      const gunDir = rotateInTangentPlane(car.forward, car.pos, carGunYawOffset);
+      orientOnTerrain(carGunGroup, nosePos, localFrame(nosePos, gunDir).forward, CAR_GUN_HEIGHT, true);
+    }
   }
   particles.update(elapsed);
 
@@ -1027,7 +1029,7 @@ function frame(now) {
   // using local up as camera.up so laps never flip or jitter (ADR-0004).
   const focus = driving ? car : player;
   viewForward = localFrame(focus.pos, viewForward).forward;
-  if (driving || backend.followHeadingOnFoot) {
+  if (driving) {
     const diff = signedTangentAngle(viewForward, focus.forward, focus.pos);
     viewForward = rotateInTangentPlane(viewForward, focus.pos, diff * Math.min(1, elapsed * 4));
   }
@@ -1068,7 +1070,7 @@ function frame(now) {
     if (showReticle) {
       const rBody = driving ? car : player;
       const rOrigin = driving ? car.pos : muzzleOriginOnSphere();
-      const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rOrigin, liveTargets, viewForward, planet.radius);
+      const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rBody.pos, liveTargets, viewForward, planet.radius);
       const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir);
       const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;
       const rWorld = terrainSurfacePoint(planet.terrain, rSpherePos, rAlt);

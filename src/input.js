@@ -19,11 +19,11 @@
 export const CAMERA_PRESETS = {
   desktop: {
     driving: { dist: 12, height: 8 },
-    onFoot: { dist: 10, height: 7 },
+    onFoot: { dist: 9, height: 6 },
   },
   touch: {
     driving: { dist: 8, height: 5 },
-    onFoot: { dist: 8, height: 5 },
+    onFoot: { dist: 6, height: 3.8 },
   },
 };
 

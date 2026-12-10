@@ -4,10 +4,13 @@ import {
   stepCarOnSphere,
   nearCarOnSphere,
   exitPositionOnSphere,
+  exitCarOnSphere,
+  tryEnterCarOnSphere,
   BASE_CAR_STATS,
   MAX_REVERSE,
   ENTER_RADIUS,
 } from '../src/carModel.js';
+import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/player.js';
 import {
   PLANET_RADIUS,
   PLANET_CIRCUMFERENCE,
@@ -117,5 +120,52 @@ describe('Car physics on the sphere (ticket #42)', () => {
     expect(dist).toBeCloseTo(2, 4);
     expect(nearCarOnSphere({ pos: spot }, car, ENTER_RADIUS)).toBe(true);
     expect(nearCarOnSphere({ pos: { x: 0, y: -1, z: 0 } }, car)).toBe(false);
+  });
+
+  it('exiting parks the Car in place, clears motion, and places the player grounded On foot (ticket #44)', () => {
+    const car = createCarOnSphere({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 });
+    run(1.5, car, { throttle: 1, steer: 0 });
+    run(0.3, car, { throttle: 1, steer: 1, handbrake: true });
+    expect(car.vf).toBeGreaterThan(5);
+    expect(car.drifting).toBe(true);
+    const parkedPos = { ...car.pos };
+    const parkedFwd = { ...car.forward };
+
+    const player = createPlayerOnSphere();
+    player.y = 1.4;
+    player.vy = 3.2;
+    player.airborne = true;
+    player.pitch = 0.2;
+
+    exitCarOnSphere(player, car, PLANET_RADIUS);
+    expect(car.pos).toEqual(parkedPos);
+    expect(car.forward).toEqual(parkedFwd);
+    expect(car.vf).toBe(0);
+    expect(car.vl).toBe(0);
+    expect(car.drifting).toBe(false);
+
+    expect(len(player.pos)).toBeCloseTo(1, 9);
+    expect(dot(player.pos, player.forward)).toBeCloseTo(0, 9);
+    expect(greatCircleDistance(car.pos, player.pos)).toBeCloseTo(2, 4);
+    expect(player.y).toBe(0);
+    expect(player.vy).toBe(0);
+    expect(player.airborne).toBe(false);
+    expect(player.pitch).toBe(0);
+
+    // Moving away On foot leaves the parked Car where it was left, and entering fails until back in reach.
+    stepPlayerOnSphere(player, { moveX: 0, moveZ: 1 }, 2, player.forward, PLANET_RADIUS);
+    expect(car.pos).toEqual(parkedPos);
+    expect(tryEnterCarOnSphere(player, car, PLANET_RADIUS)).toBe(false);
+
+    // Returning within reach lets the player get back in and grounds any jump state.
+    player.pos = exitPositionOnSphere(car, PLANET_RADIUS);
+    player.y = 0.8;
+    player.vy = 2;
+    player.airborne = true;
+    expect(tryEnterCarOnSphere(player, car, PLANET_RADIUS)).toBe(true);
+    expect(player.y).toBe(0);
+    expect(player.vy).toBe(0);
+    expect(player.airborne).toBe(false);
+    expect(car.pos).toEqual(parkedPos);
   });
 });

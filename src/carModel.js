@@ -21,6 +21,7 @@ import {
   greatCircleDistance,
 } from './sphere.js';
 import { sampleTerrainHeight } from './terrain.js';
+import { groundPlayer } from './player.js';
 
 export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
 
@@ -344,4 +345,34 @@ export function exitPositionOnSphere(car, planetRadius = PLANET_RADIUS) {
     },
     planetRadius,
   );
+}
+
+/**
+ * Park the Car in place on the sphere and place the player grounded On foot
+ * beside it (ticket #44).
+ * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number }, y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {number} [planetRadius]
+ */
+export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+  car.vf = 0;
+  car.vl = 0;
+  car.drifting = false;
+  player.pos = exitPositionOnSphere(car, planetRadius);
+  player.forward = localFrame(player.pos, car.forward).forward;
+  groundPlayer(player);
+}
+
+/**
+ * Enter the parked Car if the On-foot player is within ENTER_RADIUS on the
+ * sphere (ticket #44). Returns `true` when entered, `false` otherwise.
+ * @param {{ pos: { x: number, y: number, z: number }, y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {number} [planetRadius]
+ * @returns {boolean}
+ */
+export function tryEnterCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+  if (!nearCarOnSphere(player, car, ENTER_RADIUS, planetRadius)) return false;
+  groundPlayer(player);
+  return true;
 }

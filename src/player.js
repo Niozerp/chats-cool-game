@@ -123,6 +123,18 @@ export function stepVertical(body, dt, opts = {}) {
  * @param {{ x: number, y: number, z: number }} [pos]
  * @param {{ x: number, y: number, z: number }} [forward]
  */
+/**
+ * Reset an On-foot player's vertical jump/airborne state to grounded.
+ * @param {{ y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
+ */
+export function groundPlayer(player) {
+  player.y = 0;
+  player.vy = 0;
+  player.airborne = false;
+  player.pitch = 0;
+  return player;
+}
+
 export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }) {
   const frame = localFrame(pos, forward);
   return {
