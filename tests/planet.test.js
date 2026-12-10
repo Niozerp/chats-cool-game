@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createPlayerOnSphere, stepPlayerOnSphere, WALK_SPEED } from '../src/player.js';
 import { createCarOnSphere, stepCarOnSphere, nearCarOnSphere, ENTER_RADIUS, MAX_SPEED } from '../src/carModel.js';
 import { createSmoothPlanet, createPlanet, planetDebugLine } from '../src/planet.js';
+import { isOnRoad, TOWN_COUNT } from '../src/planetGenerator.js';
 import { sampleTerrainHeight, updateChunkRing } from '../src/terrain.js';
 import { resolveGunAimOnSphere } from '../src/aim.js';
 import { createGunState, tryFireOnSphere, stepProjectilesOnSphere, detectHitsOnSphere } from '../src/gun.js';
@@ -167,5 +168,24 @@ describe('Seeded hilly Planet (ticket #43)', () => {
     // Gentle hills never stall the Car: cruise speed stays well above half top speed.
     expect(minCruiseSpeed).toBeGreaterThan(MAX_SPEED * 0.5);
     expect(returnedNearStart).toBe(true);
+  });
+
+  it('attaches generated Towns, Roads, Found Cars, and flat pads to createPlanet (ticket #45)', () => {
+    const p1 = createPlanet({ seed: 4545 });
+    const p2 = createPlanet({ seed: 4545 });
+    expect(p1.layout).toEqual(p2.layout);
+    expect(p1.layout.towns).toHaveLength(TOWN_COUNT);
+    expect(p1.layout.roads.length).toBeGreaterThanOrEqual(TOWN_COUNT);
+    expect(p1.layout.foundCars.length).toBeGreaterThan(TOWN_COUNT);
+    expect(isOnRoad(p1.layout, p1.carSpawn.pos)).toBe(true);
+    // Town 0 pad is flattened on the planet terrain.
+    const t0 = p1.layout.towns[0];
+    expect(sampleTerrainHeight(p1.terrain, p1.carSpawn.pos)).toBeCloseTo(t0.padHeight, 5);
+    expect(planetDebugLine({ driving: true, distFromStart: 12, speed: 14, onRoad: false })).toBe(
+      'Driving · 12.0 m from start · 14.0 m/s · Off-road',
+    );
+    expect(planetDebugLine({ driving: true, distFromStart: 12, speed: 20, onRoad: true })).toBe(
+      'Driving · 12.0 m from start · 20.0 m/s · Road',
+    );
   });
 });

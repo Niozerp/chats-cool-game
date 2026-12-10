@@ -1,7 +1,7 @@
 // Logic layer: seeded spherical terrain height and streaming cube-sphere chunks
 // (ADR-0004, ticket #43). Pure, zero three.js dependencies.
 
-import { PLANET_RADIUS, normalize, localFrame, surfacePoint } from './sphere.js';
+import { PLANET_RADIUS, normalize, localFrame, surfacePoint, greatCircleDistance } from './sphere.js';
 
 /** Nominal peak amplitude of Planet hills, in meters. */
 export const TERRAIN_HILL_AMPLITUDE = 28;
@@ -29,7 +29,7 @@ const GRAD3 = [
   [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1],
 ];
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -101,11 +101,27 @@ function noise3D(perm, x, y, z) {
   return lerp(y1, y2, w);
 }
 
+function normalizePads(pads, radius) {
+  if (!Array.isArray(pads) || pads.length === 0) return [];
+  return pads.map((p) => {
+    const blendRadius = Math.max(p.radius, p.blendRadius ?? p.radius + 35);
+    return {
+      center: normalize(p.center),
+      radius: p.radius,
+      blendRadius,
+      blendCos: Math.cos(blendRadius / radius),
+      height: p.height,
+    };
+  });
+}
+
 /**
  * Create a deterministic terrain sampler for a Planet Seed.
  * @param {number} [seed]
+ * @param {number} [radius]
+ * @param {{ center: { x: number, y: number, z: number }, radius: number, blendRadius?: number, height: number }[]} [pads]
  */
-export function createTerrain(seed = 1, radius = PLANET_RADIUS) {
+export function createTerrain(seed = 1, radius = PLANET_RADIUS, pads = []) {
   const normalizedSeed = (Math.trunc(Number(seed)) >>> 0);
   const perm = buildPermTable(normalizedSeed);
   const rand = mulberry32(normalizedSeed ^ 0x9e3779b9);
@@ -115,7 +131,24 @@ export function createTerrain(seed = 1, radius = PLANET_RADIUS) {
     y: (rand() - 0.5) * 100,
     z: (rand() - 0.5) * 100,
   };
-  return { seed: normalizedSeed, radius, perm, offset, amplitude: TERRAIN_HILL_AMPLITUDE };
+  return {
+    seed: normalizedSeed,
+    radius,
+    perm,
+    offset,
+    amplitude: TERRAIN_HILL_AMPLITUDE,
+    pads: normalizePads(pads, radius),
+  };
+}
+
+/**
+ * Replace the flattened Town pads on a terrain sampler.
+ * @param {ReturnType<typeof createTerrain>} terrain
+ * @param {{ center: { x: number, y: number, z: number }, radius: number, blendRadius?: number, height: number }[]} pads
+ */
+export function setTerrainPads(terrain, pads) {
+  terrain.pads = normalizePads(pads, terrain.radius);
+  return terrain;
 }
 
 /**
@@ -138,7 +171,23 @@ export function sampleTerrainHeight(terrain, pos) {
     sum += n * weight;
   }
   // 3D Perlin noise has typical range ~[-0.7, 0.7]; scale so hills span tens of meters.
-  return sum * terrain.amplitude * 1.4;
+  let h = sum * terrain.amplitude * 1.4;
+  const pads = terrain.pads;
+  if (pads && pads.length > 0) {
+    for (let i = 0; i < pads.length; i++) {
+      const pad = pads[i];
+      const dDot = u.x * pad.center.x + u.y * pad.center.y + u.z * pad.center.z;
+      if (dDot < pad.blendCos) continue;
+      const dist = greatCircleDistance(u, pad.center, terrain.radius);
+      if (dist <= pad.radius) return pad.height;
+      if (dist < pad.blendRadius) {
+        const s = (dist - pad.radius) / (pad.blendRadius - pad.radius);
+        const t = s * s * (3 - 2 * s);
+        h = pad.height + (h - pad.height) * t;
+      }
+    }
+  }
+  return h;
 }
 
 /**

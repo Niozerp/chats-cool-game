@@ -26,12 +26,21 @@ import {
   BASE_CAR_STATS,
   ENTER_RADIUS,
   createCarOnSphere,
+  createFoundCarOnSphere,
   stepCarOnSphere,
-  nearCarOnSphere,
+  findNearestEnterableCar,
   exitCarOnSphere,
   tryEnterCarOnSphere,
 } from './carModel.js';
 import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
+import {
+  TOWN_BUILDING_ASSETS,
+  TOWN_PAD_RADIUS,
+  isOnRoad,
+  distanceToRoadSegment,
+  buildRoadRibbonData,
+  buildTownStreetsData,
+} from './planetGenerator.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
@@ -43,6 +52,8 @@ import {
 import { createMenuState, play, leavePlay } from './menus.js';
 import { createPlanet, planetDebugLine } from './planet.js';
 import {
+  CHUNK_LOAD_RADIUS,
+  CHUNK_DROP_RADIUS,
   sampleTerrainHeight,
   sampleTerrainNormal,
   terrainSurfacePoint,
@@ -528,7 +539,7 @@ function updateDesktopAimPoint() {
   if (!desktopState.cursorMoved) return;
   aimNdc.set(desktopState.cursorNdcX, desktopState.cursorNdcY);
   aimRaycaster.setFromCamera(aimNdc, camera);
-  const focusPos = driving ? car.pos : player.pos;
+  const focusPos = driving ? activeCar.pos : player.pos;
   const baseR = planet.radius + sampleTerrainHeight(planet.terrain, focusPos);
   let hit = intersectSphereRay(aimRaycaster.ray.origin, aimRaycaster.ray.direction, baseR);
   if (hit) {
@@ -565,12 +576,18 @@ const player = createPlayerOnSphere(planet.playerSpawn.pos, planet.playerSpawn.f
 let playerObj = null;
 let viewForward = { ...planet.playerSpawn.forward };
 
-// The Car waits a short walk ahead of the player, who starts On foot.
-const car = createCarOnSphere(planet.carSpawn.pos, planet.carSpawn.forward);
-let carObj = null;
+// Starter Car + Found Cars on the Planet (ticket #45). Leaving a Car parks it
+// where it stopped; any Car within ENTER_RADIUS can be entered.
+function createStarterCar(pos, forward) {
+  const starter = createCarOnSphere(pos, forward);
+  starter.id = 'starter-car';
+  starter.archetype = null;
+  starter.stats = BASE_CAR_STATS;
+  return starter;
+}
+let cars = [];
+let activeCar = createStarterCar(planet.carSpawn.pos, planet.carSpawn.forward);
 let driving = false;
-// The plain always runs the Starter Car.
-const carStats = BASE_CAR_STATS;
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
   if (!acceptTouchPointer(e)) return;
@@ -687,11 +704,12 @@ const debugLineEl = document.getElementById('debug-line');
 
 function updateHud() {
   if (!debugLineEl) return;
-  const activePos = driving ? car.pos : player.pos;
+  const activePos = driving ? activeCar.pos : player.pos;
   debugLineEl.textContent = planetDebugLine({
     driving,
     distFromStart: greatCircleDistance(planet.startPos, activePos, planet.radius),
-    speed: driving ? Math.hypot(car.vf, car.vl) : 0,
+    speed: driving ? Math.hypot(activeCar.vf, activeCar.vl) : 0,
+    onRoad: driving ? isOnRoad(planet.layout, activeCar.pos, planet.radius) : undefined,
   });
 }
 
@@ -711,8 +729,205 @@ function loadScaled(name, onDone, errorLabel) {
   );
 }
 
-// Put both bodies back on given spawns: the player On foot, the Car
-// stationary, the camera behind the player.
+// ---- Roads and instanced Town props (ticket #45) ----
+// Procedural toy-box asphalt texture shared by inter-Town Road ribbons and
+// Town plazas/cross-streets (1 shared material, zero z-fighting via polygonOffset).
+function createRoadTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#3d4452';
+  ctx.fillRect(0, 0, 128, 128);
+  // Subtle asphalt grain
+  for (let i = 0; i < 900; i++) {
+    const v = 52 + ((i * 37) % 28);
+    ctx.fillStyle = `rgb(${v},${v + 4},${v + 12})`;
+    ctx.fillRect((i * 29) % 128, (i * 53) % 128, 2, 2);
+  }
+  // Light toy-box road edges
+  ctx.fillStyle = '#c8d0dc';
+  ctx.fillRect(0, 0, 6, 128);
+  ctx.fillRect(122, 0, 6, 128);
+  // Dashed yellow centerline
+  ctx.fillStyle = '#f4c542';
+  ctx.fillRect(61, 16, 6, 48);
+  ctx.fillRect(61, 80, 6, 36);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const roadMat = new THREE.MeshStandardMaterial({
+  map: createRoadTexture(),
+  roughness: 0.95,
+  metalness: 0,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+const townPadMat = new THREE.MeshStandardMaterial({
+  color: 0x4b5363,
+  roughness: 0.95,
+  metalness: 0,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -1,
+});
+
+const worldFeaturesGroup = new THREE.Group();
+scene.add(worldFeaturesGroup);
+const streamedRoads = new Map(); // roadId -> THREE.Mesh
+const streamedTowns = new Map(); // townId -> { group, instancedCount }
+const townPropTemplates = new Map(); // assetName -> { geometry, material, scale }
+const ALL_TOWN_PROP_ASSETS = [
+  ...TOWN_BUILDING_ASSETS.houses,
+  TOWN_BUILDING_ASSETS.restaurant,
+  TOWN_BUILDING_ASSETS.gunShop,
+  TOWN_BUILDING_ASSETS.garage,
+  TOWN_BUILDING_ASSETS.mechanic,
+  ...TOWN_BUILDING_ASSETS.trees,
+];
+let townTemplatesLoaded = 0;
+let townTemplatesDirty = false;
+
+function buildBufferGeometryFromData(data) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function disposeTownEntry(entry) {
+  worldFeaturesGroup.remove(entry.group);
+  entry.group.traverse((o) => {
+    if (o.isInstancedMesh) o.dispose();
+    else if (o.isMesh && o.geometry) o.geometry.dispose();
+  });
+}
+
+function clearWorldFeatures() {
+  for (const mesh of streamedRoads.values()) {
+    worldFeaturesGroup.remove(mesh);
+    mesh.geometry.dispose();
+  }
+  streamedRoads.clear();
+  for (const entry of streamedTowns.values()) {
+    disposeTownEntry(entry);
+  }
+  streamedTowns.clear();
+}
+
+function buildTownInstancedEntry(town) {
+  const group = new THREE.Group();
+  // Single merged spherical-surface mesh for Town plaza + N-S / E-W cross-streets (1 draw call).
+  const streetsData = buildTownStreetsData(planet.terrain, town);
+  const streetsMesh = new THREE.Mesh(buildBufferGeometryFromData(streetsData), townPadMat);
+  streetsMesh.receiveShadow = true;
+  streetsMesh.castShadow = false;
+  group.add(streetsMesh);
+
+  // Group all static Town props by asset name into one THREE.InstancedMesh per asset.
+  const allProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
+  const byAsset = new Map();
+  for (const p of allProps) {
+    let list = byAsset.get(p.asset);
+    if (!list) {
+      list = [];
+      byAsset.set(p.asset, list);
+    }
+    list.push(p);
+  }
+
+  const dummy = new THREE.Object3D();
+  let instancedCount = 0;
+  for (const [assetName, items] of byAsset) {
+    const tpl = townPropTemplates.get(assetName);
+    if (!tpl) continue;
+    const imesh = new THREE.InstancedMesh(tpl.geometry, tpl.material, items.length);
+    imesh.castShadow = true;
+    imesh.receiveShadow = true;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      orientOnTerrain(dummy, item.pos, item.forward, 0, false);
+      dummy.scale.setScalar(tpl.scale);
+      dummy.updateMatrix();
+      imesh.setMatrixAt(i, dummy.matrix);
+    }
+    imesh.instanceMatrix.needsUpdate = true;
+    imesh.computeBoundingSphere();
+    group.add(imesh);
+    instancedCount++;
+  }
+
+  worldFeaturesGroup.add(group);
+  return { group, instancedCount };
+}
+
+function syncWorldFeatures(focusPos) {
+  if (!planet.layout) return;
+  if (townTemplatesDirty) {
+    for (const entry of streamedTowns.values()) disposeTownEntry(entry);
+    streamedTowns.clear();
+    townTemplatesDirty = false;
+  }
+  const townLoad = CHUNK_LOAD_RADIUS + TOWN_PAD_RADIUS;
+  const townDrop = CHUNK_DROP_RADIUS + TOWN_PAD_RADIUS;
+  for (const town of planet.layout.towns) {
+    const dist = greatCircleDistance(focusPos, town.center, planet.radius);
+    const existing = streamedTowns.get(town.id);
+    if (!existing && dist <= townLoad) {
+      if (townTemplatesLoaded > 0) {
+        streamedTowns.set(town.id, buildTownInstancedEntry(town));
+      }
+    } else if (existing && dist > townDrop) {
+      disposeTownEntry(existing);
+      streamedTowns.delete(town.id);
+    }
+  }
+
+  for (const road of planet.layout.roads) {
+    const dist = distanceToRoadSegment(focusPos, road.startPos, road.endPos, planet.radius);
+    const existing = streamedRoads.get(road.id);
+    if (!existing && dist <= CHUNK_LOAD_RADIUS) {
+      const data = buildRoadRibbonData(planet.terrain, road);
+      const mesh = new THREE.Mesh(buildBufferGeometryFromData(data), roadMat);
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      worldFeaturesGroup.add(mesh);
+      streamedRoads.set(road.id, mesh);
+    } else if (existing && dist > CHUNK_DROP_RADIUS) {
+      worldFeaturesGroup.remove(existing);
+      existing.geometry.dispose();
+      streamedRoads.delete(road.id);
+    }
+  }
+}
+
+for (const name of ALL_TOWN_PROP_ASSETS) {
+  loadScaled(name, (gltf, scale) => {
+    repairMaterials(gltf.scene);
+    let mesh = null;
+    gltf.scene.traverse((o) => {
+      if (!mesh && o.isMesh) mesh = o;
+    });
+    if (!mesh) return;
+    mesh.updateWorldMatrix(true, false);
+    const geometry = mesh.geometry.clone();
+    geometry.applyMatrix4(mesh.matrixWorld);
+    townPropTemplates.set(name, { geometry, material: mesh.material, scale });
+    townTemplatesLoaded++;
+    townTemplatesDirty = true;
+  }, `failed to load ${name}:`);
+}
+
+// Put bodies back on given spawns: player On foot, Starter Car + Found Cars
+// placed on the Planet, camera behind the player.
 function placeBodiesAtSpawns(playerSpawn, carSpawn) {
   player.pos = { ...playerSpawn.pos };
   player.forward = { ...playerSpawn.forward };
@@ -720,36 +935,97 @@ function placeBodiesAtSpawns(playerSpawn, carSpawn) {
   player.vy = 0;
   player.airborne = false;
   player.pitch = 0;
-  car.pos = { ...carSpawn.pos };
-  car.forward = { ...carSpawn.forward };
-  car.vf = 0;
-  car.vl = 0;
-  car.drifting = false;
+  const starter = createStarterCar(carSpawn.pos, carSpawn.forward);
+  const found = (planet.layout?.foundCars ?? []).map((fc) => createFoundCarOnSphere(fc));
+  cars = [starter, ...found];
+  activeCar = starter;
   driving = false;
   viewForward = { ...playerSpawn.forward };
   sunRefForward = { ...playerSpawn.forward };
 }
 
-// Reset the seeded hilly Planet and build the initial chunk ring (ticket #43).
+// Load the toy cars (tickets #3, #31, #45). Every archetype body preloads into
+// carModelCache; nearby Cars (Starter Car + Found Cars) clone from the cache
+// and stream in/out within CHUNK_LOAD_RADIUS.
+const carModelCache = new Map(); // asset name -> { scene, scale }
+const carMeshEntries = new Map(); // car.id -> { group, tiltGroup, wheels, assetName }
+const carsGroup = new THREE.Group();
+scene.add(carsGroup);
+
+function clearCarMeshes() {
+  for (const entry of carMeshEntries.values()) {
+    carsGroup.remove(entry.group);
+  }
+  carMeshEntries.clear();
+}
+
+function createCarMeshEntry(carState) {
+  const assetName = carModelAssetForStats(carState.stats);
+  const cached = carModelCache.get(assetName);
+  if (!cached) return null;
+  const group = new THREE.Group();
+  const tiltGroup = new THREE.Group();
+  const body = cached.scene.clone(true);
+  tiltGroup.add(body);
+  group.add(tiltGroup);
+  group.scale.setScalar(cached.scale);
+  carsGroup.add(group);
+  return { group, tiltGroup, wheels: findCarWheels(body), assetName };
+}
+
+function syncCarMeshes(focusPos) {
+  for (const c of cars) {
+    const dist = greatCircleDistance(focusPos, c.pos, planet.radius);
+    const mustKeep = c === activeCar;
+    const existing = carMeshEntries.get(c.id);
+    if (!existing && (mustKeep || dist <= CHUNK_LOAD_RADIUS)) {
+      const created = createCarMeshEntry(c);
+      if (created) {
+        orientOnTerrain(created.group, c.pos, c.forward, 0, true);
+        carMeshEntries.set(c.id, created);
+      }
+    } else if (existing && !mustKeep && dist > CHUNK_DROP_RADIUS) {
+      carsGroup.remove(existing.group);
+      carMeshEntries.delete(c.id);
+    }
+  }
+}
+
+function cacheCarModel(name, gltf, scale) {
+  gltf.scene.rotation.y = Math.PI; // kit nose ships along -z; flip to +z
+  gltf.scene.userData.assetName = name;
+  repairMaterials(gltf.scene);
+  carModelCache.set(name, { scene: gltf.scene, scale });
+  syncCarMeshes(driving ? activeCar.pos : player.pos);
+}
+
+// Reset the seeded hilly Planet and build the initial chunk ring (tickets #43, #45).
 function applyPlanet() {
   scene.background = new THREE.Color(PLANET_SKY_COLOR);
   liveTargets = planet.targets;
   clearTerrainChunks();
+  clearWorldFeatures();
+  clearCarMeshes();
   for (let i = 0; i < targetGroup.children.length && i < planet.targets.length; i++) {
     const t = planet.targets[i];
     orientOnTerrain(targetGroup.children[i], t.pos, localFrame(t.pos).forward, 0, false);
   }
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   syncTerrainChunks(planet.playerSpawn.pos, true);
+  syncWorldFeatures(planet.playerSpawn.pos);
+  syncCarMeshes(planet.playerSpawn.pos);
 }
 
-// Boot onto the smooth spherical Planet (ticket #42).
+// Boot onto the seeded spherical Planet (tickets #42, #43, #45).
 applyPlanet();
+
+for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
+  loadScaled(name, (gltf, scale) => cacheCarModel(name, gltf, scale), `failed to load ${name}:`);
+}
 
 // Load the player character and keep the handle for the follow camera
 let blasterPivot = null; // held blaster (ticket #18), parented once both load
 let playerAnimator = null;
-let carWheels = { front: [], rear: [] };
 loadScaled('character-a', (gltf, scale) => {
   playerObj = gltf.scene;
   // 1.8m human reference comes from the manifest (blocky-characters kit).
@@ -797,62 +1073,6 @@ loadScaled('blaster-a', (gltf, scale) => {
   if (playerObj) playerObj.add(blasterPivot);
 }, 'failed to load blaster-a:');
 
-// Load the toy car (ticket #3). Every archetype body (ticket #31) preloads
-// into a cache; applyCarModel swaps the visible body when the earned
-// archetype changes. carObj carries pose and the shared kit scale; every
-// body child sits at scale 1 inside it, so mixed kits stay consistent.
-const carModelCache = new Map(); // asset name -> body scene
-let carTiltGroup = null; // inner tilt/roll group so carObj keeps sphere quaternion
-let carBody = null; // current body child of carTiltGroup
-let pendingCarModel = null; // desired name while its GLB is still loading
-
-function cacheCarModel(name, gltf) {
-  gltf.scene.rotation.y = Math.PI; // kit nose ships along -z; flip to +z
-  gltf.scene.userData.assetName = name;
-  repairMaterials(gltf.scene);
-  carModelCache.set(name, gltf.scene);
-  if (pendingCarModel === name) {
-    pendingCarModel = null;
-    mountCarModel(name);
-  }
-}
-
-function mountCarModel(name) {
-  const body = carModelCache.get(name);
-  if (!body || !carTiltGroup) return;
-  if (carBody) carTiltGroup.remove(carBody);
-  carBody = body;
-  carTiltGroup.add(carBody);
-  carWheels = findCarWheels(carBody);
-}
-
-function applyCarModel() {
-  const name = carModelAssetForStats(carStats);
-  if (!carObj || carBody?.userData.assetName === name) return;
-  if (carModelCache.has(name)) {
-    mountCarModel(name);
-    return;
-  }
-  pendingCarModel = name;
-  loadScaled(name, (gltf) => cacheCarModel(name, gltf), `failed to load ${name}:`);
-}
-
-loadScaled(CAR_MODEL_BY_ARCHETYPE.base, (gltf) => {
-  carObj = new THREE.Group();
-  carTiltGroup = new THREE.Group();
-  carObj.add(carTiltGroup);
-  const { scale } = assets.resolve(CAR_MODEL_BY_ARCHETYPE.base);
-  carObj.scale.setScalar(scale);
-  cacheCarModel(CAR_MODEL_BY_ARCHETYPE.base, gltf);
-  scene.add(carObj);
-  mountCarModel(CAR_MODEL_BY_ARCHETYPE.base);
-  if (carStats.archetype !== null) applyCarModel();
-}, 'failed to load vehicle-suv:');
-for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
-  if (name === CAR_MODEL_BY_ARCHETYPE.base) continue;
-  loadScaled(name, (gltf) => cacheCarModel(name, gltf), `failed to load ${name}:`);
-}
-
 // Car-mounted blaster (ticket #32): a Blaster Kit model at the car's nose,
 // aimed along the car's gun direction. It lives in scene space (meters) and
 // follows the car pose each frame - the blaster kit's manifest scale is not
@@ -898,7 +1118,8 @@ function frame(now) {
     const cmd = backend.commands();
 
     if (driving) {
-      stepCarOnSphere(car, cmd.drive, FIXED_DT, carStats, planet.radius, planet.terrain);
+      const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
+      stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, activeCar.stats, planet.radius, planet.terrain, { onRoad });
     } else {
       stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius);
       const jumpNow = cmd.jump;
@@ -907,7 +1128,7 @@ function frame(now) {
       if (player.justLaunched) sfx.jump();
       if (player.justLanded) sfx.land();
     }
-    const body = driving ? car : player;
+    const body = driving ? activeCar : player;
 
     stepGun(gun, FIXED_DT);
     const aim = resolveGunAimOnSphere(cmd, body, body.pos, liveTargets, viewForward, planet.radius);
@@ -942,14 +1163,19 @@ function frame(now) {
       }
     }
 
-    // Enter/exit (one-shot action edge)
+    // Enter/exit (one-shot action edge): exiting parks the active Car in place;
+    // entering picks the nearest Car (Starter or Found Car) within ENTER_RADIUS.
     if (cmd.action) {
       backend.clearAction();
       if (driving) {
-        exitCarOnSphere(player, car, planet.radius);
+        exitCarOnSphere(player, activeCar, planet.radius);
         driving = false;
       } else {
-        driving = tryEnterCarOnSphere(player, car, planet.radius);
+        const nearby = findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius);
+        if (nearby && tryEnterCarOnSphere(player, nearby, planet.radius)) {
+          activeCar = nearby;
+          driving = true;
+        }
       }
     }
     acc -= FIXED_DT;
@@ -959,7 +1185,7 @@ function frame(now) {
 
   // Contextual enter/exit button: visible on Touch when it can do something.
   actionEl.style.display =
-    backend.showActionButton && (driving || nearCarOnSphere(player, car, ENTER_RADIUS, planet.radius))
+    backend.showActionButton && (driving || Boolean(findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius)))
       ? 'block'
       : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
@@ -998,12 +1224,15 @@ function frame(now) {
     muzzleFlash.scale.setScalar(0.5 + (muzzleTimer / MUZZLE_TIME) * 0.8);
   }
   if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
-  if (carObj) {
-    orientOnTerrain(carObj, car.pos, car.forward, 0, true);
-    updateCarVisuals(carTiltGroup, carWheels, car, driving ? frameCmd.drive : PARKED_CAR_INPUT, elapsed);
-    if (driving && car.drifting && Math.random() < 0.45) {
-      const cpt = terrainSurfacePoint(planet.terrain, car.pos, 0);
-      particles.spawnSmoke(cpt.x, cpt.y, cpt.z, car.pos);
+  for (const c of cars) {
+    const entry = carMeshEntries.get(c.id);
+    if (!entry) continue;
+    orientOnTerrain(entry.group, c.pos, c.forward, 0, true);
+    const isActive = driving && c === activeCar;
+    updateCarVisuals(entry.tiltGroup, entry.wheels, c, isActive ? frameCmd.drive : PARKED_CAR_INPUT, elapsed);
+    if (isActive && c.drifting && Math.random() < 0.45) {
+      const cpt = terrainSurfacePoint(planet.terrain, c.pos, 0);
+      particles.spawnSmoke(cpt.x, cpt.y, cpt.z, c.pos);
     }
   }
   // Car gun mounts on the nose only while driving; On foot the player holds it.
@@ -1011,15 +1240,15 @@ function frame(now) {
     carGunGroup.visible = driving;
     if (driving) {
       const nosePos = moveOnSphere(
-        car.pos,
+        activeCar.pos,
         {
-          x: car.forward.x * CAR_GUN_NOSE_OFFSET,
-          y: car.forward.y * CAR_GUN_NOSE_OFFSET,
-          z: car.forward.z * CAR_GUN_NOSE_OFFSET,
+          x: activeCar.forward.x * CAR_GUN_NOSE_OFFSET,
+          y: activeCar.forward.y * CAR_GUN_NOSE_OFFSET,
+          z: activeCar.forward.z * CAR_GUN_NOSE_OFFSET,
         },
         planet.radius,
       );
-      const gunDir = rotateInTangentPlane(car.forward, car.pos, carGunYawOffset);
+      const gunDir = rotateInTangentPlane(activeCar.forward, activeCar.pos, carGunYawOffset);
       orientOnTerrain(carGunGroup, nosePos, localFrame(nosePos, gunDir).forward, CAR_GUN_HEIGHT, true);
     }
   }
@@ -1027,7 +1256,7 @@ function frame(now) {
 
   // Follow camera on the sphere: behind and above in the local ground frame,
   // using local up as camera.up so laps never flip or jitter (ADR-0004).
-  const focus = driving ? car : player;
+  const focus = driving ? activeCar : player;
   viewForward = localFrame(focus.pos, viewForward).forward;
   if (driving) {
     const diff = signedTangentAngle(viewForward, focus.forward, focus.pos);
@@ -1059,8 +1288,10 @@ function frame(now) {
   scene.fog.near = horizonDist * 0.45;
   scene.fog.far = horizonDist;
 
-  // Stream terrain chunks ahead of the active body and drop chunks behind.
+  // Stream terrain chunks, Towns, Roads, and Cars ahead of the active body.
   syncTerrainChunks(focus.pos, false);
+  syncWorldFeatures(focus.pos);
+  syncCarMeshes(focus.pos);
 
   backend.preFrame();
 
@@ -1068,8 +1299,8 @@ function frame(now) {
   if (reticleEl) {
     const showReticle = menu.screen === 'playing' && gun.reloadTimer === 0;
     if (showReticle) {
-      const rBody = driving ? car : player;
-      const rOrigin = driving ? car.pos : muzzleOriginOnSphere();
+      const rBody = driving ? activeCar : player;
+      const rOrigin = driving ? activeCar.pos : muzzleOriginOnSphere();
       const rAim = resolveGunAimOnSphere(backend.commands(), rBody, rBody.pos, liveTargets, viewForward, planet.radius);
       const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir);
       const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;
@@ -1115,7 +1346,8 @@ function frame(now) {
 // Debug handle for tests / console poking; not used by game logic.
 window.__game = {
   player,
-  car,
+  get car() { return activeCar; },
+  get cars() { return cars; },
   get planet() { return planet; },
   gun,
   shots,
@@ -1125,6 +1357,7 @@ window.__game = {
   get screen() { return menu.screen; },
   get menu() { return menu; },
   get driving() { return driving; },
+  get onRoad() { return isOnRoad(planet.layout, (driving ? activeCar : player).pos, planet.radius); },
   get activeBackend() { return activeBackend; },
   get controlsSetting() { return inputSelector.setting; },
   setControlsSetting: applyControlsSetting,
@@ -1135,8 +1368,18 @@ window.__game = {
   get seed() { return planet.seed; },
   get chunkCount() { return chunkMeshes.size; },
   get activeChunkIds() { return Array.from(activeChunkIds); },
+  get townCount() { return planet.layout.towns.length; },
+  get roadCount() { return planet.layout.roads.length; },
+  get foundCarCount() { return planet.layout.foundCars.length; },
+  get streamedTownCount() { return streamedTowns.size; },
+  get streamedRoadCount() { return streamedRoads.size; },
+  get instancedPropMeshes() {
+    let n = 0;
+    for (const entry of streamedTowns.values()) n += entry.instancedCount;
+    return n;
+  },
   sampleHeight: (pos) => sampleTerrainHeight(planet.terrain, pos),
-  get distFromStart() { return greatCircleDistance(planet.startPos, driving ? car.pos : player.pos, planet.radius); },
+  get distFromStart() { return greatCircleDistance(planet.startPos, driving ? activeCar.pos : player.pos, planet.radius); },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
 };
