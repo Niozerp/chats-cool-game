@@ -1,6 +1,9 @@
-// Logic layer: menu screen state and Level Select grid derivation
-// (ticket #15). Pure - no three.js and no DOM, so the shell renders whatever
-// this module decides and tests drive it headless.
+// Logic layer: menu screen state. `play` and `leavePlay` are the title
+// screen's two actions (ticket #38). Everything after them derives the
+// puzzle game's Level Select grid (ticket #15). That path is unreachable
+// since Play opened the test plain and stays only until ticket #39 deletes
+// the puzzle chain. Pure - no three.js and no DOM, so the shell renders
+// whatever this module decides and tests drive it headless.
 
 /**
  * @typedef {{ screen: 'title'|'select'|'playing'|'complete', levelId: string|null, nextLevelId?: string|null }} MenuState
@@ -32,6 +35,8 @@ export function play(state) {
 export function leavePlay(state) {
   return { screen: 'title', levelId: null };
 }
+
+// ---- Retired puzzle Level path (ADR-0003): unreachable, deleted by ticket #39 ----
 
 /**
  * Opening the Level Select grid (its own button): lists previously

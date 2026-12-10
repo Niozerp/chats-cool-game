@@ -114,8 +114,8 @@ let currentLevelIndex = 0;
 
 function levelsList() {
   // The record/list functions need the current level present even when the
-  // world has not advanced past it yet - plus the next chain step so the
-  // complete screen's Next button resolves after the world advances.
+  // world has not advanced past it yet, plus the next chain step, so a
+  // finished Level always has a successor to continue with.
   const known = knownLevels(world);
   const next = levelById(world, continuationLevelId(world, progress));
   const list = next && !known.some((l) => l.id === next.id) ? [...known, next] : known;
@@ -128,7 +128,8 @@ function saveProgress() {
 
 // Player performance stats for the puzzle Levels (speed, accuracy, driving
 // score), persisted in localStorage. Only the retained Level path records
-// or saves them; nothing on the test plain does.
+// or saves them; nothing on the test plain does, so every stats call in the
+// frame loop sits behind an `if (level)` check.
 let stats = deserializeStats(localStorage.getItem(STATS_STORAGE_KEY) ?? '');
 let runStats = createRunStats();
 
@@ -218,10 +219,13 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 
 // Daytime lighting: sun + soft sky fill. Shadow budget (ticket #6): one
-// directional light, 1024px map, tight 80x80m frustum covering just the
-// street - the cheapest shadow setup that still reads at street scale.
+// directional light with a 1024px map in a tight 90 m box - the cheapest
+// shadow setup that still reads at street scale.
 const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
-sun.position.set(30, 50, 20);
+// Where the sun sits relative to the point it lights. Fixed, so the shadow
+// camera keeps one orientation and the texel snapping below holds.
+const SUN_OFFSET = new THREE.Vector3(30, 50, 20);
+sun.position.copy(SUN_OFFSET);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -45;
@@ -232,7 +236,34 @@ sun.shadow.camera.far = 150;
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
 scene.add(sun);
+scene.add(sun.target); // the shadow rig below moves it every frame
 scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0));
+
+// The shadow box is only 90 m wide, so it follows the active body. Left at
+// the origin it would stop casting shadows 45 m into the plain. The point
+// it lights snaps to whole shadow-map texels along the shadow camera's own
+// axes, so the box's edges hold still in the world while the body moves
+// instead of crawling across the ground.
+const SHADOW_TEXEL_SIZE = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+const shadowRight = new THREE.Vector3();
+const shadowUp = new THREE.Vector3();
+{
+  sun.target.position.set(0, 0, 0);
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+  sun.shadow.updateMatrices(sun);
+  shadowRight.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 0);
+  shadowUp.setFromMatrixColumn(sun.shadow.camera.matrixWorld, 1);
+}
+function updateShadowRig(focus) {
+  const target = sun.target.position.set(focus.x, 0, focus.z);
+  const right = target.dot(shadowRight);
+  const up = target.dot(shadowUp);
+  const snapRight = Math.round(right / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - right;
+  const snapUp = Math.round(up / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE - up;
+  target.addScaledVector(shadowRight, snapRight).addScaledVector(shadowUp, snapUp);
+  sun.position.copy(target).add(SUN_OFFSET);
+}
 
 // Environment (ticket #9): a gradient sky-to-ground equirect baked through
 // PMREM gives every standard material real ambient/sky response, so lit vs
@@ -853,6 +884,21 @@ function clearWorldGroup() {
   targetObjs.clear();
 }
 
+// Put both bodies back on given spawns: the player On foot, the Car
+// stationary, the camera behind the player.
+function placeBodiesAtSpawns(playerSpawn, carSpawn) {
+  player.x = playerSpawn.x;
+  player.z = playerSpawn.z;
+  player.heading = 0;
+  car.x = carSpawn.x;
+  car.z = carSpawn.z;
+  car.heading = 0;
+  car.vx = 0;
+  car.vz = 0;
+  driving = false;
+  viewYaw = 0;
+}
+
 // Build (or rebuild) the flat, empty test plain (ticket #38). Nothing is
 // placed on it: the ground and sky are the whole world. The bodies go back
 // to their spawns, On foot, and no Level is loaded. The per-Area lists are
@@ -871,26 +917,15 @@ function applyTestPlain() {
 
   clearWorldGroup();
 
-  player.x = plain.playerSpawn.x;
-  player.z = plain.playerSpawn.z;
-  player.heading = 0;
-  car.x = plain.carSpawn.x;
-  car.z = plain.carSpawn.z;
-  car.heading = 0;
-  car.vx = 0;
-  car.vz = 0;
-  driving = false;
-  viewYaw = 0;
+  placeBodiesAtSpawns(plain.playerSpawn, plain.carSpawn);
 }
 
 // Build (or rebuild) the world for a Level (ticket #16): world content comes
 // entirely from the level's layout, so every Level plays through the same
 // path. Also resets the puzzle, the completion flag and the bodies.
 function applyLevel(nextLevel) {
-  // A grid click before the asset manifest finishes loading cannot build the
-  // world (assets is still in its TDZ). The level choice is already recorded
-  // on `level`, and the boot applyLevel(level) call below the asset await
-  // builds it the moment loading completes - so just wait here.
+  // A Level is built from the asset manifest (assets.resolve below), so
+  // there is nothing to build until it has loaded.
   if (!assets) return;
   levelGen++;
   const gen = levelGen;
@@ -934,18 +969,9 @@ function applyLevel(nextLevel) {
   levelCompleted = progress.completed.includes(nextLevel.id);
   runStats = createRunStats();
 
-  // Bodies back to the first Area's spawns, on foot (the grid enumerates
-  // the world's known levels, so this must not assume level 1's street).
-  player.x = areaConfig.playerSpawn.x;
-  player.z = areaConfig.playerSpawn.z;
-  player.heading = 0;
-  car.x = areaConfig.carSpawn.x;
-  car.z = areaConfig.carSpawn.z;
-  car.heading = 0;
-  car.vx = 0;
-  car.vz = 0;
-  driving = false;
-  viewYaw = 0;
+  // Bodies back to the first Area's spawns, on foot. A Level is never
+  // assumed to start on level 1's street.
+  placeBodiesAtSpawns(areaConfig.playerSpawn, areaConfig.carSpawn);
 
   // Per-Area dressing (ticket #20): the red puzzle ring, the gate, the
   // road, the props and the shootable targets - all from the layout data.
@@ -1253,16 +1279,7 @@ function respawnCurrentArea() {
   const i = Math.min(chainState.current, areas.length - 1);
   const cfg = areas[i].config;
   const spawn = respawnSpawn(level, chainState.current);
-  player.x = spawn.x;
-  player.z = spawn.z;
-  player.heading = 0;
-  car.x = cfg.carSpawn.x;
-  car.z = cfg.carSpawn.z;
-  car.vx = 0;
-  car.vz = 0;
-  car.heading = 0;
-  driving = false;
-  viewYaw = 0;
+  placeBodiesAtSpawns(spawn, cfg.carSpawn);
 }
 
 function finishCurrentLevel(areaIndex) {
@@ -1465,7 +1482,7 @@ function frame(now) {
     const { hits, remaining } = detectHits(shots, live);
     shots.length = 0;
     shots.push(...remaining);
-    if (hits.length > 0) recordShotHit(stats, runStats, hits.length);
+    if (level && hits.length > 0) recordShotHit(stats, runStats, hits.length);
     const nowS = performance.now() / 1000;
     for (const t of hits) {
       if (richCrateMap.has(t)) {
@@ -1723,6 +1740,7 @@ function frame(now) {
 
   updateHud();
 
+  updateShadowRig(focus);
   renderer.render(scene, camera);
 }
 
