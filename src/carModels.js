@@ -32,16 +32,4 @@ export const CAR_GUN_ASSET = 'blaster-l';
 export const CAR_GUN_NOSE_OFFSET = 1.35; // meters forward of the car center
 export const CAR_GUN_HEIGHT = 0.55; // meters above the ground plane
 
-// Car gun arc (ticket #33): from the car the aim stick steers the gun only
-// inside this half-arc relative to the heading, so the drift still shapes
-// where shots can go (drifting is aiming - IDENTITY.md pillar 2).
-export const CAR_GUN_ARC = Math.PI / 3; // ±60°
 
-/**
- * Clamp an aim yaw offset into the car gun arc.
- * @param {number} rel yaw relative to the car heading (rad)
- * @returns {number} rel clamped to [-CAR_GUN_ARC, CAR_GUN_ARC]
- */
-export function clampGunArc(rel) {
-  return Math.min(CAR_GUN_ARC, Math.max(-CAR_GUN_ARC, rel));
-}

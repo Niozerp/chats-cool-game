@@ -149,7 +149,6 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
     state.cursorNdcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     state.cursorNdcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     state.cursorMoved = true;
-    opts.onActivity?.();
   };
 
   const pointerDown = (e) => {

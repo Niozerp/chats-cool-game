@@ -37,3 +37,87 @@ export function cameraOffsetFor(backend, driving) {
   const group = CAMERA_PRESETS[backend] ?? CAMERA_PRESETS.touch;
   return driving ? group.driving : group.onFoot;
 }
+
+/** Valid values for the Controls setting (ticket #41). */
+export const CONTROLS_MODES = ['auto', 'touch', 'desktop'];
+/** localStorage key for the saved Controls setting. */
+export const CONTROLS_SETTING_KEY = 'blink-controls-setting';
+
+const VALID_BACKENDS = new Set(['touch', 'desktop']);
+const VALID_MODES = new Set(CONTROLS_MODES);
+
+/**
+ * Create the input backend selector state (ADR-0005, ticket #41).
+ * @param {{ initialCoarse?: boolean, setting?: string }} [opts]
+ * @returns {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }}
+ */
+export function createInputSelector({ initialCoarse = false, setting = 'auto' } = {}) {
+  return {
+    setting: VALID_MODES.has(setting) ? setting : 'auto',
+    lastInput: initialCoarse ? 'touch' : 'desktop',
+  };
+}
+
+/**
+ * Resolve the currently active Input backend from selector state.
+ * @param {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }} selector
+ * @returns {'touch' | 'desktop'}
+ */
+export function activeBackend(selector) {
+  if (selector.setting === 'touch' || selector.setting === 'desktop') return selector.setting;
+  return selector.lastInput;
+}
+
+/**
+ * Record the most recent real input type ('touch' or 'desktop') and return the
+ * active backend (which stays overridden when setting is not 'auto').
+ * @param {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }} selector
+ * @param {'touch' | 'desktop'} kind
+ * @returns {'touch' | 'desktop'}
+ */
+export function recordInput(selector, kind) {
+  if (VALID_BACKENDS.has(kind)) selector.lastInput = kind;
+  return activeBackend(selector);
+}
+
+/**
+ * Update the Controls setting ('auto' | 'touch' | 'desktop') and return the
+ * resulting active backend.
+ * @param {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }} selector
+ * @param {string} mode
+ * @returns {'touch' | 'desktop'}
+ */
+export function setControlsSetting(selector, mode) {
+  if (VALID_MODES.has(mode)) selector.setting = mode;
+  return activeBackend(selector);
+}
+
+/**
+ * Read the saved Controls setting from storage, falling back to 'auto'.
+ * @param {{ getItem: Function } | null} [storage]
+ * @returns {'auto' | 'touch' | 'desktop'}
+ */
+export function loadControlsSetting(storage = globalThis.localStorage) {
+  try {
+    const saved = storage?.getItem?.(CONTROLS_SETTING_KEY);
+    return VALID_MODES.has(saved) ? saved : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+/**
+ * Persist the Controls setting to storage.
+ * @param {string} mode
+ * @param {{ setItem: Function } | null} [storage]
+ */
+export function saveControlsSetting(mode, storage = globalThis.localStorage) {
+  if (!VALID_MODES.has(mode)) return;
+  try {
+    storage?.setItem?.(CONTROLS_SETTING_KEY, mode);
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+

@@ -22,6 +22,7 @@ export function createTouchState() {
   return {
     moveX: 0,
     moveZ: 0,
+    handbrake: false,
     aimVecX: 0,
     aimVecY: 0,
     aimActive: false,
@@ -43,14 +44,14 @@ export function touchToCommands(state) {
     drive: {
       throttle: state.moveZ,
       steer: state.moveX,
-      handbrake: false,
+      handbrake: Boolean(state.handbrake),
     },
     walk: {
       moveX: state.moveX,
       moveZ: state.moveZ,
     },
     aimPoint: null,
-    aimYaw: state.aimSeen ? state.aimYaw : null,
+    aimYaw: state.aimActive ? state.aimYaw : null,
     aimActive: state.aimActive,
     fire: state.fireTouch,
     action: state.action,
@@ -91,7 +92,9 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   };
 
   const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
     e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
     pointerId = e.pointerId ?? 'down';
     setFromPoint(e.clientX, e.clientY);
     opts.onActivity?.();
@@ -116,6 +119,57 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
+    },
+  };
+}
+
+/**
+ * Hold-to-Handbrake DRIFT button beside the left stick (ticket #41).
+ * Tracks its own pointerId so it stays multi-touch safe next to the sticks.
+ * @param {TouchInputState} state
+ * @param {HTMLElement} buttonEl
+ * @param {{ addEventListener?: Function, removeEventListener?: Function }} [target]
+ * @param {{ onActivity?: Function, onChange?: Function }} [opts]
+ * @returns {{ dispose: Function }}
+ */
+export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opts = {}) {
+  let pointerId = null;
+
+  const release = () => {
+    pointerId = null;
+    if (state.handbrake) {
+      state.handbrake = false;
+      opts.onChange?.(false);
+    }
+  };
+
+  const down = (e) => {
+    if (opts.acceptPointer && !opts.acceptPointer(e)) return;
+    e.preventDefault();
+    if (e.pointerType === 'mouse') e.stopPropagation?.();
+    if (pointerId !== null) return;
+    pointerId = e.pointerId ?? 'down';
+    state.handbrake = true;
+    opts.onActivity?.();
+    opts.onChange?.(true);
+  };
+
+  const up = (e) => {
+    if (pointerId === null || (e.pointerId ?? pointerId) !== pointerId) return;
+    release();
+  };
+
+  buttonEl.addEventListener('pointerdown', down);
+  target.addEventListener('pointerup', up);
+  target.addEventListener('pointercancel', up);
+  target.addEventListener('blur', release);
+  return {
+    dispose() {
+      buttonEl.removeEventListener('pointerdown', down);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      target.removeEventListener('blur', release);
+      release();
     },
   };
 }

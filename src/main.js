@@ -3,8 +3,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadAssetIndex } from './assetIndex.js';
-import { cameraOffsetFor } from './input.js';
-import { createTouchState, touchBackend, touchToCommands } from './touchControls.js';
+import {
+  cameraOffsetFor,
+  createInputSelector,
+  activeBackend as resolveActiveBackend,
+  recordInput,
+  setControlsSetting,
+  loadControlsSetting,
+  saveControlsSetting,
+} from './input.js';
+import { shortestAngle, resolveGunAim } from './aim.js';
+import { createTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
 import { aimStickBackend } from './aimStick.js';
 import {
   createDesktopState,
@@ -22,13 +31,14 @@ import {
   nearCar,
   exitPosition,
 } from './carModel.js';
-import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT, clampGunArc } from './carModels.js';
+import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
 import { reticleWorldPoint, rayTargetHit } from './reticle.js';
 import {
   createGunState,
   stepGun,
   tryFire,
   stepProjectiles,
+  detectHits,
 } from './gun.js';
 import { createMenuState, play, leavePlay } from './menus.js';
 import { createTestPlain, plainDebugLine, PLAIN_HALF_SIZE } from './testPlain.js';
@@ -310,29 +320,68 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 
-// Input backends (ADR-0005, ticket #40): Touch and Desktop own separate state
-// objects and map into shared game commands. No input state is shared.
+// Input backends (ADR-0005, tickets #40/#41): Touch and Desktop own separate
+// state objects and map into shared game commands. No input state is shared.
 const desktopState = createDesktopState();
 const touchState = createTouchState();
-let activeBackend = matchMedia('(pointer: coarse)').matches ? 'touch' : 'desktop';
-function setActiveBackend(next) {
-  if (activeBackend === next && document.body.dataset.inputBackend === next) return;
-  activeBackend = next;
-  document.body.dataset.inputBackend = next;
+const inputSelector = createInputSelector({
+  initialCoarse: matchMedia('(pointer: coarse)').matches,
+  setting: loadControlsSetting(),
+});
+let activeBackend = resolveActiveBackend(inputSelector);
+const controlsOptionEls = Array.from(document.querySelectorAll('[data-controls-mode]'));
+
+function syncBackendUi() {
+  activeBackend = resolveActiveBackend(inputSelector);
+  document.body.dataset.inputBackend = activeBackend;
+  document.body.dataset.controlsSetting = inputSelector.setting;
+  for (const btn of controlsOptionEls) {
+    const selected = btn.dataset.controlsMode === inputSelector.setting;
+    btn.classList.toggle('active', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  }
 }
-setActiveBackend(activeBackend);
+function onInputActivity(kind) {
+  recordInput(inputSelector, kind);
+  syncBackendUi();
+}
+function applyControlsSetting(mode) {
+  setControlsSetting(inputSelector, mode);
+  saveControlsSetting(inputSelector.setting);
+  syncBackendUi();
+}
+// In Auto mode, mouse clicks on touch controls belong to Desktop (switching
+// backends cleanly without mutating touchState); forced Touch accepts mouse.
+function acceptTouchPointer(e) {
+  return !e.pointerType || e.pointerType !== 'mouse' || inputSelector.setting === 'touch';
+}
+syncBackendUi();
+
+for (const btn of controlsOptionEls) {
+  btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  btn.addEventListener('click', () => applyControlsSetting(btn.dataset.controlsMode));
+}
 // Allow touch on the viewport to switch back to Touch even while Desktop hides touch overlays.
 addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch') setActiveBackend('touch');
+  if (e.pointerType === 'touch') onInputActivity('touch');
 });
 
 desktopBackend(desktopState, renderer.domElement, globalThis, {
-  onActivity: () => setActiveBackend('desktop'),
+  onActivity: () => onInputActivity('desktop'),
 });
 const stickEl = document.getElementById('stick');
 if (stickEl) {
   touchBackend(touchState, stickEl, globalThis, {
-    onActivity: () => setActiveBackend('touch'),
+    acceptPointer: acceptTouchPointer,
+    onActivity: () => onInputActivity('touch'),
+  });
+}
+const driftEl = document.getElementById('drift');
+if (driftEl) {
+  handbrakeButtonBackend(touchState, driftEl, globalThis, {
+    acceptPointer: acceptTouchPointer,
+    onActivity: () => onInputActivity('touch'),
+    onChange: (active) => driftEl.classList.toggle('active', active),
   });
 }
 
@@ -382,15 +431,19 @@ let driving = false;
 const carStats = BASE_CAR_STATS;
 const actionEl = document.getElementById('action');
 actionEl.addEventListener('pointerdown', (e) => {
+  if (!acceptTouchPointer(e)) return;
   e.preventDefault();
-  setActiveBackend('touch');
+  if (e.pointerType === 'mouse') e.stopPropagation();
+  onInputActivity('touch');
   touchState.action = true;
 });
 const jumpEl = document.getElementById('jump');
 if (jumpEl) {
   jumpEl.addEventListener('pointerdown', (e) => {
+    if (!acceptTouchPointer(e)) return;
     e.preventDefault();
-    setActiveBackend('touch');
+    if (e.pointerType === 'mouse') e.stopPropagation();
+    onInputActivity('touch');
     touchState.jump = true;
   });
 }
@@ -405,7 +458,8 @@ const aimBaseEl = document.getElementById('aim-base');
 const aimKnobEl = document.getElementById('aim-knob');
 if (aimZoneEl) {
   aimStickBackend(touchState, aimZoneEl, globalThis, {
-    onActivity: () => setActiveBackend('touch'),
+    acceptPointer: acceptTouchPointer,
+    onActivity: () => onInputActivity('touch'),
     onPlace(x, y) {
       if (aimBaseEl) {
         aimBaseEl.style.left = `${x - 62}px`;
@@ -427,8 +481,26 @@ if (aimZoneEl) {
 const gun = createGunState();
 const shots = [];
 const shotMeshes = new Map(); // projectile -> bolt mesh
-// Live shootable targets for the reticle highlight preview (ticket #33).
-let liveTargets = [];
+// Placeholder targets on the plain until Zombies exist (ticket #41).
+let liveTargets = plain.targets;
+const targetGroup = new THREE.Group();
+{
+  const postGeo = new THREE.CylinderGeometry(0.45, 0.55, 1.5, 10);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.85, metalness: 0 });
+  const capGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.22, 10);
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, metalness: 0 });
+  for (const t of plain.targets) {
+    const post = new THREE.Mesh(postGeo, postMat);
+    post.position.set(t.x, 0.75, t.z);
+    post.castShadow = false;
+    post.receiveShadow = true;
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.set(t.x, 1.6, t.z);
+    cap.castShadow = false;
+    targetGroup.add(post, cap);
+  }
+}
+scene.add(targetGroup);
 const reticleEl = document.getElementById('reticle');
 // Blaster bolt (ticket #28): an elongated energy bolt aligned along its
 // travel direction, sized to read as a blaster shot at mobile scale. One
@@ -632,7 +704,7 @@ for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
 // muzzle only; car shots keep the body-pose origin. The arc offset is owned
 // by the dual-stick ticket (#33) and stays 0 until then.
 let carGunGroup = null;
-let carGunArcOffset = 0; // radians relative to car.heading
+let carGunYawOffset = 0; // radians relative to car.heading (full 360 deg)
 loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
   carGunGroup = new THREE.Group();
   gltf.scene.scale.setScalar(scale * 1.6); // 1.6x: read at toy-car proportions
@@ -648,40 +720,9 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-function shortestAngle(from, to) {
-  let diff = to - from;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return diff;
-}
-
 // Fixed-timestep simulation, render at whatever rate the display gives
 let acc = 0;
 let last = performance.now();
-// Resolve fire yaw, car turret offset, and reticle target from shared commands
-// so the sim loop and reticle share one aim rule (no backend-specific duplication).
-function resolveAim(cmd, body, origin) {
-  if (cmd.aimPoint) {
-    const yaw = Math.atan2(cmd.aimPoint.x - origin.x, cmd.aimPoint.z - origin.z);
-    return {
-      yaw,
-      carArcOffset: driving ? shortestAngle(car.heading, yaw) : 0,
-      worldPt: new THREE.Vector3(cmd.aimPoint.x, 0, cmd.aimPoint.z),
-    };
-  }
-  let yaw = body.heading;
-  let carArcOffset = 0;
-  if (cmd.aimYaw !== null) {
-    if (driving) {
-      carArcOffset = clampGunArc(shortestAngle(car.heading, cmd.aimYaw));
-      yaw = car.heading + carArcOffset;
-    } else {
-      yaw = cmd.aimYaw;
-    }
-  }
-  const pt = reticleWorldPoint(origin, yaw);
-  return { yaw, carArcOffset, worldPt: new THREE.Vector3(pt.x, MUZZLE_HEIGHT, pt.z) };
-}
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -714,14 +755,14 @@ function frame(now) {
 
     stepGun(gun, FIXED_DT);
     const muzzle = driving ? body : muzzleOrigin();
-    const aim = resolveAim(cmd, body, muzzle);
-    if (!driving && cmd.aimActive) {
-      player.heading = cmd.aimPoint
-        ? Math.atan2(cmd.aimPoint.x - player.x, cmd.aimPoint.z - player.z)
+    const aim = resolveGunAim(cmd, body, muzzle, liveTargets, viewYaw);
+    if (!driving && aim.source !== 'heading') {
+      player.heading = aim.targetPoint
+        ? Math.atan2(aim.targetPoint.x - player.x, aim.targetPoint.z - player.z)
         : aim.yaw;
     }
-    carGunArcOffset = aim.carArcOffset;
-    if (cmd.fire) {
+    carGunYawOffset = driving ? aim.turretYawOffset : 0;
+    if (aim.fire) {
       const shot = tryFire(gun, muzzle.x, muzzle.z, Math.sin(aim.yaw), Math.cos(aim.yaw));
       if (shot) {
         shots.push(shot);
@@ -734,6 +775,17 @@ function frame(now) {
       }
     }
     stepProjectiles(shots, FIXED_DT);
+    if (shots.length > 0 && liveTargets.length > 0) {
+      const { hits, remaining } = detectHits(shots, liveTargets);
+      if (hits.length > 0) {
+        shots.length = 0;
+        shots.push(...remaining);
+        for (const hit of hits) {
+          particles.spawnSmoke(hit.x, MUZZLE_HEIGHT, hit.z);
+          sfx.hit();
+        }
+      }
+    }
 
     // Enter/exit (one-shot action edge)
     if (cmd.action) {
@@ -781,6 +833,7 @@ function frame(now) {
   if (stickKnobEl) {
     stickKnobEl.style.transform = `translate(${touchState.moveX * 36}px, ${-touchState.moveZ * 36}px)`;
   }
+  if (driftEl) driftEl.style.display = driving ? 'block' : 'none';
   if (jumpEl) jumpEl.style.display = driving ? 'none' : 'block';
   // Held-blaster cue decay (ticket #18): flash window and recoil ease-back,
   // scaled by frame elapsed time so the timing is display-rate independent.
@@ -805,7 +858,7 @@ function frame(now) {
     const cs = Math.sin(car.heading);
     const cc = Math.cos(car.heading);
     carGunGroup.position.set(car.x + CAR_GUN_NOSE_OFFSET * cs, (car.y ?? 0) + CAR_GUN_HEIGHT, car.z + CAR_GUN_NOSE_OFFSET * cc);
-    carGunGroup.rotation.y = car.heading + carGunArcOffset;
+    carGunGroup.rotation.y = car.heading + carGunYawOffset;
     carGunGroup.visible = true;
   }
   particles.update(elapsed);
@@ -833,8 +886,15 @@ function frame(now) {
     if (showReticle) {
       const rBody = driving ? car : player;
       const rOrigin = driving ? car : muzzleOrigin();
-      const rAim = resolveAim(backend.commands(), rBody, rOrigin);
-      const v = rAim.worldPt.project(camera);
+      const rAim = resolveGunAim(backend.commands(), rBody, rOrigin, liveTargets, viewYaw);
+      let rPt;
+      if (rAim.targetPoint) {
+        rPt = new THREE.Vector3(rAim.targetPoint.x, rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT, rAim.targetPoint.z);
+      } else {
+        const pt = reticleWorldPoint(rOrigin, rAim.yaw);
+        rPt = new THREE.Vector3(pt.x, MUZZLE_HEIGHT, pt.z);
+      }
+      const v = rPt.project(camera);
       if (v.z < 1) {
         reticleEl.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
         reticleEl.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
@@ -887,6 +947,10 @@ window.__game = {
   get driving() { return driving; },
   get bounds() { return plain.bounds; },
   get activeBackend() { return activeBackend; },
+  get controlsSetting() { return inputSelector.setting; },
+  setControlsSetting: applyControlsSetting,
+  get targets() { return liveTargets; },
+  get carGunYawOffset() { return carGunYawOffset; },
   get viewYaw() { return viewYaw; },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
