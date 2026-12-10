@@ -60,7 +60,6 @@ import {
   hitPuzzleNode,
   breakPuzzleCrate,
   updateRichPuzzlePosition,
-  richObjectiveText,
 } from './puzzleTypes.js';
 import { createSoundEngine } from './audio.js';
 import { createCharacterAnimator, findCarWheels, updateCarVisuals, makeLabelSprite } from './animations.js';
