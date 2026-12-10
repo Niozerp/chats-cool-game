@@ -41,24 +41,71 @@
       pointer-events: none;
       transition: transform 0.04s linear;
     }
-    /* Fire button: bottom-right */
-    #fire {
+    /* Aim stick zone (ticket #33): right half of the screen; the stick
+       appears where the thumb lands. Jump/action buttons come later in the
+       DOM so they paint above the zone and keep their taps. */
+    #aim-zone {
       position: fixed;
-      right: 24px;
-      bottom: 24px;
-      width: 88px;
-      height: 88px;
-      border-radius: 50%;
-      background: rgba(255, 87, 87, 0.45);
-      border: 3px solid rgba(255, 255, 255, 0.65);
-      color: #fff;
-      font: 800 15px system-ui, sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      top: 0;
+      right: 0;
+      width: 50%;
+      height: 100%;
       touch-action: none;
-      user-select: none;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      z-index: 1;
+    }
+    #aim-base {
+      position: fixed;
+      width: 124px;
+      height: 124px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.16);
+      border: 3px solid rgba(255, 255, 255, 0.42);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      display: none;
+      pointer-events: none;
+      z-index: 2;
+    }
+    #aim-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin-left: -24px;
+      margin-top: -24px;
+      border-radius: 50%;
+      background: rgba(255, 120, 120, 0.62);
+      border: 2px solid #fff;
+      transition: transform 0.04s linear;
+    }
+    /* Reticle (ticket #33): DOM crosshair projected along the fire direction */
+    #reticle {
+      position: fixed;
+      width: 34px;
+      height: 34px;
+      margin-left: -17px;
+      margin-top: -17px;
+      border: 3px solid rgba(255, 255, 255, 0.85);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 3;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.4);
+      display: none;
+    }
+    #reticle::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 4px;
+      height: 4px;
+      margin: -2px 0 0 -2px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.9);
+    }
+    #reticle.hot {
+      border-color: var(--toy-coral);
+      box-shadow: 0 0 10px var(--toy-coral);
     }
     /* Jump button: left of fire */
     #jump {
@@ -75,8 +122,9 @@
       touch-action: none;
       user-select: none;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+      z-index: 4;
     }
-    /* Enter/exit car button, stacked above fire */
+    /* Enter/exit car button, above the aim zone */
     #action {
       position: fixed;
       right: 24px;
@@ -92,6 +140,7 @@
       touch-action: none;
       user-select: none;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      z-index: 4;
     }
     /* Ammo/Health/Car HUD */
     #hud {
@@ -313,7 +362,9 @@
     }
     #leave-level[hidden] { display: none; }
     body:not([data-screen="playing"]) #stick,
-    body:not([data-screen="playing"]) #fire,
+    body:not([data-screen="playing"]) #aim-zone,
+    body:not([data-screen="playing"]) #aim-base,
+    body:not([data-screen="playing"]) #reticle,
     body:not([data-screen="playing"]) #jump,
     body:not([data-screen="playing"]) #action,
     body:not([data-screen="playing"]) #hud,
@@ -329,7 +380,9 @@
 </head>
 <body>
   <div id="stick"><div id="stick-knob"></div></div>
-  <div id="fire">FIRE</div>
+  <div id="aim-zone"></div>
+  <div id="aim-base"><div id="aim-knob"></div></div>
+  <div id="reticle"></div>
   <button id="jump">JUMP</button>
   <button id="action"></button>
   <div id="hud"></div>

@@ -2,13 +2,24 @@
 // moveX: strafe (-1 left .. 1 right), moveZ: forward (-1 back .. 1 forward).
 // Values are analog so the touch stick can feed partial deflection.
 // action: one-shot edge flag (enter/exit car); consumers must reset it.
+// Aim-stick fields (ticket #33): aimVecX/aimVecY are the analog aim vector
+// in screen space (x right+, y down+), length <= 1; aimActive is true while
+// the stick is held; fireTouch is true while deflection passes the fire
+// deadzone. Consumers OR fireTouch with fire.
 
 /**
- * @typedef {{ moveX: number, moveZ: number, action: boolean, fire: boolean, aimDX: number, aimDY: number }} InputState
+ * @typedef {{
+ *   moveX: number, moveZ: number, action: boolean, fire: boolean,
+ *   jump: boolean, aimDX: number, aimDY: number,
+ *   aimVecX: number, aimVecY: number, aimActive: boolean, fireTouch: boolean
+ * }} InputState
  * @returns {InputState}
  */
 export function createInputState() {
-  return { moveX: 0, moveZ: 0, action: false, fire: false, jump: false, aimDX: 0, aimDY: 0 };
+  return {
+    moveX: 0, moveZ: 0, action: false, fire: false, jump: false,
+    aimDX: 0, aimDY: 0, aimVecX: 0, aimVecY: 0, aimActive: false, fireTouch: false,
+  };
 }
 
 /**
