@@ -136,6 +136,19 @@ export function groundPlayer(player) {
   return player;
 }
 
+/**
+ * Reset an On-foot player's Hearts and survival timers for a fresh Run (ticket #50).
+ * @param {ReturnType<typeof createPlayerOnSphere>} player
+ */
+export function resetPlayerHearts(player) {
+  player.hearts = HEARTS_MAX;
+  player.maxHearts = HEARTS_MAX;
+  player.hitGraceTimer = 0;
+  player.heartRefillProgress = 0;
+  player.dead = false;
+  return player;
+}
+
 export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }) {
   const frame = localFrame(pos, forward);
   return {

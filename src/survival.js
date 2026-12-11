@@ -44,7 +44,7 @@ export const TREE_COLLISION_RADIUS = 2.4;
  */
 export function stepPlayerHearts(player, zombies, dt, ctx) {
   if (!player || player.dead || player.hearts <= 0) {
-    return { hit: false, died: false, refilled: 0, killerType: null };
+    return { hit: false, died: false, refilled: 0 };
   }
   const radius = ctx.radius ?? PLANET_RADIUS;
   player.hitGraceTimer = Math.max(0, (player.hitGraceTimer ?? 0) - dt);
@@ -64,12 +64,12 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
     } else {
       player.heartRefillProgress = 0;
     }
-    return { hit: false, died: false, refilled, killerType: null };
+    return { hit: false, died: false, refilled };
   }
 
   player.heartRefillProgress = 0;
   if (player.hitGraceTimer > 0 || !zombies || zombies.length === 0) {
-    return { hit: false, died: false, refilled: 0, killerType: null };
+    return { hit: false, died: false, refilled: 0 };
   }
 
   for (let i = 0; i < zombies.length; i++) {
@@ -79,11 +79,11 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
       player.hitGraceTimer = PLAYER_HIT_GRACE_SECONDS;
       const died = player.hearts <= 0;
       if (died) player.dead = true;
-      return { hit: true, died, refilled: 0, killerType: z.type };
+      return { hit: true, died, refilled: 0 };
     }
   }
 
-  return { hit: false, died: false, refilled: 0, killerType: null };
+  return { hit: false, died: false, refilled: 0 };
 }
 
 /**
@@ -187,47 +187,34 @@ export function resolveCarObstacleCollision(car, layout, planetRadius = PLANET_R
   let collided = false;
   let kind = null;
 
+  const checkList = (items, minDist, hitKind, skipFn) => {
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item || (skipFn && skipFn(item))) continue;
+      if (pushCarFromCircle(car, item.pos, minDist, planetRadius)) {
+        collided = true;
+        kind = hitKind;
+      }
+    }
+  };
+
   const towns = layout.towns ?? [];
   for (let i = 0; i < towns.length; i++) {
     const town = towns[i];
     const broad = (town.padRadius ?? 100) + 20;
     if (greatCircleDistance(car.pos, town.center, planetRadius) > broad) continue;
-
-    if (town.restaurant && pushCarFromCircle(car, town.restaurant.pos, BUILDING_COLLISION_RADIUS, planetRadius)) {
-      collided = true;
-      kind = 'building';
-    }
-    for (const shop of town.shops ?? []) {
-      if (pushCarFromCircle(car, shop.pos, BUILDING_COLLISION_RADIUS, planetRadius)) {
-        collided = true;
-        kind = 'building';
-      }
-    }
-    for (const house of town.houses ?? []) {
-      if (house.isCustomer) continue;
-      if (pushCarFromCircle(car, house.pos, BUILDING_COLLISION_RADIUS, planetRadius)) {
-        collided = true;
-        kind = 'building';
-      }
-    }
-    for (const tree of town.trees ?? []) {
-      if (pushCarFromCircle(car, tree.pos, TREE_COLLISION_RADIUS, planetRadius)) {
-        collided = true;
-        kind = 'tree';
-      }
-    }
+    checkList(town.restaurant ? [town.restaurant] : null, BUILDING_COLLISION_RADIUS, 'building');
+    checkList(town.shops, BUILDING_COLLISION_RADIUS, 'building');
+    checkList(town.houses, BUILDING_COLLISION_RADIUS, 'building', (h) => h.isCustomer);
+    checkList(town.trees, TREE_COLLISION_RADIUS, 'tree');
   }
 
   const farmhouses = layout.farmhouses ?? [];
   for (let i = 0; i < farmhouses.length; i++) {
     const farm = farmhouses[i];
     if (greatCircleDistance(car.pos, farm.center, planetRadius) > 45) continue;
-    for (const tree of farm.trees ?? []) {
-      if (pushCarFromCircle(car, tree.pos, TREE_COLLISION_RADIUS, planetRadius)) {
-        collided = true;
-        kind = 'tree';
-      }
-    }
+    checkList(farm.trees, TREE_COLLISION_RADIUS, 'tree');
   }
 
   return { collided, kind };

@@ -22,7 +22,7 @@ import {
   stepDesktopState,
   desktopToCommands,
 } from './desktopControls.js';
-import { HEARTS_MAX, createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
+import { resetPlayerHearts, createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
 import {
   BASE_CAR_STATS,
   ENTER_RADIUS,
@@ -1338,11 +1338,7 @@ function placeBodiesAtSpawns(playerSpawn, carSpawn) {
   player.vy = 0;
   player.airborne = false;
   player.pitch = 0;
-  player.hearts = HEARTS_MAX;
-  player.maxHearts = HEARTS_MAX;
-  player.hitGraceTimer = 0;
-  player.heartRefillProgress = 0;
-  player.dead = false;
+  resetPlayerHearts(player);
   const starter = createStarterCar(carSpawn.pos, carSpawn.forward);
   const found = (planet.layout?.foundCars ?? []).map((fc) => createFoundCarOnSphere(fc));
   cars = [starter, ...found];
@@ -1383,22 +1379,25 @@ function createCarMeshEntry(carState) {
   return entry;
 }
 
+const wreckMaterialCache = new WeakMap();
+function darkenMaterial(mat) {
+  let darkened = wreckMaterialCache.get(mat);
+  if (!darkened) {
+    darkened = mat.clone();
+    if (darkened.color) darkened.color.multiplyScalar(0.32);
+    wreckMaterialCache.set(mat, darkened);
+  }
+  return darkened;
+}
+
 function applyWreckVisual(entry) {
   if (entry.wreckedStyled) return;
   entry.wreckedStyled = true;
   entry.tiltGroup.traverse((o) => {
     if (!o.isMesh || !o.material) return;
-    if (Array.isArray(o.material)) {
-      o.material = o.material.map((m) => {
-        const clone = m.clone();
-        if (clone.color) clone.color.multiplyScalar(0.32);
-        return clone;
-      });
-    } else {
-      const clone = o.material.clone();
-      if (clone.color) clone.color.multiplyScalar(0.32);
-      o.material = clone;
-    }
+    o.material = Array.isArray(o.material)
+      ? o.material.map(darkenMaterial)
+      : darkenMaterial(o.material);
   });
   entry.tiltGroup.rotation.z = 0.14;
 }
