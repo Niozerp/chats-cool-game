@@ -50,6 +50,7 @@ import {
 } from './yard.js';
 import {
   PICKUP_RADIUS,
+  STARS_FRESH_THRESHOLD,
   createDeliveryState,
   stepDelivery,
   activeDeliveryTarget,
@@ -150,7 +151,8 @@ renderMenu();
 // horizon (updated each frame from camera altitude and Planet radius).
 const PLANET_SKY_COLOR = 0x87ceeb;
 const PLANET_GROUND_COLOR = '#7aa35c';
-const INITIAL_HORIZON = horizonDistance(8, planet.radius);
+const INITIAL_CAMERA_ALTITUDE = 8;
+const INITIAL_HORIZON = horizonDistance(INITIAL_CAMERA_ALTITUDE, planet.radius);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PLANET_SKY_COLOR);
 scene.fog = new THREE.Fog(PLANET_SKY_COLOR, INITIAL_HORIZON * 0.45, INITIAL_HORIZON);
@@ -733,7 +735,6 @@ const starsReadoutEl = document.getElementById('stars-readout');
 const compassHudEl = document.getElementById('compass-hud');
 const compassArrowEl = document.getElementById('compass-arrow');
 const compassDistEl = document.getElementById('compass-dist');
-const COMPASS_INSETS = { left: 48, right: 48, top: 96, bottom: 48 };
 let deliveryState = null;
 let latestCompass = null;
 
@@ -753,10 +754,11 @@ function updateHud() {
     if (deliveryPhaseEl) deliveryPhaseEl.textContent = d.phase === 'pickup' ? 'PICK UP' : 'DELIVER';
     if (deliveryTextEl) deliveryTextEl.textContent = deliveryHudText(d);
     if (d.phase === 'dropoff') {
-      const pct = Math.round((d.freshness ?? 1) * 100);
+      const freshness = d.freshness ?? 1;
+      const pct = Math.round(freshness * 100);
       if (freshnessFillEl) {
         freshnessFillEl.style.width = `${pct}%`;
-        freshnessFillEl.dataset.level = pct > 80 ? 'high' : pct > 40 ? 'mid' : 'low';
+        freshnessFillEl.dataset.level = freshness > STARS_FRESH_THRESHOLD ? 'high' : freshness > 0.4 ? 'mid' : 'low';
       }
       if (freshnessPctEl) freshnessPctEl.textContent = `${pct}%`;
     }
@@ -768,7 +770,7 @@ function updateHud() {
   const target = activeDeliveryTarget(deliveryState?.current ?? null);
   if (target) {
     const compass = computeCompass(activePos, viewForward, target.pos, planet.radius);
-    const screen = compassScreenPosition(compass.bearing, innerWidth, innerHeight, COMPASS_INSETS);
+    const screen = compassScreenPosition(compass.bearing, innerWidth, innerHeight);
     const distanceText = formatDistance(compass.distance);
     latestCompass = { ...compass, distanceText, screen };
     if (compassHudEl) {
@@ -1344,7 +1346,7 @@ function applyPlanet() {
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   deliveryState = createDeliveryState(planet.layout, planet.seed);
   syncDeliveryMarkers();
-  updateBeaconVisibility(planet.carSpawn.pos, 8);
+  updateBeaconVisibility(planet.carSpawn.pos, INITIAL_CAMERA_ALTITUDE);
   syncTerrainChunks(planet.carSpawn.pos, true);
   syncWorldFeatures(planet.carSpawn.pos);
   syncCarMeshes(planet.carSpawn.pos);

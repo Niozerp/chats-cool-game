@@ -5,13 +5,14 @@ import {
   PLANET_RADIUS,
   dot,
   greatCircleDistance,
-  horizonDistance,
   localFrame,
   tangentDirection,
 } from './sphere.js';
 
 /** Height of the target Beacon light column above local ground, in meters. */
 export const BEACON_HEIGHT = 200;
+/** Default viewport insets (px) keeping the screen-edge compass clear of top-bar HUD. */
+export const DEFAULT_COMPASS_INSETS = { left: 48, right: 48, top: 96, bottom: 48 };
 
 /**
  * Compute the compass bearing (radians, 0 = straight ahead, +PI/2 = right,
@@ -59,11 +60,11 @@ export function formatDistance(meters) {
  * @param {number} height viewport height in px
  * @param {{ left?: number, right?: number, top?: number, bottom?: number }} [insets]
  */
-export function compassScreenPosition(bearing, width, height, insets = {}) {
-  const left = insets.left ?? 48;
-  const right = Math.max(left + 1, width - (insets.right ?? 48));
-  const top = insets.top ?? 96;
-  const bottom = Math.max(top + 1, height - (insets.bottom ?? 48));
+export function compassScreenPosition(bearing, width, height, insets = DEFAULT_COMPASS_INSETS) {
+  const left = insets.left ?? DEFAULT_COMPASS_INSETS.left;
+  const right = Math.max(left + 1, width - (insets.right ?? DEFAULT_COMPASS_INSETS.right));
+  const top = insets.top ?? DEFAULT_COMPASS_INSETS.top;
+  const bottom = Math.max(top + 1, height - (insets.bottom ?? DEFAULT_COMPASS_INSETS.bottom));
   const cx = width * 0.5;
   const cy = height * 0.5;
   const dx = Math.sin(bearing);
@@ -99,7 +100,11 @@ export function compassScreenPosition(bearing, width, height, insets = {}) {
  * @param {number} [beaconHeight]
  */
 export function beaconVisibilityDistance(camAltitude, radius = PLANET_RADIUS, beaconHeight = BEACON_HEIGHT) {
-  return horizonDistance(camAltitude, radius) + horizonDistance(beaconHeight, radius);
+  const hCam = Math.max(0, camAltitude);
+  const hBeacon = Math.max(0, beaconHeight);
+  const camArc = Math.acos(radius / (radius + hCam));
+  const beaconArc = Math.acos(radius / (radius + hBeacon));
+  return radius * (camArc + beaconArc);
 }
 
 /**

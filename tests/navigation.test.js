@@ -9,16 +9,20 @@ import {
   isBeaconVisibleOverHorizon,
 } from '../src/navigation.js';
 
+function offset(vec, meters) {
+  return { x: vec.x * meters, y: vec.y * meters, z: vec.z * meters };
+}
+
 describe('Navigation compass and Beacon math (ticket #48)', () => {
   it('computes compass bearing and distance for ahead, right, behind, and left targets', () => {
     const origin = { x: 0, y: 1, z: 0 };
     const viewForward = { x: 0, y: 0, z: 1 };
     const frame = localFrame(origin, viewForward);
 
-    const ahead = moveOnSphere(origin, { x: frame.forward.x * 600, y: frame.forward.y * 600, z: frame.forward.z * 600 }, PLANET_RADIUS);
-    const right = moveOnSphere(origin, { x: frame.right.x * 800, y: frame.right.y * 800, z: frame.right.z * 800 }, PLANET_RADIUS);
-    const behind = moveOnSphere(origin, { x: -frame.forward.x * 1200, y: -frame.forward.y * 1200, z: -frame.forward.z * 1200 }, PLANET_RADIUS);
-    const left = moveOnSphere(origin, { x: -frame.right.x * 450, y: -frame.right.y * 450, z: -frame.right.z * 450 }, PLANET_RADIUS);
+    const ahead = moveOnSphere(origin, offset(frame.forward, 600), PLANET_RADIUS);
+    const right = moveOnSphere(origin, offset(frame.right, 800), PLANET_RADIUS);
+    const behind = moveOnSphere(origin, offset(frame.forward, -1200), PLANET_RADIUS);
+    const left = moveOnSphere(origin, offset(frame.right, -450), PLANET_RADIUS);
 
     const cAhead = computeCompass(origin, viewForward, ahead, PLANET_RADIUS);
     expect(cAhead.bearing).toBeCloseTo(0, 5);
@@ -41,7 +45,7 @@ describe('Navigation compass and Beacon math (ticket #48)', () => {
     const origin = { x: 0, y: 1, z: 0 };
     const viewForward = { x: 0, y: 0, z: 1 };
     const frame = localFrame(origin, viewForward);
-    const target = moveOnSphere(origin, { x: frame.forward.x * 1000, y: frame.forward.y * 1000, z: frame.forward.z * 1000 }, PLANET_RADIUS);
+    const target = moveOnSphere(origin, offset(frame.forward, 1000), PLANET_RADIUS);
 
     // Turn 90 deg left (CCW around up): target ahead is now to the player's right (+PI/2).
     const turnedLeft = rotateInTangentPlane(viewForward, origin, Math.PI / 2);
@@ -86,17 +90,17 @@ describe('Navigation compass and Beacon math (ticket #48)', () => {
 
   it('makes a 200 m Beacon visible from about 900 m over the Planet horizon and hides it beyond', () => {
     expect(BEACON_HEIGHT).toBe(200);
-    // At typical chase camera altitude (~8 m), horizon (~155 m) + 200 m Beacon horizon (800 m) ~= 955 m.
-    const maxVis = beaconVisibilityDistance(8, PLANET_RADIUS, BEACON_HEIGHT);
-    expect(maxVis).toBeGreaterThan(900);
-    expect(maxVis).toBeLessThan(1000);
+    // Exact great-circle arc: R * (acos(R/(R+10)) + acos(R/(R+200))) ~= 908 m at desktop chase height.
+    const maxVis = beaconVisibilityDistance(10, PLANET_RADIUS, BEACON_HEIGHT);
+    expect(maxVis).toBeGreaterThan(880);
+    expect(maxVis).toBeLessThan(930);
 
     const origin = { x: 0, y: 1, z: 0 };
     const frame = localFrame(origin, { x: 0, y: 0, z: 1 });
-    const at900m = moveOnSphere(origin, { x: frame.forward.x * 900, y: frame.forward.y * 900, z: frame.forward.z * 900 }, PLANET_RADIUS);
-    const at1100m = moveOnSphere(origin, { x: frame.forward.x * 1100, y: frame.forward.y * 1100, z: frame.forward.z * 1100 }, PLANET_RADIUS);
+    const at880m = moveOnSphere(origin, offset(frame.forward, 880), PLANET_RADIUS);
+    const at950m = moveOnSphere(origin, offset(frame.forward, 950), PLANET_RADIUS);
 
-    expect(isBeaconVisibleOverHorizon(origin, at900m, 8, PLANET_RADIUS)).toBe(true);
-    expect(isBeaconVisibleOverHorizon(origin, at1100m, 8, PLANET_RADIUS)).toBe(false);
+    expect(isBeaconVisibleOverHorizon(origin, at880m, 10, PLANET_RADIUS)).toBe(true);
+    expect(isBeaconVisibleOverHorizon(origin, at950m, 10, PLANET_RADIUS)).toBe(false);
   });
 });
