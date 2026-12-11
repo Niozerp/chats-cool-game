@@ -142,19 +142,31 @@ export function rollPerkOffer(state, count = PERK_OFFER_COUNT) {
   });
 }
 
+function refreshActiveOffer(state) {
+  if (state.pendingLevels <= 0) {
+    state.activeOffer = null;
+    return;
+  }
+  const offer = rollPerkOffer(state);
+  if (offer) {
+    state.activeOffer = offer;
+  } else {
+    state.pendingLevels = 0;
+    state.activeOffer = null;
+  }
+}
+
 /**
  * Award XP to the Driver Level, advancing one or more levels if thresholds are
  * crossed and rolling a Perk offer if Perks remain in the pool.
  * @param {ReturnType<typeof createProgressionState>} state
  * @param {number} amount
- * @param {{ offerCount?: number }} [opts]
  */
-export function addXp(state, amount, opts = {}) {
+export function addXp(state, amount) {
   const gain = Math.max(0, Math.round(amount));
   if (gain <= 0) {
     return { leveledUp: false, levelsGained: 0, offer: state.activeOffer };
   }
-  const offerCount = opts.offerCount ?? PERK_OFFER_COUNT;
   state.xp += gain;
   state.totalXp += gain;
   let levelsGained = 0;
@@ -166,13 +178,7 @@ export function addXp(state, amount, opts = {}) {
     levelsGained += 1;
   }
   if (state.pendingLevels > 0 && !state.activeOffer) {
-    const offer = rollPerkOffer(state, offerCount);
-    if (offer) {
-      state.activeOffer = offer;
-    } else {
-      state.pendingLevels = 0;
-      state.activeOffer = null;
-    }
+    refreshActiveOffer(state);
   }
   return { leveledUp: levelsGained > 0, levelsGained, offer: state.activeOffer };
 }
@@ -182,9 +188,8 @@ export function addXp(state, amount, opts = {}) {
  * roll the next queued offer or clear `activeOffer` so play resumes.
  * @param {ReturnType<typeof createProgressionState>} state
  * @param {string} perkId
- * @param {{ offerCount?: number }} [opts]
  */
-export function choosePerk(state, perkId, opts = {}) {
+export function choosePerk(state, perkId) {
   if (!state.activeOffer) {
     throw new Error('No active Perk offer to choose from');
   }
@@ -197,18 +202,7 @@ export function choosePerk(state, perkId, opts = {}) {
   const newLevel = Math.min(def.maxLevel, current + 1);
   state.perks[perkId] = newLevel;
   state.pendingLevels = Math.max(0, state.pendingLevels - 1);
-  const offerCount = opts.offerCount ?? PERK_OFFER_COUNT;
-  if (state.pendingLevels > 0) {
-    const nextOffer = rollPerkOffer(state, offerCount);
-    if (nextOffer) {
-      state.activeOffer = nextOffer;
-    } else {
-      state.pendingLevels = 0;
-      state.activeOffer = null;
-    }
-  } else {
-    state.activeOffer = null;
-  }
+  refreshActiveOffer(state);
   return { chosen: def, newLevel, nextOffer: state.activeOffer };
 }
 
@@ -255,6 +249,18 @@ export function applyCarSpeedPerk(baseStats, mods) {
   };
 }
 
+function applyMaxPoolBonus(entity, currentKey, maxKey, targetMax, canHeal) {
+  const delta = targetMax - entity[maxKey];
+  if (delta === 0) return entity;
+  entity[maxKey] = targetMax;
+  if (canHeal && delta > 0) {
+    entity[currentKey] = Math.min(entity[maxKey], entity[currentKey] + delta);
+  } else if (entity[currentKey] > entity[maxKey]) {
+    entity[currentKey] = entity[maxKey];
+  }
+  return entity;
+}
+
 /**
  * Apply the Car Health Perk multiplier to a Car's maxHealth, adding any gained
  * headroom to its current health when the Car is not a Wreck.
@@ -264,16 +270,7 @@ export function applyCarSpeedPerk(baseStats, mods) {
  */
 export function applyCarHealthPerk(car, baseMaxHealth, mods) {
   const mult = mods?.carHealthMultiplier ?? 1;
-  const targetMax = Math.round(baseMaxHealth * mult);
-  const delta = targetMax - car.maxHealth;
-  if (delta === 0) return car;
-  car.maxHealth = targetMax;
-  if (!car.wrecked && delta > 0) {
-    car.health = Math.min(car.maxHealth, car.health + delta);
-  } else if (car.health > car.maxHealth) {
-    car.health = car.maxHealth;
-  }
-  return car;
+  return applyMaxPoolBonus(car, 'health', 'maxHealth', Math.round(baseMaxHealth * mult), !car.wrecked);
 }
 
 /**
@@ -285,16 +282,26 @@ export function applyCarHealthPerk(car, baseMaxHealth, mods) {
  */
 export function applyExtraHeartPerk(player, baseMaxHearts, mods) {
   const extra = mods?.extraHearts ?? 0;
-  const targetMax = baseMaxHearts + extra;
-  const delta = targetMax - player.maxHearts;
-  if (delta === 0) return player;
-  player.maxHearts = targetMax;
-  if (!player.dead && delta > 0) {
-    player.hearts = Math.min(player.maxHearts, player.hearts + delta);
-  } else if (player.hearts > player.maxHearts) {
-    player.hearts = player.maxHearts;
+  return applyMaxPoolBonus(player, 'hearts', 'maxHearts', baseMaxHearts + extra, !player.dead);
+}
+
+/**
+ * Spawn a coin drop at `pos` with `value`, enforcing COIN_MAX_COUNT.
+ * @param {ReturnType<typeof createProgressionState>} state
+ * @param {{ x: number, y: number, z: number }} pos
+ * @param {number} [value]
+ */
+export function spawnCoin(state, pos, value = COIN_VALUES.walker) {
+  const coin = {
+    id: state.nextCoinId++,
+    pos: { x: pos.x, y: pos.y, z: pos.z },
+    value,
+  };
+  state.coins.push(coin);
+  if (state.coins.length > COIN_MAX_COUNT) {
+    state.coins.shift();
   }
-  return player;
+  return coin;
 }
 
 /**
@@ -306,16 +313,7 @@ export function maybeDropCoin(state, zombie) {
   if (!zombie || !zombie.pos) return null;
   const chance = COIN_DROP_CHANCE[zombie.type] ?? COIN_DROP_CHANCE.walker;
   if (state._rand() >= chance) return null;
-  const coin = {
-    id: state.nextCoinId++,
-    pos: { x: zombie.pos.x, y: zombie.pos.y, z: zombie.pos.z },
-    value: COIN_VALUES[zombie.type] ?? COIN_VALUES.walker,
-  };
-  state.coins.push(coin);
-  if (state.coins.length > COIN_MAX_COUNT) {
-    state.coins.shift();
-  }
-  return coin;
+  return spawnCoin(state, zombie.pos, COIN_VALUES[zombie.type] ?? COIN_VALUES.walker);
 }
 
 /**

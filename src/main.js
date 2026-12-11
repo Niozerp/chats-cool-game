@@ -100,6 +100,7 @@ import {
   applyCarHealthPerk,
   applyExtraHeartPerk,
   xpForZombieKill,
+  spawnCoin,
   maybeDropCoin,
   collectCoins,
   formatLevelHud,
@@ -1641,16 +1642,6 @@ function selectPerk(perkId) {
   return true;
 }
 
-// Desktop keyboard shortcuts 1/2/3 while the Perk choice modal is open (ticket #51).
-addEventListener('keydown', (e) => {
-  if (menu.screen !== 'levelUp' || !progression?.activeOffer) return;
-  const idx = e.key === '1' ? 0 : e.key === '2' ? 1 : e.key === '3' ? 2 : -1;
-  if (idx >= 0 && idx < progression.activeOffer.length) {
-    e.preventDefault();
-    selectPerk(progression.activeOffer[idx].id);
-  }
-});
-
 // Reset the seeded hilly Planet and build the initial chunk ring (tickets #43, #45).
 function applyPlanet() {
   scene.background = new THREE.Color(PLANET_SKY_COLOR);
@@ -1836,6 +1827,10 @@ function frame(now) {
         const { killed } = applyGunHitsToZombies(zombieSwarm, hits, GUN_BASE_DAMAGE * perkMods.gunDamageMultiplier);
         for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
         handleKilledZombies(killed);
+        if (menu.screen !== 'playing') {
+          acc = 0;
+          break;
+        }
       }
     }
 
@@ -1866,6 +1861,10 @@ function frame(now) {
     });
     for (const z of zombieEvents.rammed) emitZombieHitFeedback(z.pos, 0.9);
     handleKilledZombies(zombieEvents.rammed);
+    if (menu.screen !== 'playing') {
+      acc = 0;
+      break;
+    }
 
     // Collect nearby coin drops by driving or walking over them (ticket #51).
     const coinPickup = collectCoins(progression, body.pos, planet.radius);
@@ -2206,8 +2205,7 @@ window.__game = {
   choosePerk: (perkId) => selectPerk(perkId),
   spawnCoin: (pos, value = 2) => {
     if (!progression) return null;
-    const coin = { id: progression.nextCoinId++, pos: { ...pos }, value };
-    progression.coins.push(coin);
+    const coin = spawnCoin(progression, pos, value);
     updateCoinMesh();
     return coin;
   },
