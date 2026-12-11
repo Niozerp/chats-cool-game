@@ -3,9 +3,7 @@
 
 import {
   PLANET_RADIUS,
-  dot,
   localFrame,
-  moveOnSphere,
   advanceOnSphere,
   rotateInTangentPlane,
   greatCircleDistance,

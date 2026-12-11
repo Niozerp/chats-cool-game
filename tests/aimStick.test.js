@@ -3,7 +3,7 @@ import { aimStickBackend, AIM_FIRE_DEADZONE } from '../src/aimStick.js';
 import { createTouchState, touchBackend } from '../src/touchControls.js';
 import { fakeWindow } from './helpers.js';
 
-function fakeZone(clientX, clientY) {
+function fakeZone(_clientX, _clientY) {
   const listeners = new Map();
   return {
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 400 }),

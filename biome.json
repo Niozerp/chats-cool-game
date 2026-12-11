@@ -1,0 +1,22 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "formatter": {
+    "enabled": false
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "complexity": {
+        "useOptionalChain": "off",
+        "useMathMinMax": "off"
+      },
+      "style": {
+        "useExponentiationOperator": "off",
+        "useTemplate": "off"
+      }
+    }
+  },
+  "files": {
+    "includes": ["src/**/*.js", "tests/**/*.js", "scripts/**/*.mjs"]
+  }
+}

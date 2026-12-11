@@ -7,7 +7,10 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   build: {
     rollupOptions: {
-      input: resolve(__dirname, 'dev.html'),
+      input: resolve(import.meta.dirname, 'dev.html'),
     },
+  },
+  test: {
+    isolate: false,
   },
 });

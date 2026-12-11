@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "pretest": "npm run lint",
     "test": "vitest run",
+    "lint": "biome lint src tests scripts",
     "generate:asset-index": "node scripts/generate-asset-index.mjs",
     "prebuild": "npm run generate:asset-index",
     "dev": "vite",
@@ -19,6 +21,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }

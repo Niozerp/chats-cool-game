@@ -342,8 +342,8 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
   const dHeading = -input.steer * stats.steerRate * speedFactor * dt;
   const cosH = Math.cos(dHeading);
   const sinH = Math.sin(dHeading);
-  let vf = car.vf * cosH + car.vl * sinH;
-  let vl = -car.vf * sinH + car.vl * cosH;
+  const vf = car.vf * cosH + car.vl * sinH;
+  const vl = -car.vf * sinH + car.vl * cosH;
   const rotatedForward = rotateInTangentPlane(car.forward, car.pos, dHeading);
 
   const next = stepLocalCarDynamics(vf, vl, car.drifting, speed, input, dt, effectiveStats);

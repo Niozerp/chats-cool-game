@@ -7,8 +7,9 @@
 // carries its own scale), and writes
 // the result to the ROOT index.html (and dist/index.html).
 import { execSync } from 'node:child_process';
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { collectUsedAssetNames } from './standaloneAssets.mjs';
 
 const root = process.cwd();
 const DIST = join(root, 'dist');
@@ -17,17 +18,9 @@ const TEMPLATE = 'dev.html'; // built dist entry produced from dev.html
 // 1. Vite build (prebuild regenerates the asset index)
 execSync('npx vite build', { stdio: 'inherit', cwd: root });
 
-// 2. Collect the asset names the game actually references from src/**.js
+// 2. Collect the asset names the game actually references from src/**/*.js
 const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
-const allNames = new Set(Object.values(manifest).flat().map((e) => e.name));
-const used = new Set();
-for (const f of readdirSync(join(root, 'src'))) {
-  if (!f.endsWith('.js')) continue;
-  const src = readFileSync(join(root, 'src', f), 'utf8');
-  for (const m of src.matchAll(/['"]([A-Za-z0-9_-]+)['"]/g)) {
-    if (allNames.has(m[1])) used.add(m[1]);
-  }
-}
+const used = collectUsedAssetNames(join(root, 'src'), manifest);
 
 // 3. Base64 the used assets into a name -> payload map. Each path entry
 // carries its own scale (and the reference entry's referenceSizeMeters)

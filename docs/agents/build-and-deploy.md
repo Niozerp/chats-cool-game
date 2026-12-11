@@ -19,5 +19,13 @@ change.** GitHub Pages serves `main` directly
   pages, which is why the build inlines everything.
 - `npm run build` = prebuild regenerates `public/assets/asset-index.json`,
   then `vite build` (entry: `dev.html`, see `vite.config.js`), then inlining.
+- **Asset bundling rule:** `scripts/build-standalone.mjs` (via
+  `scripts/standaloneAssets.mjs`) embeds every asset whose `asset-index.json`
+  key appears as a literal quoted string in `src/**/*.js`. Never construct
+  asset keys dynamically without keeping literal keys in `src/`. Verified by
+  `tests/standaloneAssets.test.js`.
+- **Multi-material instancing:** `extractMergedTemplate` in `src/main.js`
+  groups sub-meshes by material (`parts`) so multi-material GLBs (such as
+  `racing-kit` props) retain every material when rendered with `InstancedMesh`.
 - Smoke-test after building: open `index.html` via `file://` and drive with
-  synthetic keys (see the chats-cool-game-slices skill for the pitfalls).
+  synthetic keys (see the `chats-cool-game-tickets` skill for the pitfalls).

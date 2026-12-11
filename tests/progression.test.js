@@ -196,7 +196,7 @@ describe('Every Perk changes the behavior it names (one test per Perk)', () => {
 
     // Without piercing: shot is consumed on the first Zombie.
     const gunBase = createGunState();
-    let baseShots = tryFireVolleyOnSphere(gunBase, NORTH, FORWARD, getPerkModifiers(createProgressionState(1)));
+    const baseShots = tryFireVolleyOnSphere(gunBase, NORTH, FORWARD, getPerkModifiers(createProgressionState(1)));
     stepProjectilesOnSphere(baseShots, 2 / 30, PLANET_RADIUS);
     const baseFirst = detectHitsOnSphere(baseShots, targets, 1.0, PLANET_RADIUS);
     expect(baseFirst.hits.map((h) => h.id)).toEqual([1]);

@@ -370,7 +370,7 @@ describe('Found Guns breakable clearance and Car exit decision (spec #76 review)
 
     // Perform the swap and record the spot swapped while driving.
     expect(swapFoundGun(spots, shopState, 'fg-1').swapped).toBe(true);
-    let lastDrivingSwapSpotId = 'fg-1';
+    const lastDrivingSwapSpotId = 'fg-1';
 
     // 2) Still stopped in the Car at the same spot -> Action becomes Exit, prompt hidden.
     const nearbyAfterSwap = findNearbyFoundGun(spots, { driving: true, car });

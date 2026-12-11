@@ -323,7 +323,7 @@ describe('Ramming, Gun kills, nearest-target rule, and Radar', () => {
     expect(shot).not.toBeNull();
     shots.push(shot);
 
-    let killed = [];
+    const killed = [];
     for (let i = 0; i < 60 && killed.length === 0; i++) {
       stepGun(gun, 1 / 60);
       stepProjectilesOnSphere(shots, 1 / 60, PLANET_RADIUS);

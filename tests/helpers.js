@@ -13,7 +13,7 @@ export function fakeWindow() {
       if (arr) listeners.set(n, arr.filter((g) => g !== f));
     },
     fire(n, e) {
-      (listeners.get(n) || []).forEach((f) => f(e));
+      for (const f of listeners.get(n) || []) f(e);
     },
   };
 }

@@ -87,7 +87,7 @@ function localToWorldMap(gltf) {
     world.set(i, m);
     for (const c of nodes[i].children ?? []) visit(c, m);
   };
-  nodes.forEach((n, i) => {
+  nodes.forEach((_n, i) => {
     if (!isChild.has(i)) visit(i, IDENT);
   });
   return world;
