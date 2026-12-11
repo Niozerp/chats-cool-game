@@ -20,6 +20,7 @@ export const BREAKABLE_PROP_ASSETS = {
   cones: ['item-cone'],
   crates: ['crate-small', 'crate-medium'],
   barriers: ['barrierRed', 'barrierWhite'],
+  barrels: ['barrel'],
 };
 
 export const ALL_BREAKABLE_ASSETS = [
@@ -28,6 +29,7 @@ export const ALL_BREAKABLE_ASSETS = [
   'crate-medium',
   'barrierRed',
   'barrierWhite',
+  'barrel',
 ];
 
 export const BREAKABLE_PROP_SPECS = {
@@ -70,6 +72,14 @@ export const BREAKABLE_PROP_SPECS = {
     tint: 0xe2e8f0,
     slowdownFactor: 0.93,
     canDropCoin: false,
+  },
+  'barrel': {
+    kind: 'barrel',
+    radius: 0.75,
+    scale: 1.0,
+    tint: 0x92400e,
+    slowdownFactor: 0.93,
+    canDropCoin: true,
   },
 };
 

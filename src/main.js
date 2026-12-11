@@ -572,10 +572,11 @@ addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 addEventListener('keydown', () => sfx.unlock(), { once: true });
 renderMenu();
 
-// The Planet's palette: daytime sky over grass. Fog ends at the geometric
-// horizon (updated each frame from camera altitude and Planet radius).
+// The Planet's palette: daytime sky over neutral triplanar ground detail
+// (multiplied by per-vertex Biome colors from src/terrain.js). Fog ends at
+// the geometric horizon (updated each frame from camera altitude and Planet radius).
 const PLANET_SKY_COLOR = 0x87ceeb;
-const PLANET_GROUND_COLOR = '#7aa35c';
+const PLANET_GROUND_COLOR = '#e8e8e8';
 const INITIAL_CAMERA_ALTITUDE = 8;
 const INITIAL_HORIZON = horizonDistance(INITIAL_CAMERA_ALTITUDE, planet.radius);
 const scene = new THREE.Scene();
