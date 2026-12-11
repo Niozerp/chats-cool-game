@@ -19,6 +19,10 @@ import {
   createYardSpec,
   overlapsYardFootprint,
 } from './yard.js';
+import {
+  BREAKABLE_PROP_ASSETS,
+  BREAKABLE_PROP_SPECS,
+} from './breakables.js';
 
 export const TOWN_COUNT = 10;
 export const TOWN_MIN_SPACING = 1100; // meters great-circle
@@ -129,6 +133,7 @@ const COUNTRYSIDE_PROP_SPECS = {
 };
 
 const COUNTRYSIDE_SEED_SALT = 0x6b43a9d1;
+const BREAKABLES_SEED_SALT = 0x7c29f15b;
 const COUNTRYSIDE_OFFROAD_CANDIDATES = 136;
 const COUNTRYSIDE_ROAD_MARGIN = 3.5; // meters beyond ROAD_WIDTH/2 + prop.radius
 const COUNTRYSIDE_TOWN_MARGIN = 14; // meters beyond town.padRadius + prop.radius
@@ -639,6 +644,19 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     solidProps,
   } = buildCountrysideClusters(towns, roads, farmhouses, foundCars, countrysideRand, radius);
 
+  // Seeded breakable roadside and countryside props (ticket #82).
+  // Uses its own salted PRNG stream and stays distinct from solidProps.
+  const breakablesRand = mulberry32((normalizedSeed ^ BREAKABLES_SEED_SALT) >>> 0);
+  const breakableProps = buildBreakableProps(
+    countrysideClusters,
+    towns,
+    roads,
+    farmhouses,
+    foundCars,
+    breakablesRand,
+    radius,
+  );
+
   return {
     seed: normalizedSeed,
     radius,
@@ -652,6 +670,7 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     countrysideClusters,
     countrysideLandmarks,
     solidProps,
+    breakableProps,
   };
 }
 
@@ -919,6 +938,148 @@ function buildCountrysideClusters(towns, roads, farmhouses, foundCars, rand, rad
   }
 
   return { clusters, landmarks, solidProps };
+}
+
+function isBreakablePropClear(pos, propRadius, clusterProps, placedBreakables, towns, roads, farmhouses, foundCars, radius) {
+  // Keep breakables off paved Road lanes (can sit closer to the shoulder than solid buildings).
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + propRadius + 1.5) {
+    return false;
+  }
+  for (let i = 0; i < towns.length; i++) {
+    const t = towns[i];
+    if (greatCircleDistance(pos, t.center, radius) < t.padRadius + propRadius + 8) {
+      return false;
+    }
+  }
+  for (let i = 0; i < farmhouses.length; i++) {
+    const f = farmhouses[i];
+    if (greatCircleDistance(pos, f.center, radius) < f.padRadius + propRadius + 8) {
+      return false;
+    }
+    if (greatCircleDistance(pos, f.gatePos, radius) < propRadius + 12) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < propRadius + 8) {
+      return false;
+    }
+  }
+  // Keep clear of solid cluster props so smashing a breakable does not snag a solid collider.
+  for (let i = 0; i < clusterProps.length; i++) {
+    const sp = clusterProps[i];
+    if (greatCircleDistance(pos, sp.pos, radius) < propRadius + (sp.radius ?? 1) + 2.4) {
+      return false;
+    }
+  }
+  for (let i = 0; i < placedBreakables.length; i++) {
+    const prev = placedBreakables[i];
+    if (greatCircleDistance(pos, prev.pos, radius) < propRadius + prev.radius + 1.1) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function makeBreakableProp(id, clusterId, asset, pos, forward) {
+  const spec = BREAKABLE_PROP_SPECS[asset];
+  return {
+    id,
+    clusterId,
+    kind: spec.kind,
+    asset,
+    pos,
+    forward,
+    radius: spec.radius,
+    scale: spec.scale,
+    solid: false,
+    breakable: true,
+    tint: spec.tint,
+  };
+}
+
+/**
+ * Populate roadside landmarks and countryside clusters with deterministic small
+ * breakable props (cones, crates, light barriers) distinct from solidProps (ticket #82).
+ */
+function buildBreakableProps(clusters, towns, roads, farmhouses, foundCars, rand, radius) {
+  const allBreakables = [];
+  let nextId = 0;
+
+  const pickAsset = (list) => list[Math.floor(rand() * list.length)];
+
+  // Candidate offset templates around roadside landmarks (facing the Road along +z).
+  const landmarkBreakableLayouts = [
+    (r) => [
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.cones), lx: -3.2, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.cones), lx: 3.2, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: 6.4, lz: -2.4, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: 0, lz: 5.6, yaw: 0 },
+    ],
+    (r) => [
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: -2.6, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: 2.6, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: -6.2, lz: -2.2, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: 6.0, lz: -2.8, yaw: r() * Math.PI },
+    ],
+    (r) => [
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: -3.0, lz: 5.0, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: 0.4, lz: 5.4, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.cones), lx: 3.6, lz: 5.0, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: -6.8, lz: 2.0, yaw: Math.PI / 2 },
+    ],
+  ];
+
+  const offroadPool = [
+    ...BREAKABLE_PROP_ASSETS.crates,
+    ...BREAKABLE_PROP_ASSETS.crates,
+    ...BREAKABLE_PROP_ASSETS.cones,
+    ...BREAKABLE_PROP_ASSETS.barriers,
+  ];
+
+  for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
+    const cluster = clusters[cIdx];
+    const clusterBreakables = [];
+    const frame = localFrame(cluster.center, cluster.forward);
+
+    if (cluster.kind === 'landmark') {
+      const templateFn = landmarkBreakableLayouts[Math.floor(rand() * landmarkBreakableLayouts.length)];
+      const slots = templateFn(rand);
+      for (let s = 0; s < slots.length; s++) {
+        const slot = slots[s];
+        const spec = BREAKABLE_PROP_SPECS[slot.asset];
+        const pose = placeInTown(cluster.center, frame, slot.lx, slot.lz, slot.yaw, radius);
+        if (!isBreakablePropClear(pose.pos, spec.radius, cluster.props, clusterBreakables, towns, roads, farmhouses, foundCars, radius)) {
+          continue;
+        }
+        const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, slot.asset, pose.pos, pose.forward);
+        clusterBreakables.push(prop);
+        allBreakables.push(prop);
+      }
+    } else if (rand() < 0.55) {
+      // Scatter 1-3 breakable props near the edge of Off-road groves and rock outcrops.
+      const desired = 1 + Math.floor(rand() * 3);
+      for (let attempt = 0; attempt < desired * 5 && clusterBreakables.length < desired; attempt++) {
+        const ang = rand() * Math.PI * 2;
+        const dist = cluster.radius + 1.5 + rand() * 3.5;
+        const lx = Math.cos(ang) * dist;
+        const lz = Math.sin(ang) * dist;
+        const asset = pickAsset(offroadPool);
+        const spec = BREAKABLE_PROP_SPECS[asset];
+        const pose = placeInTown(cluster.center, frame, lx, lz, rand() * Math.PI * 2, radius);
+        if (!isBreakablePropClear(pose.pos, spec.radius, cluster.props, clusterBreakables, towns, roads, farmhouses, foundCars, radius)) {
+          continue;
+        }
+        const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, asset, pose.pos, pose.forward);
+        clusterBreakables.push(prop);
+        allBreakables.push(prop);
+      }
+    }
+
+    cluster.breakables = clusterBreakables;
+  }
+
+  return allBreakables;
 }
 
 /**

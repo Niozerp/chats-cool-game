@@ -95,6 +95,12 @@ import {
   formatHealthHud,
 } from './survival.js';
 import {
+  ALL_BREAKABLE_ASSETS,
+  createBreakablesState,
+  isBreakableBroken,
+  resolveCarBreakableCollisions,
+} from './breakables.js';
+import {
   COIN_ASSET,
   COIN_MAX_COUNT,
   createProgressionState,
@@ -1385,6 +1391,10 @@ const streamedTowns = new Map(); // townId -> { group, instancedCount }
 const streamedFarmhouses = new Map(); // customerId -> { group, instancedCount }
 const activeCountrysideIds = new Set(); // clusterId currently in streamed countryside batch
 let streamedCountrysideEntry = null; // { group, instancedCount } | null
+let streamedBreakablesEntry = null; // { group, instancedCount } | null
+const breakableInstanceSlots = new Map(); // propId -> Array<{ mesh, index }>
+const ZERO_SCALE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+let breakablesState = null;
 const townPropTemplates = new Map(); // assetName -> { geometry, material, parts, scale }
 const ALL_TOWN_PROP_ASSETS = [...new Set([
   ...TOWN_BUILDING_ASSETS.houses,
@@ -1400,6 +1410,7 @@ const ALL_TOWN_PROP_ASSETS = [...new Set([
   ...COUNTRYSIDE_PROP_ASSETS.groves,
   ...COUNTRYSIDE_PROP_ASSETS.rocks,
   ...COUNTRYSIDE_PROP_ASSETS.landmarks,
+  ...ALL_BREAKABLE_ASSETS,
 ])];
 let townTemplatesLoaded = 0;
 let townTemplatesDirty = false;
@@ -1442,10 +1453,26 @@ function clearWorldFeatures() {
     disposeFeatureEntry(streamedCountrysideEntry);
     streamedCountrysideEntry = null;
   }
+  if (streamedBreakablesEntry) {
+    disposeFeatureEntry(streamedBreakablesEntry);
+    streamedBreakablesEntry = null;
+  }
+  breakableInstanceSlots.clear();
   activeCountrysideIds.clear();
 }
 
-function addInstancedPropsToGroup(group, propItems) {
+function hideBreakableProp(propId) {
+  const slots = breakableInstanceSlots.get(propId);
+  if (!slots) return;
+  for (let i = 0; i < slots.length; i++) {
+    const { mesh, index } = slots[i];
+    mesh.setMatrixAt(index, ZERO_SCALE_MATRIX);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  breakableInstanceSlots.delete(propId);
+}
+
+function addInstancedPropsToGroup(group, propItems, slotMap = null) {
   const byAsset = new Map();
   for (const p of propItems) {
     let list = byAsset.get(p.asset);
@@ -1476,6 +1503,14 @@ function addInstancedPropsToGroup(group, propItems) {
       imesh.receiveShadow = true;
       for (let i = 0; i < matrices.length; i++) {
         imesh.setMatrixAt(i, matrices[i]);
+        if (slotMap && items[i].id) {
+          let slots = slotMap.get(items[i].id);
+          if (!slots) {
+            slots = [];
+            slotMap.set(items[i].id, slots);
+          }
+          slots.push({ mesh: imesh, index: i });
+        }
       }
       imesh.instanceMatrix.needsUpdate = true;
       imesh.computeBoundingSphere();
@@ -1579,6 +1614,11 @@ function syncWorldFeatures(focusPos) {
       disposeFeatureEntry(streamedCountrysideEntry);
       streamedCountrysideEntry = null;
     }
+    if (streamedBreakablesEntry) {
+      disposeFeatureEntry(streamedBreakablesEntry);
+      streamedBreakablesEntry = null;
+    }
+    breakableInstanceSlots.clear();
     activeCountrysideIds.clear();
     townTemplatesDirty = false;
   }
@@ -1650,17 +1690,36 @@ function syncWorldFeatures(focusPos) {
         disposeFeatureEntry(streamedCountrysideEntry);
         streamedCountrysideEntry = null;
       }
+      if (streamedBreakablesEntry) {
+        disposeFeatureEntry(streamedBreakablesEntry);
+        streamedBreakablesEntry = null;
+      }
+      breakableInstanceSlots.clear();
       if (activeCountrysideIds.size > 0) {
         const group = new THREE.Group();
         const visibleProps = [];
+        const visibleBreakables = [];
         for (const cluster of countrysideClusters) {
           if (activeCountrysideIds.has(cluster.id)) {
             visibleProps.push(...cluster.props);
+            if (cluster.breakables) {
+              for (const bp of cluster.breakables) {
+                if (!isBreakableBroken(breakablesState, bp.id)) {
+                  visibleBreakables.push(bp);
+                }
+              }
+            }
           }
         }
         const instancedCount = addInstancedPropsToGroup(group, visibleProps);
         worldFeaturesGroup.add(group);
         streamedCountrysideEntry = { group, instancedCount };
+        if (visibleBreakables.length > 0) {
+          const bGroup = new THREE.Group();
+          const bCount = addInstancedPropsToGroup(bGroup, visibleBreakables, breakableInstanceSlots);
+          worldFeaturesGroup.add(bGroup);
+          streamedBreakablesEntry = { group: bGroup, instancedCount: bCount };
+        }
       }
     }
   }
@@ -2326,6 +2385,7 @@ function applyPlanet(checkpoint = null) {
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
   progression = createProgressionState(planet.seed, { perkOfferCount: passiveMods.perkOfferCount });
+  breakablesState = createBreakablesState(planet.layout?.breakableProps ?? [], planet.seed);
   shopState = createShopState(planet.seed);
   if (checkpoint?.progression) {
     progression.level = checkpoint.progression.level;
@@ -2506,6 +2566,20 @@ function frame(now) {
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, effectiveCarStats, planet.radius, planet.terrain, { onRoad });
       resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
       resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
+      const breakRes = resolveCarBreakableCollisions(activeCar, breakablesState, {
+        planetRadius: planet.radius,
+        progression,
+        dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
+        valueMultiplier: passiveMods.coinValueMultiplier,
+      });
+      if (breakRes.broken.length > 0) {
+        sfx.smash();
+        for (const hit of breakRes.broken) {
+          hideBreakableProp(hit.prop.id);
+          const bpt = terrainSurfacePoint(planet.terrain, hit.prop.pos, 0.55);
+          particles.spawnPop(bpt.x, bpt.y, bpt.z, hit.prop.pos, hit.tint, 8);
+        }
+      }
       runDistanceDriven += greatCircleDistance(prevCarPos, activeCar.pos, planet.radius);
     } else {
       stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius, {
@@ -3056,10 +3130,15 @@ window.__game = {
   get compass() { return latestCompass; },
   get beaconVisible() { return beaconGroup.visible; },
   get hqRestaurant() { return planet.layout?.towns?.[0]?.restaurant ?? null; },
+  get breakableProps() { return planet.layout?.breakableProps ?? []; },
+  get breakableCount() { return breakablesState ? breakablesState.props.length - breakablesState.brokenCount : 0; },
+  get brokenBreakableCount() { return breakablesState?.brokenCount ?? 0; },
   get instancedPropMeshes() {
     let n = 0;
     for (const entry of streamedTowns.values()) n += entry.instancedCount;
     for (const entry of streamedFarmhouses.values()) n += entry.instancedCount;
+    if (streamedCountrysideEntry) n += streamedCountrysideEntry.instancedCount;
+    if (streamedBreakablesEntry) n += streamedBreakablesEntry.instancedCount;
     return n;
   },
   sampleHeight: (pos) => sampleTerrainHeight(planet.terrain, pos),
