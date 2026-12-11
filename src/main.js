@@ -38,6 +38,7 @@ import {
 import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
 import {
   TOWN_BUILDING_ASSETS,
+  COUNTRYSIDE_PROP_ASSETS,
   TOWN_PAD_RADIUS,
   isOnRoad,
   distanceToRoadSegment,
@@ -1380,8 +1381,10 @@ scene.add(worldFeaturesGroup);
 const streamedRoads = new Map(); // roadId -> THREE.Mesh
 const streamedTowns = new Map(); // townId -> { group, instancedCount }
 const streamedFarmhouses = new Map(); // customerId -> { group, instancedCount }
-const townPropTemplates = new Map(); // assetName -> { geometry, material, scale }
-const ALL_TOWN_PROP_ASSETS = [
+const activeCountrysideIds = new Set(); // clusterId currently in streamed countryside batch
+let streamedCountrysideEntry = null; // { group, instancedCount } | null
+const townPropTemplates = new Map(); // assetName -> { geometry, material, parts, scale }
+const ALL_TOWN_PROP_ASSETS = [...new Set([
   ...TOWN_BUILDING_ASSETS.houses,
   ...TOWN_BUILDING_ASSETS.farmhouses,
   TOWN_BUILDING_ASSETS.restaurant,
@@ -1392,7 +1395,10 @@ const ALL_TOWN_PROP_ASSETS = [
   TOWN_BUILDING_ASSETS.fence,
   TOWN_BUILDING_ASSETS.path,
   ...TOWN_BUILDING_ASSETS.customers,
-];
+  ...COUNTRYSIDE_PROP_ASSETS.groves,
+  ...COUNTRYSIDE_PROP_ASSETS.rocks,
+  ...COUNTRYSIDE_PROP_ASSETS.landmarks,
+])];
 let townTemplatesLoaded = 0;
 let townTemplatesDirty = false;
 
@@ -1430,6 +1436,11 @@ function clearWorldFeatures() {
     disposeFeatureEntry(entry);
   }
   streamedFarmhouses.clear();
+  if (streamedCountrysideEntry) {
+    disposeFeatureEntry(streamedCountrysideEntry);
+    streamedCountrysideEntry = null;
+  }
+  activeCountrysideIds.clear();
 }
 
 function addInstancedPropsToGroup(group, propItems) {
@@ -1448,20 +1459,27 @@ function addInstancedPropsToGroup(group, propItems) {
   for (const [assetName, items] of byAsset) {
     const tpl = townPropTemplates.get(assetName);
     if (!tpl) continue;
-    const imesh = new THREE.InstancedMesh(tpl.geometry, tpl.material, items.length);
-    imesh.castShadow = true;
-    imesh.receiveShadow = true;
+    const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+    const matrices = new Array(items.length);
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       orientOnTerrain(dummy, item.pos, item.forward, 0, false);
-      dummy.scale.setScalar(tpl.scale);
+      dummy.scale.setScalar(tpl.scale * (item.scale ?? 1));
       dummy.updateMatrix();
-      imesh.setMatrixAt(i, dummy.matrix);
+      matrices[i] = dummy.matrix.clone();
     }
-    imesh.instanceMatrix.needsUpdate = true;
-    imesh.computeBoundingSphere();
-    group.add(imesh);
-    instancedCount++;
+    for (const part of parts) {
+      const imesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+      imesh.castShadow = true;
+      imesh.receiveShadow = true;
+      for (let i = 0; i < matrices.length; i++) {
+        imesh.setMatrixAt(i, matrices[i]);
+      }
+      imesh.instanceMatrix.needsUpdate = true;
+      imesh.computeBoundingSphere();
+      group.add(imesh);
+      instancedCount++;
+    }
   }
   return instancedCount;
 }
@@ -1555,6 +1573,11 @@ function syncWorldFeatures(focusPos) {
     streamedTowns.clear();
     for (const entry of streamedFarmhouses.values()) disposeFeatureEntry(entry);
     streamedFarmhouses.clear();
+    if (streamedCountrysideEntry) {
+      disposeFeatureEntry(streamedCountrysideEntry);
+      streamedCountrysideEntry = null;
+    }
+    activeCountrysideIds.clear();
     townTemplatesDirty = false;
   }
   const townLoad = CHUNK_LOAD_RADIUS + TOWN_PAD_RADIUS;
@@ -1603,6 +1626,42 @@ function syncWorldFeatures(focusPos) {
       streamedRoads.delete(road.id);
     }
   }
+
+  // Batch all currently-streamed countryside clusters into shared InstancedMeshes
+  // per asset/material part so Mobile-first draw calls stay lean (ticket #80).
+  const countrysideClusters = planet.layout.countrysideClusters ?? [];
+  if (countrysideClusters.length > 0 && townTemplatesLoaded > 0) {
+    let countrysideChanged = false;
+    for (const cluster of countrysideClusters) {
+      const dist = greatCircleDistance(focusPos, cluster.center, planet.radius);
+      const isActive = activeCountrysideIds.has(cluster.id);
+      if (!isActive && dist <= CHUNK_LOAD_RADIUS + cluster.radius) {
+        activeCountrysideIds.add(cluster.id);
+        countrysideChanged = true;
+      } else if (isActive && dist > CHUNK_DROP_RADIUS + cluster.radius) {
+        activeCountrysideIds.delete(cluster.id);
+        countrysideChanged = true;
+      }
+    }
+    if (countrysideChanged || (!streamedCountrysideEntry && activeCountrysideIds.size > 0)) {
+      if (streamedCountrysideEntry) {
+        disposeFeatureEntry(streamedCountrysideEntry);
+        streamedCountrysideEntry = null;
+      }
+      if (activeCountrysideIds.size > 0) {
+        const group = new THREE.Group();
+        const visibleProps = [];
+        for (const cluster of countrysideClusters) {
+          if (activeCountrysideIds.has(cluster.id)) {
+            visibleProps.push(...cluster.props);
+          }
+        }
+        const instancedCount = addInstancedPropsToGroup(group, visibleProps);
+        worldFeaturesGroup.add(group);
+        streamedCountrysideEntry = { group, instancedCount };
+      }
+    }
+  }
 }
 
 function extractMergedTemplate(root, scale) {
@@ -1611,27 +1670,59 @@ function extractMergedTemplate(root, scale) {
     if (o.isMesh) meshes.push(o);
   });
   if (meshes.length === 0) return null;
-  const material = meshes[0].material;
-  // Only merge sub-meshes that share the primary material (e.g. blocky-characters
-  // single-atlas rigs); otherwise keep the primary mesh to avoid dropping materials.
-  const sameMatMeshes = meshes.filter((m) => m.material === material);
-  const toMerge = sameMatMeshes.length === meshes.length ? sameMatMeshes : [meshes[0]];
-  const geos = toMerge.map((o) => {
-    o.updateWorldMatrix(true, false);
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    g.applyMatrix4(o.matrixWorld);
-    for (const attr of Object.keys(g.attributes)) {
-      if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
-        g.deleteAttribute(attr);
+
+  // Group sub-meshes by material so multi-material GLBs (e.g. racing-kit trees,
+  // billboards, tents, light posts) retain all materials without dropping parts.
+  const byMaterial = new Map();
+  for (const m of meshes) {
+    let list = byMaterial.get(m.material);
+    if (!list) {
+      list = [];
+      byMaterial.set(m.material, list);
+    }
+    list.push(m);
+  }
+
+  const parts = [];
+  for (const [material, groupMeshes] of byMaterial) {
+    const geos = groupMeshes.map((o) => {
+      o.updateWorldMatrix(true, false);
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+          g.deleteAttribute(attr);
+        }
+      }
+      return g;
+    });
+
+    if (geos.length === 1) {
+      parts.push({ geometry: geos[0], material });
+      continue;
+    }
+
+    // Only merge geometries that share the exact same attribute keys.
+    const firstKey = Object.keys(geos[0].attributes).sort().join(',');
+    const allCompatible = geos.every((g) => Object.keys(g.attributes).sort().join(',') === firstKey);
+    const merged = allCompatible ? mergeGeometries(geos, false) : null;
+    if (merged) {
+      for (const g of geos) g.dispose();
+      parts.push({ geometry: merged, material });
+    } else {
+      for (const g of geos) {
+        parts.push({ geometry: g, material });
       }
     }
-    return g;
-  });
-  const geometry = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-  if (geos.length > 1) {
-    for (const g of geos) g.dispose();
   }
-  return { geometry, material, scale };
+
+  if (parts.length === 0) return null;
+  return {
+    geometry: parts[0].geometry,
+    material: parts[0].material,
+    parts,
+    scale,
+  };
 }
 
 for (const name of ALL_TOWN_PROP_ASSETS) {
