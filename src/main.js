@@ -106,6 +106,17 @@ import {
   formatLevelHud,
 } from './progression.js';
 import {
+  GUN_TIERS,
+  createShopState,
+  getEquippedGun,
+  getGearModifiers,
+  applyCarGear,
+  getShopOffers,
+  buyShopOffer,
+  findStoppedShop,
+  formatGunHud,
+} from './shop.js';
+import {
   createMenuState,
   play,
   leavePlay,
@@ -113,6 +124,8 @@ import {
   driveAgain,
   openLevelUp,
   closeLevelUp,
+  openShop,
+  closeShop,
 } from './menus.js';
 import { createPlanet, planetDebugLine } from './planet.js';
 import {
@@ -157,6 +170,11 @@ const titleEl = document.getElementById('title-screen');
 const perkScreenEl = document.getElementById('perk-screen');
 const perkTitleEl = document.getElementById('perk-title');
 const perkChoicesEl = document.getElementById('perk-choices');
+const shopScreenEl = document.getElementById('shop-screen');
+const shopCashEl = document.getElementById('shop-cash');
+const shopChoicesEl = document.getElementById('shop-choices');
+const shopCloseEl = document.getElementById('shop-close');
+const gunNameEl = document.getElementById('gun-name');
 const runOverEl = document.getElementById('run-over-screen');
 const runOverSummaryEl = document.getElementById('run-over-summary');
 const leaveEl = document.getElementById('leave-level');
@@ -165,6 +183,7 @@ function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
   if (perkScreenEl) perkScreenEl.hidden = menu.screen !== 'levelUp';
+  if (shopScreenEl) shopScreenEl.hidden = menu.screen !== 'shop';
   if (runOverEl) runOverEl.hidden = menu.screen !== 'runOver';
   leaveEl.hidden = menu.screen !== 'playing';
 }
@@ -882,6 +901,9 @@ function updateHud() {
     if (levelLabelEl) levelLabelEl.textContent = lvlHud.label;
     if (levelFillEl) levelFillEl.style.width = `${Math.round(lvlHud.fraction * 100)}%`;
     if (levelTextEl) levelTextEl.textContent = lvlHud.text;
+  }
+  if (gunNameEl) {
+    gunNameEl.textContent = formatGunHud(shopState).text;
   }
   const target = activeDeliveryTarget(deliveryState?.current ?? null);
   if (target) {
@@ -1607,14 +1629,139 @@ function renderPerkModal() {
   });
 }
 
+let shopState = createShopState();
+const blasterPrototypes = new Map();
+
+function syncEquippedBlasterModel() {
+  const gunDef = getEquippedGun(shopState);
+  const proto = blasterPrototypes.get(gunDef.asset);
+  if (!proto) return;
+  if (blasterPivot) {
+    for (let i = blasterPivot.children.length - 1; i >= 0; i--) {
+      const child = blasterPivot.children[i];
+      if (child !== muzzleFlash) blasterPivot.remove(child);
+    }
+    const heldClone = proto.scene.clone(true);
+    repairMaterials(heldClone);
+    blasterPivot.add(heldClone);
+    blasterPivot.scale.setScalar(proto.scale);
+  }
+  if (carGunGroup) {
+    while (carGunGroup.children.length > 0) carGunGroup.remove(carGunGroup.children[0]);
+    const carClone = proto.scene.clone(true);
+    carClone.scale.setScalar(proto.scale * 1.6);
+    repairMaterials(carClone);
+    carGunGroup.add(carClone);
+  }
+}
+
 function applyImmediatePerkEffects() {
   const mods = getPerkModifiers(progression);
+  const gearMods = getGearModifiers(shopState);
+  const combinedCarHealth = { carHealthMultiplier: mods.carHealthMultiplier * gearMods.carHealthMultiplier };
   applyExtraHeartPerk(player, HEARTS_MAX, mods);
   for (const c of cars) {
     const baseMax = c.stats?.maxHealth ?? BASE_CAR_STATS.maxHealth;
-    applyCarHealthPerk(c, baseMax, mods);
+    applyCarHealthPerk(c, baseMax, combinedCarHealth);
   }
 }
+
+function renderShopModal() {
+  if (!shopChoicesEl || !shopState) return;
+  const cash = deliveryState?.cash ?? 0;
+  if (shopCashEl) shopCashEl.textContent = `Cash: $${cash}`;
+  const offers = getShopOffers(shopState, cash);
+  shopChoicesEl.innerHTML = '';
+  if (offers.length === 0) {
+    const doneMsg = document.createElement('p');
+    doneMsg.className = 'subtitle';
+    doneMsg.textContent = 'All Guns and Gear maxed!';
+    shopChoicesEl.appendChild(doneMsg);
+    return;
+  }
+  offers.forEach((offer, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'shop-card';
+    btn.dataset.offerKey = offer.key;
+    btn.dataset.offerIndex = String(idx + 1);
+    btn.disabled = !offer.affordable;
+    const header = document.createElement('div');
+    header.className = 'perk-card-header';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'perk-card-name';
+    nameEl.textContent = `[${idx + 1}] ${offer.name}`;
+    const priceEl = document.createElement('span');
+    priceEl.className = 'shop-card-price';
+    priceEl.textContent = `$${offer.price}`;
+    header.appendChild(nameEl);
+    header.appendChild(priceEl);
+    const tierEl = document.createElement('span');
+    tierEl.className = 'perk-card-level';
+    tierEl.textContent = offer.tierLabel;
+    const descEl = document.createElement('span');
+    descEl.className = 'perk-card-desc';
+    descEl.textContent = offer.description;
+    btn.appendChild(header);
+    btn.appendChild(tierEl);
+    btn.appendChild(descEl);
+    btn.addEventListener('click', () => purchaseShopOffer(offer.key));
+    shopChoicesEl.appendChild(btn);
+  });
+}
+
+function openGunShop(shop) {
+  if (!shopState || menu.screen !== 'playing') return;
+  shopState.activeShop = shop;
+  menu = openShop(menu);
+  renderShopModal();
+  renderMenu();
+  sfx.gateOpen();
+}
+
+function closeGunShop() {
+  if (menu.screen !== 'shop') return;
+  if (shopState?.activeShop) {
+    shopState.lastClosedShopKey = shopState.activeShop.key;
+    shopState.activeShop = null;
+  }
+  menu = closeShop(menu);
+  renderMenu();
+  updateHud();
+}
+
+function purchaseShopOffer(offerKey) {
+  if (!shopState || !deliveryState) return { bought: false, reason: 'unavailable' };
+  const result = buyShopOffer(shopState, deliveryState, offerKey);
+  if (!result.bought) return result;
+  if (result.kind === 'gun') {
+    syncEquippedBlasterModel();
+  } else if (result.kind === 'gear' && result.id === 'armor') {
+    applyImmediatePerkEffects();
+  }
+  sfx.pickup();
+  if (menu.screen === 'shop') renderShopModal();
+  updateHud();
+  return result;
+}
+
+if (shopCloseEl) shopCloseEl.addEventListener('click', closeGunShop);
+addEventListener('keydown', (e) => {
+  if (menu.screen !== 'shop') return;
+  if (e.code === 'Escape') {
+    e.preventDefault();
+    closeGunShop();
+    return;
+  }
+  if (e.code.startsWith('Digit')) {
+    const idx = Number(e.code.slice(5)) - 1;
+    const offers = getShopOffers(shopState, deliveryState?.cash ?? 0);
+    if (idx >= 0 && idx < offers.length) {
+      e.preventDefault();
+      purchaseShopOffer(offers[idx].key);
+    }
+  }
+});
 
 function awardXpAndCheckLevelUp(amount) {
   if (!progression || amount <= 0) return;
@@ -1648,6 +1795,8 @@ function applyPlanet() {
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
   progression = createProgressionState(planet.seed);
+  shopState = createShopState();
+  syncEquippedBlasterModel();
   for (const mesh of shotMeshes.values()) scene.remove(mesh);
   shotMeshes.clear();
   shots.length = 0;
@@ -1740,7 +1889,19 @@ loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
   carGunGroup.add(gltf.scene);
   carGunGroup.visible = false; // until the first pose update
   scene.add(carGunGroup);
+  syncEquippedBlasterModel();
 }, 'failed to load blaster-l:');
+
+// Preload all four Gun tier Kenney blaster models (ticket #52) so buying an
+// upgrade swaps both the held blaster and the Car-mounted blaster immediately.
+for (const gunTier of GUN_TIERS) {
+  loadScaled(gunTier.asset, (gltf, scale) => {
+    blasterPrototypes.set(gunTier.asset, { scene: gltf.scene, scale });
+    if (getEquippedGun(shopState).asset === gunTier.asset) {
+      syncEquippedBlasterModel();
+    }
+  }, `failed to load ${gunTier.asset}:`);
+}
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -1767,10 +1928,12 @@ function frame(now) {
     backend.step(FIXED_DT);
     const cmd = backend.commands();
     const perkMods = getPerkModifiers(progression);
+    const gearMods = getGearModifiers(shopState);
+    const equippedGun = getEquippedGun(shopState);
 
     if (driving) {
       const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
-      const effectiveCarStats = applyCarSpeedPerk(activeCar.stats, perkMods);
+      const effectiveCarStats = applyCarSpeedPerk(applyCarGear(activeCar.stats, gearMods), perkMods);
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, effectiveCarStats, planet.radius, planet.terrain, { onRoad });
       resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
       resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
@@ -1795,7 +1958,16 @@ function frame(now) {
     const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
     carGunYawOffset = driving ? aim.turretYawOffset : 0;
     if (aim.fire) {
-      const fired = tryFireVolleyOnSphere(gun, muzzlePos, aim.dir, perkMods);
+      const fired = tryFireVolleyOnSphere(gun, muzzlePos, aim.dir, {
+        ...perkMods,
+        cooldown: equippedGun.cooldown,
+        projectiles: equippedGun.projectiles,
+        spreadRad: equippedGun.spreadRad,
+        piercing: equippedGun.piercing,
+        extraPiercing: perkMods.piercing,
+        rangeMultiplier: equippedGun.rangeMultiplier,
+        damage: equippedGun.damage,
+      });
       if (fired.length > 0) {
         shots.push(...fired);
         sfx.shoot();
@@ -1824,7 +1996,7 @@ function frame(now) {
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
-        const { killed } = applyGunHitsToZombies(zombieSwarm, hits, GUN_BASE_DAMAGE * perkMods.gunDamageMultiplier);
+        const { killed } = applyGunHitsToZombies(zombieSwarm, hits, GUN_BASE_DAMAGE * equippedGun.damage * perkMods.gunDamageMultiplier);
         for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
         handleKilledZombies(killed);
         if (menu.screen !== 'playing') {
@@ -1936,7 +2108,7 @@ function frame(now) {
         carPos: activeCar.pos,
         playerPos: player.pos,
         dt: FIXED_DT,
-        freshnessDecayMultiplier: perkMods.freshnessDecayMultiplier,
+        freshnessDecayMultiplier: perkMods.freshnessDecayMultiplier * gearMods.freshnessDecayMultiplier,
         cashMultiplier: perkMods.cashMultiplier,
       },
       planet.layout,
@@ -1951,6 +2123,12 @@ function frame(now) {
       syncDeliveryMarkers();
       if (!isPickup && deliveryEvent.payout?.xp) {
         awardXpAndCheckLevelUp(deliveryEvent.payout.xp);
+      }
+    }
+    if (driving && menu.screen === 'playing') {
+      const stoppedShop = findStoppedShop(activeCar, planet.layout, shopState, planet.radius);
+      if (stoppedShop) {
+        openGunShop(stoppedShop);
       }
     }
     if (menu.screen !== 'playing') {
@@ -2198,6 +2376,21 @@ window.__game = {
   get perks() { return progression ? { ...progression.perks } : {}; },
   get perkModifiers() { return getPerkModifiers(progression); },
   get levelHud() { return formatLevelHud(progression); },
+  get gunHud() { return formatGunHud(shopState); },
+  get equippedGun() { return getEquippedGun(shopState); },
+  get gear() { return shopState ? { ...shopState.gear } : {}; },
+  get gearModifiers() { return getGearModifiers(shopState); },
+  get shopOffers() { return getShopOffers(shopState, deliveryState?.cash ?? 0); },
+  buyShopOffer: (offerKey) => purchaseShopOffer(offerKey),
+  openShop: (shop = { key: 'debug:gun-shop', kind: 'gun-shop' }) => openGunShop(shop),
+  closeShop: () => closeGunShop(),
+  addCash: (amount) => {
+    if (!deliveryState) return 0;
+    deliveryState.cash = Math.max(0, (deliveryState.cash ?? 0) + amount);
+    if (menu.screen === 'shop') renderShopModal();
+    updateHud();
+    return deliveryState.cash;
+  },
   get coins() { return progression?.coins ?? []; },
   get coinCount() { return progression?.coins?.length ?? 0; },
   get coinsCollected() { return progression?.coinsCollected ?? 0; },

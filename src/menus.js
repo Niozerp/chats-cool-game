@@ -3,7 +3,7 @@
 // shell renders whatever this module decides and tests drive it headless.
 
 /**
- * @typedef {{ screen: 'title'|'playing'|'levelUp'|'runOver' }} MenuState
+ * @typedef {{ screen: 'title'|'playing'|'levelUp'|'shop'|'runOver' }} MenuState
  */
 
 /**
@@ -59,5 +59,21 @@ export function openLevelUp() {
  * @returns {MenuState}
  */
 export function closeLevelUp() {
+  return { screen: 'playing' };
+}
+
+/**
+ * Stopping in a Town Shop zone pauses the Run and opens the Shop (ticket #52).
+ * @returns {MenuState}
+ */
+export function openShop() {
+  return { screen: 'shop' };
+}
+
+/**
+ * Closing the Shop returns to active play (ticket #52).
+ * @returns {MenuState}
+ */
+export function closeShop() {
   return { screen: 'playing' };
 }
