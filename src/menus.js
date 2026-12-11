@@ -124,3 +124,11 @@ export function openSettings(state) {
 export function closeSettings(state) {
   return { screen: state?.returnTo === 'paused' ? 'paused' : 'title' };
 }
+
+/**
+ * Resuming a saved Run checkpoint from the title screen (ticket #55).
+ * @returns {MenuState}
+ */
+export function resumeRun() {
+  return { screen: 'playing' };
+}
