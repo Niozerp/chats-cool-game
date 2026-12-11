@@ -8,7 +8,7 @@ import {
   greatCircleDistance,
   tangentDirection,
 } from './sphere.js';
-import { exitCarOnSphere } from './carModel.js';
+import { exitCarOnSphere, slideCarVelocityAlongNormal } from './carModel.js';
 
 /** Contact radius (meters) for a Zombie hitting the player On foot. */
 export const PLAYER_HIT_RADIUS = 1.1;
@@ -158,18 +158,7 @@ function pushCarFromCircle(car, obstaclePos, minDist, planetRadius) {
   car.forward = moved.vectors[0];
   const outNormal = moved.vectors[1];
 
-  const carFrame = localFrame(car.pos, car.forward);
-  const vx = carFrame.forward.x * car.vf - carFrame.right.x * car.vl;
-  const vy = carFrame.forward.y * car.vf - carFrame.right.y * car.vl;
-  const vz = carFrame.forward.z * car.vf - carFrame.right.z * car.vl;
-  const vn = vx * outNormal.x + vy * outNormal.y + vz * outNormal.z;
-  if (vn < 0) {
-    const nx = vx - outNormal.x * vn;
-    const ny = vy - outNormal.y * vn;
-    const nz = vz - outNormal.z * vn;
-    car.vf = nx * carFrame.forward.x + ny * carFrame.forward.y + nz * carFrame.forward.z;
-    car.vl = -(nx * carFrame.right.x + ny * carFrame.right.y + nz * carFrame.right.z);
-  }
+  slideCarVelocityAlongNormal(car, outNormal);
   return true;
 }
 

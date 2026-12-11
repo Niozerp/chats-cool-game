@@ -38,6 +38,20 @@ export function createDesktopState() {
 }
 
 /**
+ * Clear transient Desktop driving/action state while preserving cursor aim.
+ * @param {DesktopInputState} state
+ * @returns {DesktopInputState}
+ */
+export function resetDesktopState(state) {
+  state.throttle = 0;
+  state.steerTarget = 0;
+  state.steer = 0;
+  state.handbrake = false;
+  state.action = false;
+  return state;
+}
+
+/**
  * Advance the desktop steering ramp one fixed tick.
  * @param {DesktopInputState} state
  * @param {number} dt seconds
@@ -111,12 +125,13 @@ export function desktopToCommands(state) {
  * Never requests pointer lock; ignores touch pointer events.
  * @param {DesktopInputState} state
  * @param {{ getBoundingClientRect: Function }} canvasEl
- * @param {{ addEventListener: Function, removeEventListener: Function }} [target]
- * @param {{ onActivity?: Function }} [opts]
- * @returns {{ dispose: Function }}
+ * @param {{ addEventListener: Function, removeEventListener: Function, document?: any }} [target]
+ * @param {{ onActivity?: Function, document?: any }} [opts]
+ * @returns {{ reset: Function, dispose: Function }}
  */
 export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) {
   const held = new Set();
+  const doc = opts.document ?? target?.document ?? globalThis.document ?? null;
 
   const applyKeys = () => {
     const left = held.has('KeyA') || held.has('ArrowLeft');
@@ -128,7 +143,13 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
     state.handbrake = held.has('Space');
   };
 
+  const reset = () => {
+    held.clear();
+    resetDesktopState(state);
+  };
+
   const keyDown = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     held.add(e.code);
     if (e.code === 'KeyE' && !e.repeat) state.action = true;
     applyKeys();
@@ -140,10 +161,10 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
     applyKeys();
   };
 
-  const blur = () => {
-    held.clear();
-    applyKeys();
-    state.steer = 0;
+  const onVisibilityChange = () => {
+    if (!doc || doc.hidden !== false || doc.visibilityState === 'hidden') {
+      reset();
+    }
   };
 
   const pointerMove = (e) => {
@@ -162,17 +183,30 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
 
   target.addEventListener('keydown', keyDown);
   target.addEventListener('keyup', keyUp);
-  target.addEventListener('blur', blur);
+  target.addEventListener('blur', reset);
   target.addEventListener('pointermove', pointerMove);
   target.addEventListener('pointerdown', pointerDown);
+  if (doc && typeof doc.addEventListener === 'function') {
+    doc.addEventListener('visibilitychange', onVisibilityChange);
+  }
+  if (target !== doc && typeof target.addEventListener === 'function') {
+    target.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   return {
+    reset,
     dispose() {
       target.removeEventListener('keydown', keyDown);
       target.removeEventListener('keyup', keyUp);
-      target.removeEventListener('blur', blur);
+      target.removeEventListener('blur', reset);
       target.removeEventListener('pointermove', pointerMove);
       target.removeEventListener('pointerdown', pointerDown);
+      if (doc && typeof doc.removeEventListener === 'function') {
+        doc.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+      if (target !== doc && typeof target.removeEventListener === 'function') {
+        target.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     },
   };
 }

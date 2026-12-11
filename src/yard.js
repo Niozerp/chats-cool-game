@@ -10,6 +10,7 @@ import {
   rotateInTangentPlane,
   greatCircleDistance,
 } from './sphere.js';
+import { slideCarVelocityAlongNormal } from './carModel.js';
 
 export const GATE_TO_DOOR_MIN = 10; // meters inside the gate (ticket #46)
 export const GATE_TO_DOOR_MAX = 20; // meters inside the gate (ticket #46)
@@ -303,24 +304,13 @@ export function resolveCarYardCollision(car, yards, planetRadius = PLANET_RADIUS
 
     pushBodyOutOnSphere(car, frame, hit, planetRadius);
 
-    // Kill velocity component directed into the Yard; preserve tangential slide.
-    const carFrame = localFrame(car.pos, car.forward);
+    // Slide velocity tangentially along the Yard fence normal (ticket #79).
     const normal3D = {
       x: frame.right.x * hit.nx + frame.forward.x * hit.nz,
       y: frame.right.y * hit.nx + frame.forward.y * hit.nz,
       z: frame.right.z * hit.nx + frame.forward.z * hit.nz,
     };
-    const vx = carFrame.forward.x * car.vf - carFrame.right.x * car.vl;
-    const vy = carFrame.forward.y * car.vf - carFrame.right.y * car.vl;
-    const vz = carFrame.forward.z * car.vf - carFrame.right.z * car.vl;
-    const vn = vx * normal3D.x + vy * normal3D.y + vz * normal3D.z;
-    if (vn < 0) {
-      const nx = vx - normal3D.x * vn;
-      const ny = vy - normal3D.y * vn;
-      const nz = vz - normal3D.z * vn;
-      car.vf = nx * carFrame.forward.x + ny * carFrame.forward.y + nz * carFrame.forward.z;
-      car.vl = -(nx * carFrame.right.x + ny * carFrame.right.y + nz * carFrame.right.z);
-    }
+    slideCarVelocityAlongNormal(car, normal3D);
 
     collided = true;
     yardId = yard.id;

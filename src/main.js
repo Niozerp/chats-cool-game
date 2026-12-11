@@ -8,16 +8,18 @@ import {
   cameraOffsetFor,
   createInputSelector,
   activeBackend as resolveActiveBackend,
-  recordInput,
-  setControlsSetting,
+  recordInputAndResetInactive,
+  setControlsSettingAndResetInactive,
+  syncInputForMenuTransition,
   loadControlsSetting,
   saveControlsSetting,
 } from './input.js';
 import { resolveGunAimOnSphere } from './aim.js';
-import { createTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
+import { createTouchState, resetTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
 import { aimStickBackend } from './aimStick.js';
 import {
   createDesktopState,
+  resetDesktopState,
   desktopBackend,
   stepDesktopState,
   desktopToCommands,
@@ -322,7 +324,13 @@ function renderSpendStarsScreen() {
   }
 }
 
+let lastMenuScreen = menu.screen;
+let inputResetters = { desktop: () => {}, touch: () => {} };
+
 function renderMenu() {
+  const prevScreen = lastMenuScreen;
+  lastMenuScreen = menu.screen;
+  syncInputForMenuTransition(prevScreen, menu.screen, inputResetters, { document });
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
   if (resumeRunBtn) resumeRunBtn.hidden = menu.screen !== 'title' || !hasCheckpoint();
@@ -908,11 +916,11 @@ function syncBackendUi() {
   }
 }
 function onInputActivity(kind) {
-  recordInput(inputSelector, kind);
+  recordInputAndResetInactive(inputSelector, kind, inputResetters);
   syncBackendUi();
 }
 function applyControlsSetting(mode) {
-  setControlsSetting(inputSelector, mode);
+  setControlsSettingAndResetInactive(inputSelector, mode, inputResetters);
   saveControlsSetting(inputSelector.setting);
   syncBackendUi();
 }
@@ -932,24 +940,42 @@ addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') onInputActivity('touch');
 });
 
-desktopBackend(desktopState, renderer.domElement, globalThis, {
+const desktopHandle = desktopBackend(desktopState, renderer.domElement, globalThis, {
+  document,
   onActivity: () => onInputActivity('desktop'),
 });
+let touchStickHandle = null;
 const stickEl = document.getElementById('stick');
 if (stickEl) {
-  touchBackend(touchState, stickEl, globalThis, {
+  touchStickHandle = touchBackend(touchState, stickEl, globalThis, {
+    document,
     acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
   });
 }
+let handbrakeHandle = null;
 const driftEl = document.getElementById('drift');
 if (driftEl) {
-  handbrakeButtonBackend(touchState, driftEl, globalThis, {
+  handbrakeHandle = handbrakeButtonBackend(touchState, driftEl, globalThis, {
+    document,
     acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
     onChange: (active) => driftEl.classList.toggle('active', active),
   });
 }
+let aimStickHandle = null;
+inputResetters = {
+  desktop: () => {
+    desktopHandle?.reset?.();
+    resetDesktopState(desktopState);
+  },
+  touch: () => {
+    touchStickHandle?.reset?.();
+    handbrakeHandle?.reset?.();
+    aimStickHandle?.reset?.();
+    resetTouchState(touchState);
+  },
+};
 
 const aimRaycaster = new THREE.Raycaster();
 const aimNdc = new THREE.Vector2();
@@ -1034,7 +1060,8 @@ const aimZoneEl = document.getElementById('aim-zone');
 const aimBaseEl = document.getElementById('aim-base');
 const aimKnobEl = document.getElementById('aim-knob');
 if (aimZoneEl) {
-  aimStickBackend(touchState, aimZoneEl, globalThis, {
+  aimStickHandle = aimStickBackend(touchState, aimZoneEl, globalThis, {
+    document,
     acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
     onPlace(x, y) {

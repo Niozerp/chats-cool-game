@@ -33,6 +33,7 @@ export const BRAKE = 24; // m/s^2 when throttling against motion
 export const ROLL_DRAG = 1.5; // m/s^2 constant coast-down
 export const SPEED_DRAG = 0.35; // proportional drag coefficient (1/s)
 export const STEER_RATE = 2.4; // rad/s at full speed
+export const UNSTUCK_STEER_FACTOR = 0.35; // min steering effectiveness when throttle is held at low speed (ticket #79)
 export const GRIP_NORMAL = 5.0; // lateral decay rate (1/s)
 export const GRIP_DRIFT = 1.8; // reduced grip while sliding
 export const HANDBRAKE_GRIP_FACTOR = 0.5; // grip multiplier on gripDrift while Handbrake is held
@@ -128,6 +129,19 @@ export function createCarState(x = 0, z = 0, heading = 0) {
   return { x, z, heading, vx: 0, vz: 0, drifting: false };
 }
 
+function computeSteerFactor(vf, speed, throttle, maxSpeed) {
+  const baseMag = Math.min(speed / maxSpeed, 1);
+  const throttleMag = Math.min(1, Math.abs(throttle || 0));
+  const dirSign = Math.abs(vf) > 0.1
+    ? Math.sign(vf)
+    : throttleMag > 0
+      ? Math.sign(throttle)
+      : 0;
+  if (dirSign === 0) return 0;
+  const minMag = throttleMag > 0 ? UNSTUCK_STEER_FACTOR * throttleMag : 0;
+  return Math.max(baseMag, minMag) * dirSign;
+}
+
 /**
  * Step the car one fixed tick.
  * @param {CarState} car mutated in place and returned
@@ -136,7 +150,8 @@ export function createCarState(x = 0, z = 0, heading = 0) {
  */
 export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   const speed = Math.hypot(car.vx, car.vz);
-  const speedFactor = Math.min(speed / stats.maxSpeed, 1) * Math.sign(car.vz * Math.cos(car.heading) + car.vx * Math.sin(car.heading) || 0);
+  const forwardSpeed = car.vz * Math.cos(car.heading) + car.vx * Math.sin(car.heading);
+  const speedFactor = computeSteerFactor(forwardSpeed, speed, input.throttle, stats.maxSpeed);
 
   // Steering effectiveness grows with speed; reversed when backing up.
   // steer +1 = screen-right = world -x at camera yaw 0 = decreasing heading.
@@ -320,7 +335,7 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
     ? { ...stats, maxSpeed: stats.maxSpeed * OFF_ROAD_SPEED_FACTOR }
     : stats;
   const speed = Math.hypot(car.vf, car.vl);
-  const speedFactor = Math.min(speed / stats.maxSpeed, 1) * Math.sign(car.vf || 0);
+  const speedFactor = computeSteerFactor(car.vf, speed, input.throttle, stats.maxSpeed);
 
   // Rotate the nose in the local tangent plane; velocity keeps its direction
   // until grip acts, generating lateral slip just like flat stepCar.
@@ -432,6 +447,62 @@ export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
   player.pos = exitPositionOnSphere(car, planetRadius);
   player.forward = localFrame(player.pos, car.forward).forward;
   groundPlayer(player);
+}
+
+/**
+ * Project a colliding Car's velocity tangentially along an obstacle's outward
+ * unit normal and deflect a share of the absorbed inward speed along the
+ * tangent so glancing and low-speed unstuck impacts slide free (ticket #79).
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {{ x: number, y: number, z: number }} outNormal unit outward tangent normal at `car.pos`
+ */
+export function slideCarVelocityAlongNormal(car, outNormal) {
+  const carFrame = localFrame(car.pos, car.forward);
+  const vx = carFrame.forward.x * car.vf - carFrame.right.x * car.vl;
+  const vy = carFrame.forward.y * car.vf - carFrame.right.y * car.vl;
+  const vz = carFrame.forward.z * car.vf - carFrame.right.z * car.vl;
+  const vn = vx * outNormal.x + vy * outNormal.y + vz * outNormal.z;
+  if (vn >= 0) return;
+
+  let tx = vx - outNormal.x * vn;
+  let ty = vy - outNormal.y * vn;
+  let tz = vz - outNormal.z * vn;
+  const tanSpeed = Math.hypot(tx, ty, tz);
+  const impactSpeed = -vn;
+
+  if (impactSpeed > 0.05) {
+    let dirX = 0;
+    let dirY = 0;
+    let dirZ = 0;
+    if (tanSpeed > 1e-3) {
+      dirX = tx / tanSpeed;
+      dirY = ty / tanSpeed;
+      dirZ = tz / tanSpeed;
+    } else {
+      const fDotN =
+        carFrame.forward.x * outNormal.x +
+        carFrame.forward.y * outNormal.y +
+        carFrame.forward.z * outNormal.z;
+      const fx = carFrame.forward.x - outNormal.x * fDotN;
+      const fy = carFrame.forward.y - outNormal.y * fDotN;
+      const fz = carFrame.forward.z - outNormal.z * fDotN;
+      const fLen = Math.hypot(fx, fy, fz);
+      if (fLen > 1e-3) {
+        dirX = fx / fLen;
+        dirY = fy / fLen;
+        dirZ = fz / fLen;
+      }
+    }
+    if (dirX !== 0 || dirY !== 0 || dirZ !== 0) {
+      const glanceBoost = impactSpeed * 0.35;
+      tx += dirX * glanceBoost;
+      ty += dirY * glanceBoost;
+      tz += dirZ * glanceBoost;
+    }
+  }
+
+  car.vf = tx * carFrame.forward.x + ty * carFrame.forward.y + tz * carFrame.forward.z;
+  car.vl = -(tx * carFrame.right.x + ty * carFrame.right.y + tz * carFrame.right.z);
 }
 
 /**
