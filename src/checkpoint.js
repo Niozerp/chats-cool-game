@@ -1,0 +1,248 @@
+// Logic layer: Run checkpoint save and resume at Delivery start (ticket #55).
+// Pure, zero three.js or DOM dependencies; storage is injected for headless tests.
+
+import { PLANET_RADIUS } from './sphere.js';
+import { mulberry32 } from './terrain.js';
+import {
+  PICKUP_RADIUS,
+  DELIVERY_FOODS,
+  assignDelivery,
+  restaurantLabel,
+  customerLabel,
+  freshnessDurationForDistance,
+} from './delivery.js';
+
+export const CHECKPOINT_STORAGE_KEY = 'blink-run-checkpoint';
+export const CHECKPOINT_VERSION = 1;
+
+function cloneVec3(v) {
+  if (!v || !Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) {
+    return { x: 0, y: 1, z: 0 };
+  }
+  return { x: Number(v.x), y: Number(v.y), z: Number(v.z) };
+}
+
+function isValidVec3(v) {
+  return Boolean(v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z));
+}
+
+/**
+ * Build a serializable checkpoint snapshot of a Run at the start of a Delivery.
+ * Captures Planet Seed, player, Car, money (Cash & Stars), clock, Delivery,
+ * progression, and Shop state.
+ */
+export function createCheckpointSnapshot({
+  seed,
+  runTime = 0,
+  killedCount = 0,
+  driving = true,
+  player,
+  car,
+  delivery,
+  progression = null,
+  shop = null,
+}) {
+  const cur = delivery?.current ?? null;
+  return {
+    version: CHECKPOINT_VERSION,
+    seed: (Math.trunc(Number(seed)) >>> 0),
+    runTime: Math.max(0, Number(runTime) || 0),
+    killedCount: Math.max(0, Math.trunc(Number(killedCount) || 0)),
+    driving: Boolean(driving),
+    player: {
+      pos: cloneVec3(player?.pos),
+      forward: cloneVec3(player?.forward),
+      hearts: Number(player?.hearts ?? 5),
+      maxHearts: Number(player?.maxHearts ?? 5),
+    },
+    car: {
+      id: String(car?.id ?? 'starter'),
+      pos: cloneVec3(car?.pos),
+      forward: cloneVec3(car?.forward),
+      health: Number(car?.health ?? 100),
+      maxHealth: Number(car?.maxHealth ?? 100),
+      wrecked: Boolean(car?.wrecked),
+    },
+    delivery: {
+      sequence: Math.max(1, Math.trunc(Number(delivery?.sequence) || 1)),
+      completedCount: Math.max(0, Math.trunc(Number(delivery?.completedCount) || 0)),
+      cash: Math.max(0, Number(delivery?.cash) || 0),
+      stars: Math.max(0, Number(delivery?.stars) || 0),
+      xp: Math.max(0, Number(delivery?.xp) || 0),
+      current: cur
+        ? {
+            id: Math.max(1, Math.trunc(Number(cur.id) || 1)),
+            phase: 'pickup',
+            food: cur.food ? { id: cur.food.id, name: cur.food.name, asset: cur.food.asset } : null,
+            restaurantId: cur.restaurant?.id ?? cur.restaurantId ?? null,
+            townId: cur.restaurant?.townId ?? cur.townId ?? null,
+            customerId: cur.customer?.id ?? cur.customerId ?? null,
+            distance: Number(cur.distance) || 0,
+            tip: Number(cur.tip) || 0,
+            freshness: 1,
+            freshnessDuration: Number(cur.freshnessDuration) || 0,
+            dropoffElapsed: 0,
+          }
+        : null,
+    },
+    progression: progression
+      ? {
+          level: Math.max(1, Math.trunc(Number(progression.level) || 1)),
+          xp: Math.max(0, Number(progression.xp) || 0),
+          totalXp: Math.max(0, Number(progression.totalXp) || 0),
+          xpToNext: Math.max(1, Number(progression.xpToNext) || 100),
+          pendingLevels: Math.max(0, Math.trunc(Number(progression.pendingLevels) || 0)),
+          perks: { ...(progression.perks ?? {}) },
+        }
+      : null,
+    shop: shop
+      ? {
+          gunIndex: Math.max(0, Math.trunc(Number(shop.gunIndex) || 0)),
+          gear: {
+            engine: Math.max(0, Math.trunc(Number(shop.gear?.engine) || 0)),
+            tires: Math.max(0, Math.trunc(Number(shop.gear?.tires) || 0)),
+            armor: Math.max(0, Math.trunc(Number(shop.gear?.armor) || 0)),
+            cateringBag: Math.max(0, Math.trunc(Number(shop.gear?.cateringBag) || 0)),
+          },
+        }
+      : null,
+  };
+}
+
+function isValidCheckpoint(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.version !== CHECKPOINT_VERSION) return false;
+  if (!Number.isFinite(data.seed)) return false;
+  if (!Number.isFinite(data.runTime) || data.runTime < 0) return false;
+  if (!isValidVec3(data.player?.pos) || !isValidVec3(data.player?.forward)) return false;
+  if (!isValidVec3(data.car?.pos) || !isValidVec3(data.car?.forward)) return false;
+  if (!data.delivery || typeof data.delivery !== 'object') return false;
+  return true;
+}
+
+/**
+ * Persist a checkpoint snapshot to storage.
+ * @returns {boolean} true if saved
+ */
+export function saveCheckpoint(snapshot, storage = globalThis.localStorage) {
+  if (!isValidCheckpoint(snapshot)) return false;
+  try {
+    if (!storage?.setItem) return false;
+    storage.setItem(CHECKPOINT_STORAGE_KEY, JSON.stringify(snapshot));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Load and validate the saved Run checkpoint, or null when none exists.
+ */
+export function loadCheckpoint(storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem?.(CHECKPOINT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return isValidCheckpoint(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Return true when a valid Run checkpoint is stored and Resume Run should be offered.
+ */
+export function hasCheckpoint(storage = globalThis.localStorage) {
+  return loadCheckpoint(storage) !== null;
+}
+
+/**
+ * Remove any saved Run checkpoint (e.g. when a Run ends).
+ */
+export function clearCheckpoint(storage = globalThis.localStorage) {
+  try {
+    storage?.removeItem?.(CHECKPOINT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/**
+ * Return true when a Delivery step event starts a new Delivery and should
+ * save a checkpoint. Only 'completed' (which immediately assigns the next
+ * Delivery) saves; mid-Delivery events ('pickup', null) never save.
+ */
+export function shouldSaveCheckpointForDeliveryEvent(event) {
+  return event === 'completed';
+}
+
+/**
+ * Reconstruct a live Delivery state from a saved checkpoint and Planet layout.
+ * Always resumes at the start of that Delivery (phase: 'pickup', full Freshness,
+ * not carrying food).
+ */
+export function restoreDeliveryFromCheckpoint(checkpoint, layout, radius = layout?.radius ?? PLANET_RADIUS) {
+  const d = checkpoint.delivery;
+  const sequence = Math.max(1, Math.trunc(Number(d.sequence) || 1));
+  const normalizedSeed = (Math.trunc(Number(checkpoint.seed)) >>> 0);
+  const rand = mulberry32(((normalizedSeed ^ 0x9e3779b9) + sequence * 0x85ebca6b) >>> 0);
+
+  let current = null;
+  const saved = d.current;
+  if (saved && layout?.towns && layout?.customers) {
+    const town = layout.towns.find(
+      (t) => t.restaurant.id === saved.restaurantId || t.id === saved.townId,
+    );
+    const customer = layout.customers.find((c) => c.id === saved.customerId);
+    if (town && customer) {
+      const food = saved.food && saved.food.id
+        ? { id: saved.food.id, name: saved.food.name, asset: saved.food.asset }
+        : DELIVERY_FOODS[0];
+      const distance = Number(saved.distance) || 0;
+      current = {
+        id: Math.max(1, Math.trunc(Number(saved.id) || sequence)),
+        phase: 'pickup',
+        food,
+        restaurant: {
+          id: town.restaurant.id,
+          townId: town.id,
+          isHQ: town.isHQ,
+          name: restaurantLabel(town),
+          pos: town.restaurant.pos,
+          pickupPos: town.restaurant.pickupPos,
+          pickupRadius: town.restaurant.pickupRadius ?? PICKUP_RADIUS,
+        },
+        customer: {
+          id: customer.id,
+          location: customer.location,
+          townId: customer.townId ?? null,
+          name: customerLabel(customer, layout),
+          gatePos: customer.gatePos,
+          doorPos: customer.doorPos,
+          dropOffRadius: customer.dropOffRadius,
+        },
+        distance,
+        tip: Number(saved.tip) || 0,
+        freshness: 1,
+        freshnessDuration: Number(saved.freshnessDuration) || freshnessDurationForDistance(distance),
+        dropoffElapsed: 0,
+      };
+    }
+  }
+
+  if (!current) {
+    current = assignDelivery(layout, rand, { sequence, radius });
+  }
+
+  return {
+    current,
+    carryingFood: false,
+    completedCount: Math.max(0, Math.trunc(Number(d.completedCount) || 0)),
+    cash: Math.max(0, Number(d.cash) || 0),
+    stars: Math.max(0, Number(d.stars) || 0),
+    xp: Math.max(0, Number(d.xp) || 0),
+    lastPayout: null,
+    sequence,
+    _rand: rand,
+  };
+}

@@ -119,6 +119,7 @@ import {
 import {
   createMenuState,
   play,
+  resumeRun,
   leavePlay,
   endRun,
   driveAgain,
@@ -127,6 +128,15 @@ import {
   openShop,
   closeShop,
 } from './menus.js';
+import {
+  createCheckpointSnapshot,
+  saveCheckpoint,
+  loadCheckpoint,
+  hasCheckpoint,
+  clearCheckpoint,
+  shouldSaveCheckpointForDeliveryEvent,
+  restoreDeliveryFromCheckpoint,
+} from './checkpoint.js';
 import { createPlanet, planetDebugLine } from './planet.js';
 import {
   CHUNK_LOAD_RADIUS,
@@ -178,26 +188,60 @@ const gunNameEl = document.getElementById('gun-name');
 const runOverEl = document.getElementById('run-over-screen');
 const runOverSummaryEl = document.getElementById('run-over-summary');
 const leaveEl = document.getElementById('leave-level');
+const resumeRunBtn = document.getElementById('resume-run');
 
 function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
+  if (resumeRunBtn) resumeRunBtn.hidden = menu.screen !== 'title' || !hasCheckpoint();
   if (perkScreenEl) perkScreenEl.hidden = menu.screen !== 'levelUp';
   if (shopScreenEl) shopScreenEl.hidden = menu.screen !== 'shop';
   if (runOverEl) runOverEl.hidden = menu.screen !== 'runOver';
   leaveEl.hidden = menu.screen !== 'playing';
 }
 
-// Play or Drive Again opens a freshly seeded hilly Planet (tickets #43, #50):
-// new Seed per Run, terrain rebuilt, bodies reset at HQ with full Hearts.
+function persistRunCheckpoint() {
+  if (!planet || !deliveryState || !activeCar || !zombieSwarm) return false;
+  const snapshot = createCheckpointSnapshot({
+    seed: planet.seed,
+    runTime: zombieSwarm.runTime,
+    killedCount: zombieSwarm.killedCount,
+    driving,
+    player,
+    car: activeCar,
+    delivery: deliveryState,
+    progression,
+    shop: shopState,
+  });
+  return saveCheckpoint(snapshot);
+}
+
+// Play or Drive Again opens a freshly seeded hilly Planet (tickets #43, #50, #55):
+// new Seed per Run, terrain rebuilt, bodies reset at HQ with full Hearts,
+// and Delivery 1 checkpoint saved immediately.
 function startFreshRun(transition) {
   menu = transition(menu);
   planet = createPlanet({ seed: freshSeed() });
   applyPlanet();
+  persistRunCheckpoint();
   renderMenu();
 }
 
+// Resume Run restores the last Delivery-start checkpoint (ticket #55).
+function resumeSavedRun() {
+  const cp = loadCheckpoint();
+  if (!cp) return false;
+  menu = resumeRun(menu);
+  planet = createPlanet({ seed: cp.seed });
+  applyPlanet(cp);
+  renderMenu();
+  return true;
+}
+
 document.getElementById('play').addEventListener('click', () => startFreshRun(play));
+if (resumeRunBtn) {
+  resumeRunBtn.addEventListener('click', () => resumeSavedRun());
+}
 const driveAgainBtn = document.getElementById('drive-again');
 if (driveAgainBtn) {
   driveAgainBtn.addEventListener('click', () => startFreshRun(driveAgain));
@@ -1792,13 +1836,26 @@ function selectPerk(perkId) {
   return true;
 }
 
-// Reset the seeded hilly Planet and build the initial chunk ring (tickets #43, #45).
-function applyPlanet() {
+// Reset the seeded hilly Planet and build the initial chunk ring (tickets #43, #45, #55).
+// When `checkpoint` is provided, restores the saved Run state at Delivery start.
+function applyPlanet(checkpoint = null) {
   scene.background = new THREE.Color(PLANET_SKY_COLOR);
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
   progression = createProgressionState(planet.seed);
   shopState = createShopState();
+  if (checkpoint?.progression) {
+    progression.level = checkpoint.progression.level;
+    progression.xp = checkpoint.progression.xp;
+    progression.totalXp = checkpoint.progression.totalXp;
+    progression.xpToNext = checkpoint.progression.xpToNext;
+    progression.pendingLevels = checkpoint.progression.pendingLevels;
+    progression.perks = { ...(checkpoint.progression.perks ?? {}) };
+  }
+  if (checkpoint?.shop) {
+    shopState.gunIndex = checkpoint.shop.gunIndex;
+    shopState.gear = { ...shopState.gear, ...(checkpoint.shop.gear ?? {}) };
+  }
   syncEquippedBlasterModel();
   for (const mesh of shotMeshes.values()) scene.remove(mesh);
   shotMeshes.clear();
@@ -1807,12 +1864,38 @@ function applyPlanet() {
   clearWorldFeatures();
   clearCarMeshes();
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
-  deliveryState = createDeliveryState(planet.layout, planet.seed);
+  if (checkpoint) {
+    zombieSwarm.runTime = checkpoint.runTime;
+    zombieSwarm.killedCount = checkpoint.killedCount ?? 0;
+    player.pos = { ...checkpoint.player.pos };
+    player.forward = { ...checkpoint.player.forward };
+    player.maxHearts = checkpoint.player.maxHearts;
+    player.hearts = checkpoint.player.hearts;
+    const matchedCar = cars.find((c) => c.id === checkpoint.car.id) ?? cars[0];
+    if (matchedCar) {
+      activeCar = matchedCar;
+      activeCar.pos = { ...checkpoint.car.pos };
+      activeCar.forward = { ...checkpoint.car.forward };
+      activeCar.health = checkpoint.car.health;
+      activeCar.maxHealth = checkpoint.car.maxHealth;
+      activeCar.wrecked = checkpoint.car.wrecked;
+      activeCar.speed = 0;
+      activeCar.steer = 0;
+    }
+    driving = Boolean(checkpoint.driving);
+    const fwd = driving ? activeCar.forward : player.forward;
+    viewForward = { ...fwd };
+    sunRefForward = { ...fwd };
+    deliveryState = restoreDeliveryFromCheckpoint(checkpoint, planet.layout, planet.radius);
+  } else {
+    deliveryState = createDeliveryState(planet.layout, planet.seed);
+  }
+  const anchorPos = driving ? activeCar.pos : player.pos;
   syncDeliveryMarkers();
-  updateBeaconVisibility(planet.carSpawn.pos, INITIAL_CAMERA_ALTITUDE);
-  syncTerrainChunks(planet.carSpawn.pos, true);
-  syncWorldFeatures(planet.carSpawn.pos);
-  syncCarMeshes(planet.carSpawn.pos);
+  updateBeaconVisibility(anchorPos, INITIAL_CAMERA_ALTITUDE);
+  syncTerrainChunks(anchorPos, true);
+  syncWorldFeatures(anchorPos);
+  syncCarMeshes(anchorPos);
   updateZombieMesh();
   updateCoinMesh();
   updateHud();
@@ -2072,6 +2155,7 @@ function frame(now) {
       particles.spawnSmoke(hpt.x, hpt.y, hpt.z, player.pos);
     }
     if (heartEvent.died) {
+      clearCheckpoint();
       menu = endRun(menu);
       if (runOverSummaryEl) {
         const delivered = deliveryState?.completedCount ?? 0;
@@ -2126,6 +2210,9 @@ function frame(now) {
       syncDeliveryMarkers();
       if (!isPickup && deliveryEvent.payout?.xp) {
         awardXpAndCheckLevelUp(deliveryEvent.payout.xp);
+      }
+      if (shouldSaveCheckpointForDeliveryEvent(deliveryEvent.event)) {
+        persistRunCheckpoint();
       }
     }
     if (driving && menu.screen === 'playing') {

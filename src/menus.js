@@ -77,3 +77,11 @@ export function openShop() {
 export function closeShop() {
   return { screen: 'playing' };
 }
+
+/**
+ * Resuming a saved Run checkpoint from the title screen (ticket #55).
+ * @returns {MenuState}
+ */
+export function resumeRun() {
+  return { screen: 'playing' };
+}
