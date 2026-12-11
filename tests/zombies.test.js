@@ -149,6 +149,20 @@ describe('Spawning, grace period, horizon bias, and Run-time scaling', () => {
     const second = seedCustomerCrowd(swarm, customer);
     expect(second.length).toBe(0);
   });
+
+  it('still seeds a full Customer crowd when the swarm is already at ZOMBIE_CAP', () => {
+    const swarm = createZombieSwarm(21);
+    const farPos = moveOnSphere(origin, { x: 0, y: 0, z: -200 }, PLANET_RADIUS);
+    for (let i = 0; i < ZOMBIE_CAP; i++) spawnZombie(swarm, 'walker', farPos);
+    expect(swarm.zombies.length).toBe(ZOMBIE_CAP);
+    const customer = {
+      id: 'cust-cap',
+      gatePos: moveOnSphere(origin, { x: 0, y: 0, z: 30 }, PLANET_RADIUS),
+    };
+    const seeded = seedCustomerCrowd(swarm, customer);
+    expect(seeded.length).toBeGreaterThanOrEqual(6);
+    expect(swarm.zombies.length).toBe(ZOMBIE_CAP);
+  });
 });
 
 describe('Targeting rules and movement speed', () => {
@@ -252,6 +266,24 @@ describe('Ramming, Gun kills, nearest-target rule, and Radar', () => {
     expect(fastSwarm.zombies.length).toBe(0);
     expect(fastCar.vf).toBeLessThan(14);
     expect(fastCar.vf).toBeGreaterThan(8);
+  });
+
+  it('stops ramming mid-tick once speed loss drops the Car below RAM_MIN_SPEED', () => {
+    const swarm = createZombieSwarm(22);
+    spawnZombie(swarm, 'walker', moveOnSphere(origin, { x: 0, y: 0, z: 0.5 }, PLANET_RADIUS));
+    spawnZombie(swarm, 'walker', moveOnSphere(origin, { x: 0.5, y: 0, z: 0.5 }, PLANET_RADIUS));
+    spawnZombie(swarm, 'walker', moveOnSphere(origin, { x: -0.5, y: 0, z: 0.5 }, PLANET_RADIUS));
+    // Just above RAM_MIN_SPEED: first hit drops speed below 8 m/s.
+    const car = { pos: origin, forward, vf: 8.2, vl: 0 };
+    const res = stepZombies(swarm, 1 / 60, {
+      driving: true,
+      car,
+      playerPos: origin,
+      travelForward: forward,
+    });
+    expect(res.rammed.length).toBe(1);
+    expect(swarm.zombies.length).toBe(2);
+    expect(car.vf).toBeLessThan(RAM_MIN_SPEED);
   });
 
   it('does not ram-kill a Brute even at high speed', () => {

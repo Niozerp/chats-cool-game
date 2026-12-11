@@ -66,6 +66,7 @@ import {
 import {
   ZOMBIE_ASSET,
   ZOMBIE_CAP,
+  ZOMBIE_TYPES,
   RADAR_RANGE,
   createZombieSwarm,
   spawnZombie,
@@ -729,12 +730,6 @@ let deliveryState = null;
 let latestCompass = null;
 let latestRadarBlips = [];
 
-const RADAR_COLORS = {
-  walker: '#4ade80',
-  runner: '#fb7185',
-  brute: '#c084fc',
-};
-
 function renderRadar(blips) {
   if (!radarCtx || !radarCanvasEl) return;
   const w = radarCanvasEl.width;
@@ -755,13 +750,14 @@ function renderRadar(blips) {
   radarCtx.moveTo(cx, cy - r);
   radarCtx.lineTo(cx, cy + r);
   radarCtx.stroke();
-  // Blips for nearby Zombies.
+  // Blips for nearby Zombies (style comes from ZOMBIE_TYPES).
   for (const b of blips) {
+    const spec = ZOMBIE_TYPES[b.type];
     const bx = cx + b.nx * r;
     const by = cy + b.ny * r;
-    radarCtx.fillStyle = RADAR_COLORS[b.type] ?? '#f87171';
+    radarCtx.fillStyle = spec?.radarColor ?? '#f87171';
     radarCtx.beginPath();
-    radarCtx.arc(bx, by, b.type === 'brute' ? 4.2 : 2.8, 0, Math.PI * 2);
+    radarCtx.arc(bx, by, spec?.radarRadius ?? 2.8, 0, Math.PI * 2);
     radarCtx.fill();
   }
   // Center player chevron pointing forward (up).
@@ -1583,26 +1579,39 @@ function frame(now) {
         }
       }
     }
+    const emitZombieHitFeedback = (pos, altitude) => {
+      const pt = terrainSurfacePoint(planet.terrain, pos, altitude);
+      particles.spawnSmoke(pt.x, pt.y, pt.z, pos);
+      sfx.hit();
+    };
+
     stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
       const { hits, remaining } = detectHitsOnSphere(shots, liveTargets);
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
-        const { killed } = applyGunHitsToZombies(zombieSwarm, hits);
-        for (const hit of hits) {
-          const hpt = terrainSurfacePoint(planet.terrain, hit.pos, MUZZLE_HEIGHT);
-          particles.spawnSmoke(hpt.x, hpt.y, hpt.z, hit.pos);
-          sfx.hit();
-        }
-        if (killed.length > 0 && deliveryState) {
-          for (const z of killed) deliveryState.xp += z.xp;
-        }
+        applyGunHitsToZombies(zombieSwarm, hits);
+        for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
       }
     }
 
     // Zombie swarm: endless horizon-biased spawning, Customer crowds, pursuit, ramming (ticket #49).
-    const travelForward = driving ? activeCar.forward : player.forward;
+    // On foot, bias horizon spawns along actual walk direction (not Gun aim, which overwrites player.forward).
+    let travelForward = activeCar.forward;
+    if (!driving) {
+      const camFrame = localFrame(player.pos, viewForward);
+      const walkLen = Math.hypot(cmd.walk.moveX, cmd.walk.moveZ);
+      if (walkLen > 0.05) {
+        travelForward = normalize({
+          x: camFrame.right.x * cmd.walk.moveX + camFrame.forward.x * cmd.walk.moveZ,
+          y: camFrame.right.y * cmd.walk.moveX + camFrame.forward.y * cmd.walk.moveZ,
+          z: camFrame.right.z * cmd.walk.moveX + camFrame.forward.z * cmd.walk.moveZ,
+        });
+      } else {
+        travelForward = camFrame.forward;
+      }
+    }
     const zombieEvents = stepZombies(zombieSwarm, FIXED_DT, {
       driving,
       car: activeCar,
@@ -1612,14 +1621,7 @@ function frame(now) {
       customers: planet.layout?.customers,
       radius: planet.radius,
     });
-    if (zombieEvents.rammed.length > 0) {
-      for (const z of zombieEvents.rammed) {
-        const zpt = terrainSurfacePoint(planet.terrain, z.pos, 0.9);
-        particles.spawnSmoke(zpt.x, zpt.y, zpt.z, z.pos);
-        sfx.hit();
-        if (deliveryState) deliveryState.xp += z.xp;
-      }
-    }
+    for (const z of zombieEvents.rammed) emitZombieHitFeedback(z.pos, 0.9);
 
     // Enter/exit (one-shot action edge): exiting parks the active Car in place;
     // entering picks the nearest Car (Starter or Found Car) within ENTER_RADIUS.
