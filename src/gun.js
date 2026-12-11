@@ -258,6 +258,19 @@ export function tryFireVolleyOnSphere(gun, pos, dir, opts = {}) {
 }
 
 /**
+ * Cancel any queued follow-up burst rounds on `gun` (e.g. when changing Guns
+ * or resetting a Run).
+ * @param {GunState | null | undefined} gun
+ */
+export function resetGunBurst(gun) {
+  if (!gun) return gun;
+  gun.burstRemaining = 0;
+  gun.burstTimer = 0;
+  gun.burstInterval = 0;
+  return gun;
+}
+
+/**
  * Emit queued follow-up rounds for a burst-fire Gun once its burst timer
  * elapses (ticket #81). Returns an array of spawned projectiles (empty if none due).
  */
@@ -396,6 +409,7 @@ function isNonZombieEntity(target) {
  */
 export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRadius = PLANET_RADIUS) {
   const hits = [];
+  const hitDetails = [];
   const remaining = [];
   const splashHits = [];
   const explosions = [];
@@ -418,6 +432,7 @@ export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRa
     }
     if (best) {
       hits.push(best);
+      hitDetails.push({ target: best, damage: s.damage ?? 1, shot: s });
       if ((s.splashRadius ?? 0) > 0) {
         const center = best.pos;
         const splashRadius = s.splashRadius;
@@ -441,5 +456,5 @@ export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRa
       remaining.push(s);
     }
   }
-  return { hits, remaining, splashHits, explosions };
+  return { hits, hitDetails, remaining, splashHits, explosions };
 }

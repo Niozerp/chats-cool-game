@@ -6,6 +6,7 @@ import {
   localFrame,
   advanceOnSphere,
   greatCircleDistance,
+  withinChordDistance,
   tangentDirection,
 } from './sphere.js';
 import { exitCarOnSphere, slideCarVelocityAlongNormal } from './carModel.js';
@@ -187,23 +188,15 @@ function pushCarFromCircle(car, obstaclePos, minDist, planetRadius) {
   return true;
 }
 
-function withinChordDistance(a, b, distMeters, planetRadius) {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  const dz = a.z - b.z;
-  const maxChord = distMeters / planetRadius;
-  return dx * dx + dy * dy + dz * dz <= maxChord * maxChord;
-}
-
 /**
  * Shared solid-obstacle query for Cars and Zombies (tickets #78, #80).
  * Returns circular solid colliders `{ pos, radius, kind }` whose outer edge
  * lies within `maxDist` meters of `pos`.
- * Reads Town buildings/trees, farmhouse trees, any `layout.solidObstacles` or
- * `layout.solidProps` array, plus optional `extraObstacles`.
+ * Reads Town buildings/trees, farmhouse trees, `layout.solidProps`, plus
+ * optional `extraObstacles`.
  * @param {{ x: number, y: number, z: number }} pos
  * @param {number} maxDist meters
- * @param {{ towns?: Array<any>, farmhouses?: Array<any>, solidObstacles?: Array<any>, solidProps?: Array<any> } | null} [layout]
+ * @param {{ towns?: Array<any>, farmhouses?: Array<any>, solidProps?: Array<any> } | null} [layout]
  * @param {Array<{ pos: { x: number, y: number, z: number }, radius: number, kind?: string }> | null} [extraObstacles]
  * @param {number} [planetRadius]
  * @returns {Array<{ pos: { x: number, y: number, z: number }, radius: number, kind: string }>}
@@ -265,7 +258,6 @@ export function querySolidObstacles(
       pushList(farm.trees, TREE_RADIUS, 'tree');
     }
 
-    pushCustomList(layout.solidObstacles);
     pushCustomList(layout.solidProps);
   }
 
@@ -278,7 +270,7 @@ export function querySolidObstacles(
  * trees (Town + farmhouse), and countryside solid props without damaging Car health (tickets #50, #78, #80).
  * Customer houses are already enclosed by Yard collision in src/yard.js.
  * @param {ReturnType<import('./carModel.js').createCarOnSphere>} car
- * @param {{ towns?: Array<any>, farmhouses?: Array<any>, solidObstacles?: Array<any>, solidProps?: Array<any> } | null} layout
+ * @param {{ towns?: Array<any>, farmhouses?: Array<any>, solidProps?: Array<any> } | null} layout
  * @param {number} [planetRadius]
  * @param {Array<{ pos: { x: number, y: number, z: number }, radius: number, kind?: string }> | null} [extraObstacles]
  * @returns {{ collided: boolean, kind: string | null }}

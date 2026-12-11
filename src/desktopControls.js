@@ -4,6 +4,8 @@
 // the mouse cursor raycasts onto the ground for the aim point. No pointer lock
 // and no fire button.
 
+import { bindVisibilityHideReset } from './input.js';
+
 /** Steering ramp rate toward full deflection (1/s). */
 export const STEER_RAMP_UP = 6.0;
 /** Steering ramp rate returning toward neutral or reversing direction (1/s). */
@@ -131,7 +133,6 @@ export function desktopToCommands(state) {
  */
 export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) {
   const held = new Set();
-  const doc = opts.document ?? target?.document ?? globalThis.document ?? null;
 
   const applyKeys = () => {
     const left = held.has('KeyA') || held.has('ArrowLeft');
@@ -161,12 +162,6 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
     applyKeys();
   };
 
-  const onVisibilityChange = () => {
-    if (!doc || doc.hidden !== false || doc.visibilityState === 'hidden') {
-      reset();
-    }
-  };
-
   const pointerMove = (e) => {
     if (e.pointerType && e.pointerType !== 'mouse') return;
     const rect = canvasEl.getBoundingClientRect();
@@ -186,12 +181,7 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
   target.addEventListener('blur', reset);
   target.addEventListener('pointermove', pointerMove);
   target.addEventListener('pointerdown', pointerDown);
-  if (doc && typeof doc.addEventListener === 'function') {
-    doc.addEventListener('visibilitychange', onVisibilityChange);
-  }
-  if (target !== doc && typeof target.addEventListener === 'function') {
-    target.addEventListener('visibilitychange', onVisibilityChange);
-  }
+  const unbindVisibility = bindVisibilityHideReset(target, reset, opts.document);
 
   return {
     reset,
@@ -201,12 +191,7 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
       target.removeEventListener('blur', reset);
       target.removeEventListener('pointermove', pointerMove);
       target.removeEventListener('pointerdown', pointerDown);
-      if (doc && typeof doc.removeEventListener === 'function') {
-        doc.removeEventListener('visibilitychange', onVisibilityChange);
-      }
-      if (target !== doc && typeof target.removeEventListener === 'function') {
-        target.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      unbindVisibility();
     },
   };
 }

@@ -12,6 +12,7 @@ import {
   findNearbyFoundGun,
   swapFoundGun,
   formatFoundGunPrompt,
+  resolveFoundGunAction,
   serializeFoundGunOverrides,
 } from '../src/foundGuns.js';
 import {
@@ -326,5 +327,88 @@ describe('Found Guns checkpoint persistence (ticket #83)', () => {
     );
     const loadedSanitized = loadCheckpoint(storage);
     expect(loadedSanitized.foundGunOverrides).toEqual({ 'found-gun-0': 'sniper' });
+  });
+});
+
+describe('Found Guns breakable clearance and Car exit decision (spec #76 review)', () => {
+  it('guarantees zero overlap between layout.foundGuns and layout.breakableProps across seeds', () => {
+    const seeds = [1, 42, 1337, 9001, 20261211];
+    for (const seed of seeds) {
+      const planet = createPlanet({ seed });
+      const { foundGuns, breakableProps } = planet.layout;
+      expect(foundGuns.length).toBeGreaterThanOrEqual(12);
+      expect(breakableProps.length).toBeGreaterThan(0);
+      for (const fg of foundGuns) {
+        for (const bp of breakableProps) {
+          const dist = greatCircleDistance(fg.pos, bp.pos, planet.radius);
+          expect(dist).toBeGreaterThanOrEqual((bp.radius ?? 0.75) + 2.5 - 1e-6);
+        }
+      }
+    }
+  });
+
+  it('allows exiting a Car on the second Action press beside a Found Gun without trapping the player', () => {
+    const origin = { x: 0, y: 1, z: 0 };
+    const shopState = createShopState(42);
+    const spots = createFoundGunsState([
+      { id: 'fg-1', gunId: 'sniper', initialGunId: 'sniper', pos: origin },
+    ]);
+    const car = { pos: origin, vf: 0, vl: 0, wrecked: false };
+    const nearby = findNearbyFoundGun(spots, { driving: true, car });
+
+    // 1) First Action press while stopped in a Car beside a Found Gun -> Swap.
+    const first = resolveFoundGunAction({
+      driving: true,
+      nearbyFoundGun: nearby,
+      shopState,
+      lastDrivingSwapSpotId: null,
+      backend: 'touch',
+    });
+    expect(first.action).toBe('swap');
+    expect(first.label).toBe('Swap');
+    expect(first.prompt).not.toBeNull();
+
+    // Perform the swap and record the spot swapped while driving.
+    expect(swapFoundGun(spots, shopState, 'fg-1').swapped).toBe(true);
+    let lastDrivingSwapSpotId = 'fg-1';
+
+    // 2) Still stopped in the Car at the same spot -> Action becomes Exit, prompt hidden.
+    const nearbyAfterSwap = findNearbyFoundGun(spots, { driving: true, car });
+    const second = resolveFoundGunAction({
+      driving: true,
+      nearbyFoundGun: nearbyAfterSwap,
+      shopState,
+      lastDrivingSwapSpotId,
+      backend: 'touch',
+    });
+    expect(second.action).toBe('exit');
+    expect(second.label).toBe('Exit');
+    expect(second.prompt).toBeNull();
+    expect(second.nextLastDrivingSwapSpotId).toBe('fg-1');
+
+    // 3) Once the player exits the Car (On foot), they can swap back freely.
+    const onFootNearby = findNearbyFoundGun(spots, { driving: false, player: { pos: origin } });
+    const onFoot = resolveFoundGunAction({
+      driving: false,
+      nearbyFoundGun: onFootNearby,
+      shopState,
+      nearEnterableCar: true,
+      lastDrivingSwapSpotId: null,
+      backend: 'touch',
+    });
+    expect(onFoot.action).toBe('swap');
+    expect(onFoot.label).toBe('Swap');
+    expect(onFoot.prompt?.gunId).toBe('dart');
+
+    // 4) Driving out of range of the swapped Found Gun clears the driving swap lock.
+    const movedAway = resolveFoundGunAction({
+      driving: true,
+      nearbyFoundGun: null,
+      shopState,
+      lastDrivingSwapSpotId,
+      backend: 'touch',
+    });
+    expect(movedAway.action).toBe('exit');
+    expect(movedAway.nextLastDrivingSwapSpotId).toBeNull();
   });
 });

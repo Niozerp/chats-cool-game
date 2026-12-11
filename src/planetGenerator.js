@@ -670,6 +670,7 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     foundCars,
     hqStart,
     countrysideLandmarks,
+    breakableProps,
     foundGunRand,
     radius,
   );
@@ -730,8 +731,9 @@ function isFoundGunSpotClear(pos, towns, roads, customers, foundCars, hqStart, e
   return true;
 }
 
-function buildFoundGuns(towns, roads, customers, foundCars, hqStart, countrysideLandmarks, rand, radius) {
+function buildFoundGuns(towns, roads, customers, foundCars, hqStart, countrysideLandmarks, breakableProps, rand, radius) {
   const paidPool = GUN_CATALOG.filter((g) => g.id !== DEFAULT_GUN_ID).map((g) => g.id);
+  const allBreakables = Array.isArray(breakableProps) ? breakableProps : [];
   let deck = [];
   function nextGunId() {
     if (deck.length === 0) {
@@ -777,7 +779,7 @@ function buildFoundGuns(towns, roads, customers, foundCars, hqStart, countryside
     let chosenPose = null;
     for (const c of ordered) {
       const pose = placeInTown(town.center, frame, c.x, c.z, c.yaw, radius);
-      if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, [], radius)) {
+      if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, allBreakables, radius)) {
         chosenPose = pose;
         break;
       }
@@ -788,7 +790,7 @@ function buildFoundGuns(towns, roads, customers, foundCars, hqStart, countryside
         const ang = (step / 36) * Math.PI * 2;
         const dist = 38 + (step % 3) * 14;
         const pose = placeInTown(town.center, frame, Math.cos(ang) * dist, Math.sin(ang) * dist, ang, radius);
-        if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, [], radius)) {
+        if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, allBreakables, radius)) {
           chosenPose = pose;
           break;
         }
@@ -827,10 +829,10 @@ function buildFoundGuns(towns, roads, customers, foundCars, hqStart, countryside
   for (const landmark of shuffledLandmarks) {
     if (placedLandmarkGuns >= desiredLandmarkGuns) break;
     const lFrame = localFrame(landmark.center, landmark.forward);
-    const props = landmark.props ?? [];
+    const extraObstacles = [...(landmark.props ?? []), ...allBreakables];
     for (const o of landmarkOffsets) {
       const pose = placeInTown(landmark.center, lFrame, o.x, o.z, o.yaw, radius);
-      if (!isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, props, radius)) {
+      if (!isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, extraObstacles, radius)) {
         continue;
       }
       const gunId = nextGunId();

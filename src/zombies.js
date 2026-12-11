@@ -11,6 +11,7 @@ import {
   advanceOnSphere,
   moveOnSphere,
   greatCircleDistance,
+  withinChordDistance,
   tangentDirection,
 } from './sphere.js';
 import { mulberry32 } from './terrain.js';
@@ -114,11 +115,7 @@ function offsetOnSphere(originPos, refForward, angle, dist, radius = PLANET_RADI
 }
 
 function pushZombieFromPoint(z, centerPos, minDist, radius = PLANET_RADIUS) {
-  const dx = z.pos.x - centerPos.x;
-  const dy = z.pos.y - centerPos.y;
-  const dz = z.pos.z - centerPos.z;
-  const maxChord = minDist / radius;
-  if (dx * dx + dy * dy + dz * dz >= maxChord * maxChord) return false;
+  if (!withinChordDistance(z.pos, centerPos, minDist, radius)) return false;
   const dist = greatCircleDistance(centerPos, z.pos, radius);
   if (dist >= minDist) return false;
   const push = minDist - dist + 1e-4;
@@ -546,16 +543,12 @@ export function stepZombies(swarm, dt, ctx) {
 
   const rawYards = ctx.yards ?? ctx.layout?.customers ?? ctx.customers;
   if (swarm.zombies.length > 0 && rawYards && rawYards.length > 0) {
-    const maxYardChord = (despawnDist + YARD_BROADPHASE_RADIUS) / radius;
-    const maxYardChordSq = maxYardChord * maxYardChord;
+    const yardQueryDist = despawnDist + YARD_BROADPHASE_RADIUS;
     const nearbyYards = [];
     for (let i = 0; i < rawYards.length; i++) {
       const y = rawYards[i];
       if (!y || !y.center || typeof y.halfWidth !== 'number') continue;
-      const dx = y.center.x - focusPos.x;
-      const dy = y.center.y - focusPos.y;
-      const dz = y.center.z - focusPos.z;
-      if (dx * dx + dy * dy + dz * dz <= maxYardChordSq) {
+      if (withinChordDistance(y.center, focusPos, yardQueryDist, radius)) {
         nearbyYards.push(y);
       }
     }
@@ -573,8 +566,12 @@ export function stepZombies(swarm, dt, ctx) {
 
 /**
  * Apply Gun projectile hits to Zombies, removing any whose health reaches 0.
+ * Accepts either Zombie objects or `{ target, damage }` entries so per-shot
+ * damage is respected. Already-dead Zombies (`health <= 0`) are skipped so a
+ * direct hit + splash blast in the same tick can never double-kill or reward
+ * a Zombie twice.
  * @param {ReturnType<typeof createZombieSwarm>} swarm
- * @param {Array<{ id: number, health: number }>} hitZombies
+ * @param {Array<{ id: number, health: number } | { target: { id: number, health: number }, damage?: number }>} hitZombies
  * @param {number} [damage]
  * @returns {{ killed: object[] }}
  */
@@ -582,9 +579,13 @@ export function applyGunHitsToZombies(swarm, hitZombies, damage = GUN_BASE_DAMAG
   if (!hitZombies || hitZombies.length === 0) return { killed: [] };
   const deadIds = new Set();
   const killed = [];
-  for (const z of hitZombies) {
-    if (deadIds.has(z.id)) continue;
-    z.health -= damage;
+  for (const entry of hitZombies) {
+    if (!entry) continue;
+    const isDetail = entry.target && typeof entry.target === 'object';
+    const z = isDetail ? entry.target : entry;
+    if (!z || z.health <= 0 || deadIds.has(z.id)) continue;
+    const hitDamage = isDetail && Number.isFinite(entry.damage) ? entry.damage : damage;
+    z.health -= hitDamage;
     if (z.health <= 0) {
       deadIds.add(z.id);
       killed.push(z);

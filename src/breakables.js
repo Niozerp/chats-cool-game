@@ -2,7 +2,7 @@
 // Car impact shatter detection, minimal slowdown, cleared state, and crate Cash drops
 // (ticket #82). Pure, zero three.js or DOM dependencies.
 
-import { PLANET_RADIUS, greatCircleDistance } from './sphere.js';
+import { PLANET_RADIUS, greatCircleDistance, withinChordDistance } from './sphere.js';
 import { mulberry32 } from './terrain.js';
 import { spawnCoin } from './progression.js';
 
@@ -72,14 +72,6 @@ export const BREAKABLE_PROP_SPECS = {
     canDropCoin: false,
   },
 };
-
-function withinChordDistance(a, b, distMeters, planetRadius) {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  const dz = a.z - b.z;
-  const maxChord = distMeters / planetRadius;
-  return dx * dx + dy * dy + dz * dz <= maxChord * maxChord;
-}
 
 /**
  * Create per-Run breakable prop state.

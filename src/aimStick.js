@@ -6,6 +6,8 @@
 // the movement stick. Visual placement is delegated via callbacks so the
 // stick math stays headless-testable.
 
+import { bindVisibilityHideReset } from './input.js';
+
 /** Deflection at or above which the aim stick fires. Below it: aim only. */
 export const AIM_FIRE_DEADZONE = 0.25;
 
@@ -21,7 +23,6 @@ export const AIM_FIRE_DEADZONE = 0.25;
  */
 export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
   const radius = opts.radius ?? 50;
-  const doc = opts.document ?? target?.document ?? globalThis.document ?? null;
   let pointerId = null;
 
   const setFromPoint = (clientX, clientY) => {
@@ -76,11 +77,6 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
     if (pointerId === null || (e.pointerId ?? pointerId) !== pointerId) return;
     reset();
   };
-  const onVisibilityChange = () => {
-    if (!doc || doc.hidden !== false || doc.visibilityState === 'hidden') {
-      reset();
-    }
-  };
 
   zoneEl.addEventListener('pointerdown', down);
   zoneEl.addEventListener('lostpointercapture', up);
@@ -88,12 +84,7 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
   target.addEventListener('blur', reset);
-  if (doc && typeof doc.addEventListener === 'function') {
-    doc.addEventListener('visibilitychange', onVisibilityChange);
-  }
-  if (target !== doc && typeof target.addEventListener === 'function') {
-    target.addEventListener('visibilitychange', onVisibilityChange);
-  }
+  const unbindVisibility = bindVisibilityHideReset(target, reset, opts.document);
   return {
     reset,
     dispose() {
@@ -103,12 +94,7 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
       target.removeEventListener('blur', reset);
-      if (doc && typeof doc.removeEventListener === 'function') {
-        doc.removeEventListener('visibilitychange', onVisibilityChange);
-      }
-      if (target !== doc && typeof target.removeEventListener === 'function') {
-        target.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      unbindVisibility();
       reset();
     },
   };

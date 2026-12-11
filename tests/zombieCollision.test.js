@@ -242,7 +242,7 @@ describe('Zombie solid collision boundaries and Heart-hit pushback (ticket #78)'
 
     const rockCar = createCarOnSphere(moveOnSphere(rockPos, { x: 0, y: 0, z: -1.0 }, PLANET_RADIUS), FORWARD);
     rockCar.vf = 10;
-    const rockCarHit = resolveCarObstacleCollision(rockCar, { solidObstacles: [rock] }, PLANET_RADIUS);
+    const rockCarHit = resolveCarObstacleCollision(rockCar, { solidProps: [rock] }, PLANET_RADIUS);
     expect(rockCarHit.collided).toBe(true);
     expect(rockCarHit.kind).toBe('rock');
 

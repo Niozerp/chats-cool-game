@@ -3,6 +3,8 @@
 // into the same TouchInputState; action and jump buttons set one-shot flags.
 // Pointer identity keeps multi-touch safe next to the aim stick.
 
+import { bindVisibilityHideReset } from './input.js';
+
 /**
  * @typedef {{
  *   moveX: number,
@@ -86,7 +88,6 @@ export function touchToCommands(state) {
  */
 export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   const radius = 50; // px of stick travel treated as full deflection
-  const doc = opts.document ?? target?.document ?? globalThis.document ?? null;
   let pointerId = null;
 
   const setFromPoint = (clientX, clientY) => {
@@ -130,11 +131,6 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
       reset();
     }
   };
-  const onVisibilityChange = () => {
-    if (!doc || doc.hidden !== false || doc.visibilityState === 'hidden') {
-      reset();
-    }
-  };
 
   stickEl.addEventListener('pointerdown', down);
   stickEl.addEventListener('lostpointercapture', up);
@@ -142,12 +138,7 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
   target.addEventListener('blur', reset);
-  if (doc && typeof doc.addEventListener === 'function') {
-    doc.addEventListener('visibilitychange', onVisibilityChange);
-  }
-  if (target !== doc && typeof target.addEventListener === 'function') {
-    target.addEventListener('visibilitychange', onVisibilityChange);
-  }
+  const unbindVisibility = bindVisibilityHideReset(target, reset, opts.document);
   return {
     reset,
     dispose() {
@@ -157,12 +148,7 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
       target.removeEventListener('blur', reset);
-      if (doc && typeof doc.removeEventListener === 'function') {
-        doc.removeEventListener('visibilitychange', onVisibilityChange);
-      }
-      if (target !== doc && typeof target.removeEventListener === 'function') {
-        target.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      unbindVisibility();
       reset();
     },
   };
@@ -178,7 +164,6 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
  * @returns {{ reset: Function, dispose: Function }}
  */
 export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opts = {}) {
-  const doc = opts.document ?? target?.document ?? globalThis.document ?? null;
   let pointerId = null;
 
   const release = () => {
@@ -208,23 +193,12 @@ export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opt
     release();
   };
 
-  const onVisibilityChange = () => {
-    if (!doc || doc.hidden !== false || doc.visibilityState === 'hidden') {
-      release();
-    }
-  };
-
   buttonEl.addEventListener('pointerdown', down);
   buttonEl.addEventListener('lostpointercapture', up);
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
   target.addEventListener('blur', release);
-  if (doc && typeof doc.addEventListener === 'function') {
-    doc.addEventListener('visibilitychange', onVisibilityChange);
-  }
-  if (target !== doc && typeof target.addEventListener === 'function') {
-    target.addEventListener('visibilitychange', onVisibilityChange);
-  }
+  const unbindVisibility = bindVisibilityHideReset(target, release, opts.document);
   return {
     reset: release,
     dispose() {
@@ -233,12 +207,7 @@ export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opt
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
       target.removeEventListener('blur', release);
-      if (doc && typeof doc.removeEventListener === 'function') {
-        doc.removeEventListener('visibilitychange', onVisibilityChange);
-      }
-      if (target !== doc && typeof target.removeEventListener === 'function') {
-        target.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      unbindVisibility();
       release();
     },
   };

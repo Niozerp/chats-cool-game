@@ -158,6 +158,80 @@ export function formatFoundGunPrompt(nearby, shopState, opts = {}) {
 }
 
 /**
+ * Pure decision helper for the contextual Action button/key when near a Found Gun
+ * and/or inside/beside a Car.
+ *
+ * Prevents an endless swap loop while stopped in a Car beside a Found Gun:
+ * the first Action press swaps and records `lastDrivingSwapSpotId`; a second
+ * press at that same spot while still in the Car exits the Car instead (and
+ * updates the HUD label to `Exit` while hiding the swap prompt). Moving out of
+ * that Found Gun's range or exiting the Car clears `lastDrivingSwapSpotId` so
+ * the player can swap back freely On foot or on a later visit.
+ *
+ * @param {{
+ *   driving: boolean,
+ *   nearbyFoundGun: ReturnType<typeof findNearbyFoundGun>,
+ *   shopState: ReturnType<import('./shop.js').createShopState> | null,
+ *   nearEnterableCar?: boolean,
+ *   lastDrivingSwapSpotId?: string | null,
+ *   backend?: 'desktop' | 'touch',
+ * }} ctx
+ * @returns {{
+ *   action: 'swap' | 'exit' | 'enter' | 'none',
+ *   label: 'Swap' | 'Exit' | 'Enter' | '',
+ *   prompt: ReturnType<typeof formatFoundGunPrompt>,
+ *   nextLastDrivingSwapSpotId: string | null,
+ * }}
+ */
+export function resolveFoundGunAction({
+  driving,
+  nearbyFoundGun,
+  shopState,
+  nearEnterableCar = false,
+  lastDrivingSwapSpotId = null,
+  backend = 'touch',
+}) {
+  const spotId = nearbyFoundGun?.spot?.id ?? null;
+  const activeDrivingLock = driving && lastDrivingSwapSpotId && spotId === lastDrivingSwapSpotId
+    ? lastDrivingSwapSpotId
+    : null;
+  const prompt = activeDrivingLock
+    ? null
+    : formatFoundGunPrompt(nearbyFoundGun, shopState, { backend });
+
+  if (prompt) {
+    return {
+      action: 'swap',
+      label: 'Swap',
+      prompt,
+      nextLastDrivingSwapSpotId: activeDrivingLock,
+    };
+  }
+  if (driving) {
+    return {
+      action: 'exit',
+      label: 'Exit',
+      prompt: null,
+      nextLastDrivingSwapSpotId: activeDrivingLock,
+    };
+  }
+  if (nearEnterableCar) {
+    return {
+      action: 'enter',
+      label: 'Enter',
+      prompt: null,
+      nextLastDrivingSwapSpotId: null,
+    };
+  }
+  return {
+    action: 'none',
+    label: '',
+    prompt: null,
+    nextLastDrivingSwapSpotId: null,
+  };
+}
+
+/**
  * Serialize only the Found Gun spots whose current `gunId` differs from their
  * initial deterministic `initialGunId`, as a compact `{ [spotId]: gunId }` map.
  * @param {ReturnType<typeof createFoundGunsState> | Record<string, string> | null} foundGuns

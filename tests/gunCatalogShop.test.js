@@ -18,6 +18,7 @@ import {
   createGunState,
   stepGun,
   tryFireVolleyOnSphere,
+  resetGunBurst,
   stepGunBurstOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
@@ -259,6 +260,58 @@ describe('gunId Shop state and seeded Town Gun Shop stock (ticket #81)', () => {
     // Subsequent offers exclude the newly equipped Gun
     const nextOffers = getShopOffers(shop, wallet.cash, { seed: 777 });
     expect(nextOffers.some((o) => o.key === target.key)).toBe(false);
+  });
+
+  it('keeps remaining Town Gun stock stable without reshuffling when buying or swapping Guns', () => {
+    for (let t = 0; t < 6; t++) {
+      const townId = `town-${t}`;
+      const baseStock = getTownGunStock(townId, 2026, DEFAULT_GUN_ID);
+      const baseIds = baseStock.map((g) => g.id);
+
+      // Buying/equipping one stocked Gun keeps all other initially stocked Guns in the Town's stock.
+      const boughtId = baseIds[0];
+      const afterBuyIds = getTownGunStock(townId, 2026, boughtId).map((g) => g.id);
+      expect(afterBuyIds).not.toContain(boughtId);
+      for (const remainingId of baseIds.slice(1)) {
+        expect(afterBuyIds).toContain(remainingId);
+      }
+
+      // Equipping a Gun that is NOT in this Town's stock leaves the Town's stock identical.
+      const unstocked = GUN_CATALOG.find((g) => g.price > 0 && !baseIds.includes(g.id));
+      expect(getTownGunStock(townId, 2026, unstocked.id).map((g) => g.id)).toEqual(baseIds);
+    }
+  });
+
+  it('cancels remaining burst rounds when resetGunBurst is called mid-burst on Gun change', () => {
+    const burstGun = getGunById('burst');
+    const gun = createGunState();
+    const first = tryFireVolleyOnSphere(gun, NORTH, FORWARD, {
+      cooldown: burstGun.cooldown,
+      burstCount: burstGun.burstCount,
+      burstInterval: burstGun.burstInterval,
+      speed: burstGun.speed,
+      range: burstGun.range,
+      damage: burstGun.damage,
+      planetRadius: PLANET_RADIUS,
+    });
+    expect(first.length).toBe(1);
+    expect(gun.burstRemaining).toBe(2);
+
+    // Swap Guns mid-burst: pending burst rounds are cancelled.
+    resetGunBurst(gun);
+    expect(gun.burstRemaining).toBe(0);
+    expect(gun.burstTimer).toBe(0);
+
+    for (let i = 0; i < 10; i++) {
+      stepGun(gun, 0.02);
+      const followUp = stepGunBurstOnSphere(gun, NORTH, FORWARD, {
+        speed: burstGun.speed,
+        range: burstGun.range,
+        damage: burstGun.damage,
+        planetRadius: PLANET_RADIUS,
+      });
+      expect(followUp.length).toBe(0);
+    }
   });
 });
 

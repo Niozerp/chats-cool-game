@@ -84,6 +84,7 @@ import {
   createGunState,
   stepGun,
   tryFireVolleyOnSphere,
+  resetGunBurst,
   stepGunBurstOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
@@ -135,6 +136,7 @@ import {
   findNearbyFoundGun,
   swapFoundGun,
   formatFoundGunPrompt,
+  resolveFoundGunAction,
 } from './foundGuns.js';
 import {
   getGarageOffers,
@@ -1482,7 +1484,7 @@ function hideBreakableProp(propId) {
   breakableInstanceSlots.delete(propId);
 }
 
-function addInstancedPropsToGroup(group, propItems, slotMap = null) {
+function addInstancedPropsToGroup(group, propItems, slotMap = null, { castShadow = true } = {}) {
   const byAsset = new Map();
   for (const p of propItems) {
     let list = byAsset.get(p.asset);
@@ -1509,7 +1511,7 @@ function addInstancedPropsToGroup(group, propItems, slotMap = null) {
     }
     for (const part of parts) {
       const imesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
-      imesh.castShadow = true;
+      imesh.castShadow = castShadow;
       imesh.receiveShadow = true;
       for (let i = 0; i < matrices.length; i++) {
         imesh.setMatrixAt(i, matrices[i]);
@@ -1726,7 +1728,9 @@ function syncWorldFeatures(focusPos) {
         streamedCountrysideEntry = { group, instancedCount };
         if (visibleBreakables.length > 0) {
           const bGroup = new THREE.Group();
-          const bCount = addInstancedPropsToGroup(bGroup, visibleBreakables, breakableInstanceSlots);
+          const bCount = addInstancedPropsToGroup(bGroup, visibleBreakables, breakableInstanceSlots, {
+            castShadow: false,
+          });
           worldFeaturesGroup.add(bGroup);
           streamedBreakablesEntry = { group: bGroup, instancedCount: bCount };
         }
@@ -2159,6 +2163,7 @@ function renderPerkModal() {
 
 let shopState = createShopState();
 let foundGunsState = [];
+let lastDrivingSwapSpotId = null;
 const blasterPrototypes = new Map();
 let foundGunPedestalProto = null;
 const foundGunMeshes = new Map(); // spotId -> { group, pedestalHolder, blasterHolder, haloRing, gunId, hasPedestal }
@@ -2422,6 +2427,7 @@ function purchaseShopOffer(offerKey) {
   });
   if (!result.bought) return result;
   if (result.kind === 'gun') {
+    resetGunBurst(gun);
     syncEquippedBlasterModel();
   } else if (result.kind === 'gear' && result.id === 'armor') {
     applyImmediatePerkEffects();
@@ -2520,6 +2526,8 @@ function applyPlanet(checkpoint = null) {
     shopState.gunId = resolveGunId(checkpoint.shop);
     shopState.gear = { ...shopState.gear, ...(checkpoint.shop.gear ?? {}) };
   }
+  resetGunBurst(gun);
+  lastDrivingSwapSpotId = null;
   syncEquippedBlasterModel();
   for (const mesh of shotMeshes.values()) scene.remove(mesh);
   shotMeshes.clear();
@@ -2795,7 +2803,7 @@ function frame(now) {
 
     stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
-      const { hits, remaining, splashHits, explosions } = detectHitsOnSphere(
+      const { hits, hitDetails, remaining, splashHits, explosions } = detectHitsOnSphere(
         shots,
         liveTargets,
         undefined,
@@ -2805,16 +2813,22 @@ function frame(now) {
         shots.length = 0;
         shots.push(...remaining);
         const damageMult = GUN_BASE_DAMAGE * perkMods.gunDamageMultiplier * passiveMods.gunDamageMultiplier;
+        const directEntries = hitDetails.map((hd) => ({
+          target: hd.target,
+          damage: (hd.damage ?? equippedGun.damage) * damageMult,
+        }));
         const { killed } = applyGunHitsToZombies(
           zombieSwarm,
-          hits,
+          directEntries,
           equippedGun.damage * damageMult,
         );
         for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
         if (splashHits.length > 0) {
-          const splashTargets = splashHits.map((sh) => sh.target);
-          const splashDmg = (splashHits[0].damage ?? equippedGun.splashDamage ?? equippedGun.damage) * damageMult;
-          const splashRes = applyGunHitsToZombies(zombieSwarm, splashTargets, splashDmg);
+          const splashEntries = splashHits.map((sh) => ({
+            target: sh.target,
+            damage: (sh.damage ?? equippedGun.splashDamage ?? equippedGun.damage) * damageMult,
+          }));
+          const splashRes = applyGunHitsToZombies(zombieSwarm, splashEntries);
           killed.push(...splashRes.killed);
           for (const sh of splashHits) emitZombieHitFeedback(sh.target.pos, MUZZLE_HEIGHT);
         }
@@ -2910,7 +2924,8 @@ function frame(now) {
     }
 
     // Action button (one-shot edge): Found Gun swap takes precedence when On foot
-    // or stopped beside a Found Gun in a Car (ticket #83); otherwise enter/exit Car.
+    // or on the first press while stopped beside a Found Gun in a Car (ticket #83);
+    // a second press at that same spot while still in the Car exits the Car instead.
     if (cmd.action) {
       backend.clearAction();
       const nearbyFoundGun = findNearbyFoundGun(
@@ -2918,11 +2933,23 @@ function frame(now) {
         { driving, player, car: activeCar },
         { planetRadius: planet.radius },
       );
-      const swappableFoundGun = nearbyFoundGun
-        && Boolean(formatFoundGunPrompt(nearbyFoundGun, shopState, { backend: activeBackend }));
-      if (swappableFoundGun) {
+      const nearEnterableCar = !driving
+        ? findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius)
+        : null;
+      const decision = resolveFoundGunAction({
+        driving,
+        nearbyFoundGun,
+        shopState,
+        nearEnterableCar: Boolean(nearEnterableCar),
+        lastDrivingSwapSpotId,
+        backend: activeBackend,
+      });
+      lastDrivingSwapSpotId = decision.nextLastDrivingSwapSpotId;
+      if (decision.action === 'swap' && nearbyFoundGun) {
         const swapRes = swapFoundGun(foundGunsState, shopState, nearbyFoundGun.spot.id);
         if (swapRes.swapped) {
+          resetGunBurst(gun);
+          if (driving) lastDrivingSwapSpotId = nearbyFoundGun.spot.id;
           syncEquippedBlasterModel();
           const entry = foundGunMeshes.get(nearbyFoundGun.spot.id);
           if (entry) refreshFoundGunVisual(entry, nearbyFoundGun.spot);
@@ -2931,15 +2958,16 @@ function frame(now) {
           particles.spawnSparkle(pt.x, pt.y, pt.z, nearbyFoundGun.spot.pos, 0xfbbf24, 8);
           updateHud();
         }
-      } else if (driving) {
+      } else if (decision.action === 'exit') {
         exitCarOnSphere(player, activeCar, planet.radius);
         resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
         driving = false;
-      } else {
-        const nearby = findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius);
-        if (nearby && tryEnterCarOnSphere(player, nearby, planet.radius)) {
-          activeCar = nearby;
+        lastDrivingSwapSpotId = null;
+      } else if (decision.action === 'enter' && nearEnterableCar) {
+        if (tryEnterCarOnSphere(player, nearEnterableCar, planet.radius)) {
+          activeCar = nearEnterableCar;
           driving = true;
+          lastDrivingSwapSpotId = null;
         }
       }
     }
@@ -2994,15 +3022,26 @@ function frame(now) {
   const nearbyFoundGun = menu.screen === 'playing'
     ? findNearbyFoundGun(foundGunsState, { driving, player, car: activeCar }, { planetRadius: planet.radius })
     : null;
-  const foundGunPrompt = formatFoundGunPrompt(nearbyFoundGun, shopState, { backend: activeBackend });
   const nearEnterableCar = Boolean(findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius));
+  const actionDecision = resolveFoundGunAction({
+    driving,
+    nearbyFoundGun,
+    shopState,
+    nearEnterableCar,
+    lastDrivingSwapSpotId,
+    backend: activeBackend,
+  });
+  if (menu.screen === 'playing') {
+    lastDrivingSwapSpotId = actionDecision.nextLastDrivingSwapSpotId;
+  }
+  const foundGunPrompt = actionDecision.prompt;
 
   // Contextual Action button: visible on Touch when it can swap a Found Gun or enter/exit a Car.
   actionEl.style.display =
-    backend.showActionButton && (Boolean(foundGunPrompt) || driving || nearEnterableCar)
+    backend.showActionButton && actionDecision.action !== 'none'
       ? 'block'
       : 'none';
-  actionEl.textContent = foundGunPrompt ? 'Swap' : (driving ? 'Exit' : 'Enter');
+  actionEl.textContent = actionDecision.label || (driving ? 'Exit' : 'Enter');
 
   if (foundGunPromptEl) {
     if (foundGunPrompt) {

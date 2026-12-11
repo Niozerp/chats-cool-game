@@ -120,6 +120,16 @@ export function saveControlsSetting(mode, storage = globalThis.localStorage) {
   }
 }
 
+function transitionAndResetInactive(selector, nextFn, resetters) {
+  const prev = activeBackend(selector);
+  const next = nextFn();
+  if (next !== prev) {
+    resetters?.[prev]?.();
+    return { active: next, switched: true, cleared: prev };
+  }
+  return { active: next, switched: false, cleared: null };
+}
+
 /**
  * Record real input activity and, if the active Input backend changed, reset
  * stale state on the newly inactive backend without disturbing the active one
@@ -130,13 +140,7 @@ export function saveControlsSetting(mode, storage = globalThis.localStorage) {
  * @returns {{ active: 'touch' | 'desktop', switched: boolean, cleared: 'touch' | 'desktop' | null }}
  */
 export function recordInputAndResetInactive(selector, kind, resetters = {}) {
-  const prev = activeBackend(selector);
-  const next = recordInput(selector, kind);
-  if (next !== prev) {
-    resetters?.[prev]?.();
-    return { active: next, switched: true, cleared: prev };
-  }
-  return { active: next, switched: false, cleared: null };
+  return transitionAndResetInactive(selector, () => recordInput(selector, kind), resetters);
 }
 
 /**
@@ -148,13 +152,38 @@ export function recordInputAndResetInactive(selector, kind, resetters = {}) {
  * @returns {{ active: 'touch' | 'desktop', switched: boolean, cleared: 'touch' | 'desktop' | null }}
  */
 export function setControlsSettingAndResetInactive(selector, mode, resetters = {}) {
-  const prev = activeBackend(selector);
-  const next = setControlsSetting(selector, mode);
-  if (next !== prev) {
-    resetters?.[prev]?.();
-    return { active: next, switched: true, cleared: prev };
+  return transitionAndResetInactive(selector, () => setControlsSetting(selector, mode), resetters);
+}
+
+/**
+ * Bind `visibilitychange` listeners on `doc` (and `target` if distinct) so
+ * `onReset` fires whenever the page becomes hidden. Returns an unbind function.
+ * @param {{ addEventListener?: Function, removeEventListener?: Function, document?: any } | null} target
+ * @param {Function} onReset
+ * @param {any} [docOverride]
+ * @returns {() => void}
+ */
+export function bindVisibilityHideReset(target, onReset, docOverride = null) {
+  const doc = docOverride ?? target?.document ?? globalThis.document ?? null;
+  const onVisibilityChange = () => {
+    if (!doc || doc.hidden !== false || doc.visibilityState === 'hidden') {
+      onReset();
+    }
+  };
+  if (doc && typeof doc.addEventListener === 'function') {
+    doc.addEventListener('visibilitychange', onVisibilityChange);
   }
-  return { active: next, switched: false, cleared: null };
+  if (target && target !== doc && typeof target.addEventListener === 'function') {
+    target.addEventListener('visibilitychange', onVisibilityChange);
+  }
+  return () => {
+    if (doc && typeof doc.removeEventListener === 'function') {
+      doc.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (target && target !== doc && typeof target.removeEventListener === 'function') {
+      target.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+  };
 }
 
 /**

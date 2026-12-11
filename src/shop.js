@@ -68,7 +68,7 @@ export const GUN_CATALOG = [
     range: 68,
     rangeMultiplier: 68 / 60,
     damage: 1,
-    description: 'Fires crisp 3-round bursts',
+    description: 'Crisp 3-shot burst blaster',
   },
   {
     id: 'scatter',
@@ -86,7 +86,7 @@ export const GUN_CATALOG = [
     range: 33,
     rangeMultiplier: 0.55,
     damage: 1,
-    description: 'Short-range 5-shot spread',
+    description: 'Short-range 5-shot spread blaster',
   },
   {
     id: 'twin',
@@ -114,7 +114,7 @@ export const GUN_CATALOG = [
     tier: 2,
     price: 600,
     mechanic: 'rapid-smg',
-    trait: 'High-rate sprayer',
+    trait: 'High-rate blaster',
     cooldown: 0.075,
     projectiles: 1,
     spreadRad: 0.1,
@@ -124,7 +124,7 @@ export const GUN_CATALOG = [
     range: 48,
     rangeMultiplier: 0.8,
     damage: 0.75,
-    description: 'High-rate close-quarters SMG',
+    description: 'High-rate close-quarters blaster',
   },
   {
     id: 'heavy',
@@ -160,7 +160,7 @@ export const GUN_CATALOG = [
     range: 110,
     rangeMultiplier: 110 / 60,
     damage: 4,
-    description: 'Long-range high-velocity rifle',
+    description: 'Long-range high-velocity blaster',
   },
   {
     id: 'splash',
@@ -180,7 +180,7 @@ export const GUN_CATALOG = [
     damage: 2.5,
     splashRadius: 5.5,
     splashDamage: 2.0,
-    description: 'Explosive Zombie-only blast launcher',
+    description: 'Zombie-only splash-blast launcher',
   },
   {
     id: 'chaingun',
@@ -189,7 +189,7 @@ export const GUN_CATALOG = [
     tier: 3,
     price: 1800,
     mechanic: 'chaingun',
-    trait: 'Rotary bullet hose',
+    trait: 'Rotary rapid blaster',
     cooldown: 0.055,
     projectiles: 1,
     spreadRad: 0.12,
@@ -199,7 +199,7 @@ export const GUN_CATALOG = [
     range: 64,
     rangeMultiplier: 64 / 60,
     damage: 0.85,
-    description: 'Relentless rotary bullet hose',
+    description: 'Relentless rotary rapid-fire blaster',
   },
 ];
 
@@ -336,15 +336,18 @@ function hashTownSeed(townId, seed = 0) {
 export function getTownGunStock(townId, seed = 0, equippedGunId = DEFAULT_GUN_ID) {
   const rand = mulberry32(hashTownSeed(townId, seed));
   const count = rand() < 0.5 ? 2 : 3;
-  const pool = GUN_CATALOG.filter((g) => g.price > 0 && g.id !== equippedGunId);
-  // Deterministic Fisher-Yates shuffle on a copy
+  const pool = GUN_CATALOG.filter((g) => g.price > 0);
+  // Deterministic Fisher-Yates shuffle on the full non-starter pool before
+  // filtering out `equippedGunId` so buying or swapping a Gun never reshuffles
+  // the Town's remaining stock.
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     const tmp = pool[i];
     pool[i] = pool[j];
     pool[j] = tmp;
   }
-  return pool.slice(0, Math.min(count, pool.length)).sort((a, b) => a.price - b.price);
+  const filtered = pool.filter((g) => g.id !== equippedGunId);
+  return filtered.slice(0, Math.min(count, filtered.length)).sort((a, b) => a.price - b.price);
 }
 
 /**
