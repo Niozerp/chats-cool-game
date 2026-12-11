@@ -22,7 +22,7 @@ import {
   stepDesktopState,
   desktopToCommands,
 } from './desktopControls.js';
-import { resetPlayerHearts, createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
+import { HEARTS_MAX, resetPlayerHearts, createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
 import {
   BASE_CAR_STATS,
   ENTER_RADIUS,
@@ -67,6 +67,7 @@ import {
   ZOMBIE_ASSET,
   ZOMBIE_CAP,
   ZOMBIE_TYPES,
+  GUN_BASE_DAMAGE,
   RADAR_RANGE,
   createZombieSwarm,
   spawnZombie,
@@ -78,7 +79,7 @@ import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
   stepGun,
-  tryFireOnSphere,
+  tryFireVolleyOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
 } from './gun.js';
@@ -88,7 +89,30 @@ import {
   resolveCarObstacleCollision,
   formatHealthHud,
 } from './survival.js';
-import { createMenuState, play, leavePlay, endRun, driveAgain } from './menus.js';
+import {
+  COIN_ASSET,
+  COIN_MAX_COUNT,
+  createProgressionState,
+  addXp,
+  choosePerk,
+  getPerkModifiers,
+  applyCarSpeedPerk,
+  applyCarHealthPerk,
+  applyExtraHeartPerk,
+  xpForZombieKill,
+  maybeDropCoin,
+  collectCoins,
+  formatLevelHud,
+} from './progression.js';
+import {
+  createMenuState,
+  play,
+  leavePlay,
+  endRun,
+  driveAgain,
+  openLevelUp,
+  closeLevelUp,
+} from './menus.js';
 import { createPlanet, planetDebugLine } from './planet.js';
 import {
   CHUNK_LOAD_RADIUS,
@@ -129,6 +153,9 @@ let planet = createPlanet({ seed: freshSeed() });
 // the test plain is being played.
 let menu = createMenuState();
 const titleEl = document.getElementById('title-screen');
+const perkScreenEl = document.getElementById('perk-screen');
+const perkTitleEl = document.getElementById('perk-title');
+const perkChoicesEl = document.getElementById('perk-choices');
 const runOverEl = document.getElementById('run-over-screen');
 const runOverSummaryEl = document.getElementById('run-over-summary');
 const leaveEl = document.getElementById('leave-level');
@@ -136,6 +163,7 @@ const leaveEl = document.getElementById('leave-level');
 function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
+  if (perkScreenEl) perkScreenEl.hidden = menu.screen !== 'levelUp';
   if (runOverEl) runOverEl.hidden = menu.screen !== 'runOver';
   leaveEl.hidden = menu.screen !== 'playing';
 }
@@ -735,15 +763,20 @@ const freshnessPctEl = document.getElementById('freshness-pct');
 const cashReadoutEl = document.getElementById('cash-readout');
 const starsReadoutEl = document.getElementById('stars-readout');
 const healthHudEl = document.getElementById('health-hud');
-const heartEls = Array.from(document.querySelectorAll('#hearts-row .heart'));
+const heartsRowEl = document.getElementById('hearts-row');
+let heartEls = Array.from(document.querySelectorAll('#hearts-row .heart'));
 const carHealthFillEl = document.getElementById('car-health-fill');
 const carHealthTextEl = document.getElementById('car-health-text');
+const levelLabelEl = document.getElementById('level-label');
+const levelFillEl = document.getElementById('level-fill');
+const levelTextEl = document.getElementById('level-text');
 const compassHudEl = document.getElementById('compass-hud');
 const compassArrowEl = document.getElementById('compass-arrow');
 const compassDistEl = document.getElementById('compass-dist');
 const radarCanvasEl = document.getElementById('radar-canvas');
 const radarCtx = radarCanvasEl ? radarCanvasEl.getContext('2d') : null;
 let deliveryState = null;
+let progression = createProgressionState(planet.seed);
 let latestCompass = null;
 let latestRadarBlips = [];
 
@@ -820,6 +853,17 @@ function updateHud() {
     const healthHud = formatHealthHud({ driving, player, car: activeCar });
     healthHudEl.dataset.mode = healthHud.mode;
     if (healthHud.mode === 'hearts') {
+      if (heartsRowEl && heartEls.length !== healthHud.max) {
+        heartsRowEl.innerHTML = '';
+        heartEls = [];
+        for (let i = 0; i < healthHud.max; i++) {
+          const span = document.createElement('span');
+          span.className = 'heart';
+          span.textContent = '♥';
+          heartsRowEl.appendChild(span);
+          heartEls.push(span);
+        }
+      }
       for (let i = 0; i < heartEls.length; i++) {
         heartEls[i].classList.toggle('filled', i < healthHud.current);
       }
@@ -831,6 +875,12 @@ function updateHud() {
       }
       if (carHealthTextEl) carHealthTextEl.textContent = healthHud.text;
     }
+  }
+  if (progression) {
+    const lvlHud = formatLevelHud(progression);
+    if (levelLabelEl) levelLabelEl.textContent = lvlHud.label;
+    if (levelFillEl) levelFillEl.style.width = `${Math.round(lvlHud.fraction * 100)}%`;
+    if (levelTextEl) levelTextEl.textContent = lvlHud.text;
   }
   const target = activeDeliveryTarget(deliveryState?.current ?? null);
   if (target) {
@@ -1481,11 +1531,132 @@ loadScaled(ZOMBIE_ASSET, (gltf, scale) => {
   updateZombieMesh();
 }, `failed to load ${ZOMBIE_ASSET}:`);
 
+// Single InstancedMesh for dropped coins (ticket #51): one draw call for all
+// active coins on the Planet, spinning gently above the terrain.
+let coinMesh = null;
+let coinBaseScale = 1;
+const _coinDummy = new THREE.Object3D();
+const _coinSpinQ = new THREE.Quaternion();
+const _coinSpinAxis = new THREE.Vector3(0, 1, 0);
+
+function updateCoinMesh(timeSec = 0) {
+  if (!coinMesh || !progression) return;
+  const list = progression.coins;
+  const count = Math.min(list.length, COIN_MAX_COUNT);
+  for (let i = 0; i < count; i++) {
+    const c = list[i];
+    const bob = 0.55 + Math.sin(timeSec * 4 + c.id) * 0.12;
+    const frame = localFrame(c.pos);
+    orientOnTerrain(_coinDummy, c.pos, frame.forward, bob, false);
+    _coinSpinQ.setFromAxisAngle(_coinSpinAxis, timeSec * 2.8 + c.id);
+    _coinDummy.quaternion.multiply(_coinSpinQ);
+    _coinDummy.scale.setScalar(coinBaseScale * 1.35);
+    _coinDummy.updateMatrix();
+    coinMesh.setMatrixAt(i, _coinDummy.matrix);
+  }
+  coinMesh.count = count;
+  coinMesh.instanceMatrix.needsUpdate = true;
+}
+
+loadScaled(COIN_ASSET, (gltf, scale) => {
+  repairMaterials(gltf.scene);
+  const tpl = extractMergedTemplate(gltf.scene, scale);
+  if (!tpl) return;
+  coinBaseScale = tpl.scale;
+  const imesh = new THREE.InstancedMesh(tpl.geometry, tpl.material, COIN_MAX_COUNT);
+  imesh.castShadow = false;
+  imesh.receiveShadow = false;
+  imesh.frustumCulled = false;
+  imesh.count = 0;
+  imesh.instanceMatrix.needsUpdate = true;
+  scene.add(imesh);
+  coinMesh = imesh;
+  updateCoinMesh();
+}, `failed to load ${COIN_ASSET}:`);
+
+function renderPerkModal() {
+  if (!perkChoicesEl || !progression?.activeOffer) return;
+  if (perkTitleEl) {
+    perkTitleEl.textContent = `Driver Level ${progression.level}`;
+  }
+  perkChoicesEl.innerHTML = '';
+  progression.activeOffer.forEach((offer, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'perk-card';
+    btn.dataset.perkId = offer.id;
+    btn.dataset.perkIndex = String(idx + 1);
+    const header = document.createElement('div');
+    header.className = 'perk-card-header';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'perk-card-name';
+    nameEl.textContent = offer.name;
+    const lvlEl = document.createElement('span');
+    lvlEl.className = 'perk-card-level';
+    lvlEl.textContent = `Lv ${offer.currentLevel} -> ${offer.nextLevel}/${offer.maxLevel}`;
+    header.appendChild(nameEl);
+    header.appendChild(lvlEl);
+    const descEl = document.createElement('span');
+    descEl.className = 'perk-card-desc';
+    descEl.textContent = offer.description;
+    btn.appendChild(header);
+    btn.appendChild(descEl);
+    btn.addEventListener('click', () => selectPerk(offer.id));
+    perkChoicesEl.appendChild(btn);
+  });
+}
+
+function applyImmediatePerkEffects() {
+  const mods = getPerkModifiers(progression);
+  applyExtraHeartPerk(player, HEARTS_MAX, mods);
+  for (const c of cars) {
+    const baseMax = c.stats?.maxHealth ?? BASE_CAR_STATS.maxHealth;
+    applyCarHealthPerk(c, baseMax, mods);
+  }
+}
+
+function awardXpAndCheckLevelUp(amount) {
+  if (!progression || amount <= 0) return;
+  addXp(progression, amount);
+  if (progression.activeOffer && menu.screen === 'playing') {
+    menu = openLevelUp(menu);
+    renderPerkModal();
+    renderMenu();
+    sfx.gateOpen();
+  }
+}
+
+function selectPerk(perkId) {
+  if (!progression?.activeOffer) return false;
+  choosePerk(progression, perkId);
+  applyImmediatePerkEffects();
+  sfx.pickup();
+  if (progression.activeOffer) {
+    renderPerkModal();
+  } else if (menu.screen === 'levelUp') {
+    menu = closeLevelUp(menu);
+    renderMenu();
+  }
+  updateHud();
+  return true;
+}
+
+// Desktop keyboard shortcuts 1/2/3 while the Perk choice modal is open (ticket #51).
+addEventListener('keydown', (e) => {
+  if (menu.screen !== 'levelUp' || !progression?.activeOffer) return;
+  const idx = e.key === '1' ? 0 : e.key === '2' ? 1 : e.key === '3' ? 2 : -1;
+  if (idx >= 0 && idx < progression.activeOffer.length) {
+    e.preventDefault();
+    selectPerk(progression.activeOffer[idx].id);
+  }
+});
+
 // Reset the seeded hilly Planet and build the initial chunk ring (tickets #43, #45).
 function applyPlanet() {
   scene.background = new THREE.Color(PLANET_SKY_COLOR);
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
+  progression = createProgressionState(planet.seed);
   for (const mesh of shotMeshes.values()) scene.remove(mesh);
   shotMeshes.clear();
   shots.length = 0;
@@ -1500,6 +1671,7 @@ function applyPlanet() {
   syncWorldFeatures(planet.carSpawn.pos);
   syncCarMeshes(planet.carSpawn.pos);
   updateZombieMesh();
+  updateCoinMesh();
   updateHud();
 }
 
@@ -1603,14 +1775,18 @@ function frame(now) {
   while (acc >= FIXED_DT) {
     backend.step(FIXED_DT);
     const cmd = backend.commands();
+    const perkMods = getPerkModifiers(progression);
 
     if (driving) {
       const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
-      stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, activeCar.stats, planet.radius, planet.terrain, { onRoad });
+      const effectiveCarStats = applyCarSpeedPerk(activeCar.stats, perkMods);
+      stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, effectiveCarStats, planet.radius, planet.terrain, { onRoad });
       resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
       resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
     } else {
-      stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius);
+      stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius, {
+        speedMultiplier: perkMods.onFootSpeedMultiplier,
+      });
       resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
       const jumpNow = cmd.jump;
       backend.clearJump();
@@ -1628,9 +1804,9 @@ function frame(now) {
     const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
     carGunYawOffset = driving ? aim.turretYawOffset : 0;
     if (aim.fire) {
-      const shot = tryFireOnSphere(gun, muzzlePos, aim.dir);
-      if (shot) {
-        shots.push(shot);
+      const fired = tryFireVolleyOnSphere(gun, muzzlePos, aim.dir, perkMods);
+      if (fired.length > 0) {
+        shots.push(...fired);
         sfx.shoot();
         // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
         if (!driving) {
@@ -1644,6 +1820,12 @@ function frame(now) {
       particles.spawnSmoke(pt.x, pt.y, pt.z, pos);
       sfx.hit();
     };
+    const handleKilledZombies = (killedList) => {
+      for (const z of killedList) {
+        maybeDropCoin(progression, z);
+        awardXpAndCheckLevelUp(xpForZombieKill(z.type));
+      }
+    };
 
     stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
@@ -1651,8 +1833,9 @@ function frame(now) {
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
-        applyGunHitsToZombies(zombieSwarm, hits);
+        const { killed } = applyGunHitsToZombies(zombieSwarm, hits, GUN_BASE_DAMAGE * perkMods.gunDamageMultiplier);
         for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
+        handleKilledZombies(killed);
       }
     }
 
@@ -1682,6 +1865,14 @@ function frame(now) {
       radius: planet.radius,
     });
     for (const z of zombieEvents.rammed) emitZombieHitFeedback(z.pos, 0.9);
+    handleKilledZombies(zombieEvents.rammed);
+
+    // Collect nearby coin drops by driving or walking over them (ticket #51).
+    const coinPickup = collectCoins(progression, body.pos, planet.radius);
+    if (coinPickup.cashEarned > 0 && deliveryState) {
+      deliveryState.cash += coinPickup.cashEarned;
+      sfx.pickup();
+    }
 
     // Car contact damage and Wreck ejection (ticket #50).
     const carDamage = stepCarDamage(activeCar, player, zombieSwarm.zombies, FIXED_DT, {
@@ -1713,7 +1904,7 @@ function frame(now) {
         const cash = deliveryState?.cash ?? 0;
         const stars = deliveryState?.stars ?? 0;
         runOverSummaryEl.textContent =
-          `Deliveries: ${delivered} · Zombies: ${zombieSwarm.killedCount} · Cash: $${cash} · Stars: ★ ${stars}`;
+          `Deliveries: ${delivered} · Zombies: ${zombieSwarm.killedCount} · Level: ${progression.level} · Cash: $${cash} · Stars: ★ ${stars}`;
       }
       renderMenu();
       acc = 0;
@@ -1741,7 +1932,14 @@ function frame(now) {
     // player On foot enters Customer Drop-off zone to complete and assign next.
     const deliveryEvent = stepDelivery(
       deliveryState,
-      { driving, carPos: activeCar.pos, playerPos: player.pos, dt: FIXED_DT },
+      {
+        driving,
+        carPos: activeCar.pos,
+        playerPos: player.pos,
+        dt: FIXED_DT,
+        freshnessDecayMultiplier: perkMods.freshnessDecayMultiplier,
+        cashMultiplier: perkMods.cashMultiplier,
+      },
       planet.layout,
     );
     if (deliveryEvent.event) {
@@ -1752,6 +1950,13 @@ function frame(now) {
       const pt = terrainSurfacePoint(planet.terrain, anchorPos, 1.0);
       particles.spawnSmoke(pt.x, pt.y, pt.z, anchorPos);
       syncDeliveryMarkers();
+      if (!isPickup && deliveryEvent.payout?.xp) {
+        awardXpAndCheckLevelUp(deliveryEvent.payout.xp);
+      }
+    }
+    if (menu.screen !== 'playing') {
+      acc = 0;
+      break;
     }
     acc -= FIXED_DT;
   }
@@ -1922,6 +2127,7 @@ function frame(now) {
   }
 
   updateZombieMesh();
+  updateCoinMesh(now * 0.001);
   updateHud();
 
   updateShadowRig(focus);
@@ -1985,7 +2191,26 @@ window.__game = {
   get deliveriesCompleted() { return deliveryState?.completedCount ?? 0; },
   get cash() { return deliveryState?.cash ?? 0; },
   get stars() { return deliveryState?.stars ?? 0; },
-  get xp() { return deliveryState?.xp ?? 0; },
+  get xp() { return progression?.totalXp ?? 0; },
+  get driverLevel() { return progression?.level ?? 1; },
+  get driverXp() { return progression?.xp ?? 0; },
+  get driverXpToNext() { return progression?.xpToNext ?? 100; },
+  get perkOffer() { return progression?.activeOffer ?? null; },
+  get perks() { return progression ? { ...progression.perks } : {}; },
+  get perkModifiers() { return getPerkModifiers(progression); },
+  get levelHud() { return formatLevelHud(progression); },
+  get coins() { return progression?.coins ?? []; },
+  get coinCount() { return progression?.coins?.length ?? 0; },
+  get coinsCollected() { return progression?.coinsCollected ?? 0; },
+  addXp: (amount) => awardXpAndCheckLevelUp(amount),
+  choosePerk: (perkId) => selectPerk(perkId),
+  spawnCoin: (pos, value = 2) => {
+    if (!progression) return null;
+    const coin = { id: progression.nextCoinId++, pos: { ...pos }, value };
+    progression.coins.push(coin);
+    updateCoinMesh();
+    return coin;
+  },
   get freshness() { return deliveryState?.current?.freshness ?? 1; },
   get lastPayout() { return deliveryState?.lastPayout ?? null; },
   get deliveryTarget() { return activeDeliveryTarget(deliveryState?.current ?? null); },

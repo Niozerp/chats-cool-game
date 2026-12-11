@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { createMenuState, play, leavePlay, endRun, driveAgain } from '../src/menus.js';
+import {
+  createMenuState,
+  play,
+  leavePlay,
+  endRun,
+  driveAgain,
+  openLevelUp,
+  closeLevelUp,
+} from '../src/menus.js';
 
 describe('menu screen state', () => {
   it('boots on the title screen', () => {
@@ -31,5 +39,14 @@ describe('menu screen state', () => {
     const restarted = driveAgain(over);
     expect(restarted).toEqual({ screen: 'playing' });
     expect(over.screen).toBe('runOver');
+  });
+
+  it('leveling up pauses into the levelUp screen and choosing a Perk resumes playing (ticket #51)', () => {
+    const playing = play(createMenuState());
+    const paused = openLevelUp(playing);
+    expect(paused).toEqual({ screen: 'levelUp' });
+    expect(playing.screen).toBe('playing');
+    const resumed = closeLevelUp(paused);
+    expect(resumed).toEqual({ screen: 'playing' });
   });
 });

@@ -36,11 +36,12 @@ export const XP_PER_KM = 20;
  * @param {number} freshness share in [0, 1]
  * @param {number} tip random tip share in [0, TIP_MAX]
  */
-export function calculateDeliveryPayout(distanceMeters, freshness, tip) {
+export function calculateDeliveryPayout(distanceMeters, freshness, tip, opts = {}) {
   const km = Math.max(0, distanceMeters) / 1000;
   const clampedFreshness = Math.max(0, Math.min(1, freshness));
   const clampedTip = Math.max(0, Math.min(TIP_MAX, tip));
-  const cash = Math.round((CASH_BASE + CASH_PER_KM * km) * clampedFreshness * (1 + clampedTip));
+  const cashMultiplier = opts?.cashMultiplier ?? 1;
+  const cash = Math.round((CASH_BASE + CASH_PER_KM * km) * clampedFreshness * (1 + clampedTip) * cashMultiplier);
   const stars = STARS_BASE + (clampedFreshness > STARS_FRESH_THRESHOLD ? STARS_FRESH_BONUS : 0);
   const xp = Math.round(XP_BASE + XP_PER_KM * km);
   return { cash, stars, xp, freshness: clampedFreshness, tip: clampedTip };
@@ -244,7 +245,8 @@ export function stepDelivery(state, pose, layout, radius = layout.radius ?? PLAN
   if (delivery.phase === 'dropoff') {
     const dt = pose.dt ?? 0;
     if (dt > 0) {
-      delivery.dropoffElapsed += dt;
+      const decayMult = pose.freshnessDecayMultiplier ?? 1;
+      delivery.dropoffElapsed += dt * decayMult;
       const duration = delivery.freshnessDuration || freshnessDurationForDistance(delivery.distance);
       delivery.freshness = Math.max(FRESHNESS_MIN, Math.min(1, 1 - delivery.dropoffElapsed / duration));
     }
@@ -254,6 +256,7 @@ export function stepDelivery(state, pose, layout, radius = layout.radius ?? PLAN
         completedDelivery.distance,
         completedDelivery.freshness,
         completedDelivery.tip,
+        { cashMultiplier: pose.cashMultiplier ?? 1 },
       );
       state.cash += payout.cash;
       state.stars += payout.stars;
