@@ -77,3 +77,22 @@ export function openShop() {
 export function closeShop() {
   return { screen: 'playing' };
 }
+
+/**
+ * Opening the Spend Stars screen from the Run over or title screen (ticket #54).
+ * @param {MenuState} [state]
+ * @returns {MenuState & { returnScreen: 'runOver' | 'title' }}
+ */
+export function openSpendStars(state) {
+  const returnScreen = state?.screen === 'runOver' ? 'runOver' : 'title';
+  return { screen: 'spendStars', returnScreen };
+}
+
+/**
+ * Leaving the Spend Stars screen returns to the screen that opened it (ticket #54).
+ * @param {{ returnScreen?: 'runOver' | 'title' }} [state]
+ * @returns {MenuState}
+ */
+export function closeSpendStars(state) {
+  return { screen: state?.returnScreen === 'runOver' ? 'runOver' : 'title' };
+}
