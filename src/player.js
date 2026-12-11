@@ -176,7 +176,7 @@ export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 
  * @param {{ x: number, y: number, z: number }} viewForward camera tangent forward
  * @param {number} [planetRadius]
  */
-export function stepPlayerOnSphere(p, input, dt, viewForward, planetRadius = PLANET_RADIUS) {
+export function stepPlayerOnSphere(p, input, dt, viewForward, planetRadius = PLANET_RADIUS, opts = {}) {
   const ix = input.moveX;
   const iz = input.moveZ;
   let len = Math.hypot(ix, iz);
@@ -197,7 +197,8 @@ export function stepPlayerOnSphere(p, input, dt, viewForward, planetRadius = PLA
   const stepAngle = Math.abs(angleDiff) <= maxStep ? angleDiff : Math.sign(angleDiff) * maxStep;
   const turnedForward = rotateInTangentPlane(p.forward, camFrame.up, stepAngle);
 
-  const dist = WALK_SPEED * len * dt;
+  const speedMult = opts?.speedMultiplier ?? 1;
+  const dist = WALK_SPEED * speedMult * len * dt;
   const moved = advanceOnSphere(
     p.pos,
     { x: moveDir.x * dist, y: moveDir.y * dist, z: moveDir.z * dist },

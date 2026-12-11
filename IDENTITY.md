@@ -73,7 +73,7 @@ Download all kits and store their GLB assets in the repo under `public/assets/<k
 - Every Delivery has two legs: a drive-through pickup at a Restaurant, then a walk from the gate to a Customer's door.
 - The Yard is always fenced. The player can clear it from the Car before getting out, and that choice is the heart of a Delivery.
 - Freshness decays and never fails a Delivery. Time pressure costs money, not the order.
-- The swarm is endless pressure. It scales with Run time, and no place on the Planet is safe. Opening a Shop pauses the game; nothing else does.
+- The swarm is endless pressure. It scales with Run time, and no place on the Planet is safe. Opening a Shop or leveling up pauses the game; nothing else does.
 - Cars are consumable. Car health, Wrecks, and Found Cars push the player from the Starter Car toward whatever runs next.
 - Kills pay a little and Deliveries pay a lot. Circling to farm Zombies should never beat driving.
 

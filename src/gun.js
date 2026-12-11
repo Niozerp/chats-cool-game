@@ -5,7 +5,7 @@
 // glossary, drifting is part of aiming). Projectiles are fast stepped points;
 // hit detection is circular against targets and reports hits to callers.
 
-import { PLANET_RADIUS, localFrame, advanceOnSphere, greatCircleDistance } from './sphere.js';
+import { PLANET_RADIUS, localFrame, rotateInTangentPlane, advanceOnSphere, greatCircleDistance } from './sphere.js';
 
 export const AMMO_MAX = 8;
 export const COOLDOWN = 0.25; // seconds between shots
@@ -50,14 +50,14 @@ export function stepGun(gun, dt) {
  * @param {number} dz facing z component
  * @returns {Projectile | null}
  */
-function consumeShot(gun) {
+function consumeShot(gun, cooldownMultiplier = 1) {
   if (gun.cooldown > 0 || gun.reloadTimer > 0) return false;
   if (gun.ammo <= 0) {
     gun.reloadTimer = RELOAD_TIME;
     return false;
   }
   gun.ammo -= 1;
-  gun.cooldown = COOLDOWN;
+  gun.cooldown = COOLDOWN * Math.max(0.05, cooldownMultiplier);
   return true;
 }
 
@@ -68,14 +68,24 @@ function matchHits(shots, targets, distFn, radius) {
     let best = null;
     let bestDist = Infinity;
     for (const t of targets) {
+      if (s.hitIds && t.id !== undefined && s.hitIds.has(t.id)) continue;
       const d = distFn(s, t);
       if (d <= radius && d < bestDist) {
         best = t;
         bestDist = d;
       }
     }
-    if (best) hits.push(best);
-    else remaining.push(s);
+    if (best) {
+      hits.push(best);
+      if ((s.pierceLeft ?? 0) > 0) {
+        s.pierceLeft -= 1;
+        if (!s.hitIds) s.hitIds = new Set();
+        if (best.id !== undefined) s.hitIds.add(best.id);
+        remaining.push(s);
+      }
+    } else {
+      remaining.push(s);
+    }
   }
   return { hits, remaining };
 }
@@ -116,6 +126,45 @@ export function stepProjectiles(shots, dt) {
  */
 export function detectHits(shots, targets, radius = HIT_RADIUS) {
   return matchHits(shots, targets, (s, t) => Math.hypot(s.x - t.x, s.z - t.z), radius);
+}
+
+export const VOLLEY_SPREAD_RAD = 0.08; // radians between extra projectiles
+
+/**
+ * Attempt to fire one or more spherical projectiles with Perk modifiers
+ * (fire rate, extra projectiles, piercing, shot range) (ticket #51).
+ * Returns an array of spawned projectiles (empty if gun did not fire).
+ * @param {GunState} gun
+ * @param {{ x: number, y: number, z: number }} pos unit sphere position
+ * @param {{ x: number, y: number, z: number }} dir tangent direction
+ * @param {{
+ *   cooldownMultiplier?: number,
+ *   extraProjectiles?: number,
+ *   piercing?: number,
+ *   shotRangeMultiplier?: number,
+ * }} [opts]
+ */
+export function tryFireVolleyOnSphere(gun, pos, dir, opts = {}) {
+  const cooldownMultiplier = opts.cooldownMultiplier ?? 1;
+  if (!consumeShot(gun, cooldownMultiplier)) return [];
+  const frame = localFrame(pos, dir);
+  const count = 1 + Math.max(0, Math.floor(opts.extraProjectiles ?? 0));
+  const ttl = PROJECTILE_TTL * Math.max(0.1, opts.shotRangeMultiplier ?? 1);
+  const pierceLeft = Math.max(0, Math.floor(opts.piercing ?? 0));
+  const shots = [];
+  for (let i = 0; i < count; i++) {
+    const offset = (i - (count - 1) / 2) * VOLLEY_SPREAD_RAD;
+    const shotDir = offset === 0
+      ? frame.forward
+      : rotateInTangentPlane(frame.forward, frame.up, offset);
+    shots.push({
+      pos: frame.up,
+      dir: shotDir,
+      ttl,
+      pierceLeft,
+    });
+  }
+  return shots;
 }
 
 /**

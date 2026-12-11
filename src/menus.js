@@ -3,7 +3,7 @@
 // shell renders whatever this module decides and tests drive it headless.
 
 /**
- * @typedef {{ screen: 'title'|'playing'|'runOver' }} MenuState
+ * @typedef {{ screen: 'title'|'playing'|'levelUp'|'runOver' }} MenuState
  */
 
 /**
@@ -43,5 +43,21 @@ export function endRun() {
  * @returns {MenuState}
  */
 export function driveAgain() {
+  return { screen: 'playing' };
+}
+
+/**
+ * Leveling up pauses the Run to offer Perks (ticket #51).
+ * @returns {MenuState}
+ */
+export function openLevelUp() {
+  return { screen: 'levelUp' };
+}
+
+/**
+ * Resuming after choosing a Perk returns to active play (ticket #51).
+ * @returns {MenuState}
+ */
+export function closeLevelUp() {
   return { screen: 'playing' };
 }
