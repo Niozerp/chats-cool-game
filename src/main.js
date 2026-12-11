@@ -77,6 +77,7 @@ import {
 } from './zombies.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
+  carVelocityOnSphere,
   createGunState,
   stepGun,
   tryFireVolleyOnSphere,
@@ -2411,8 +2412,12 @@ function frame(now) {
         spreadRad: equippedGun.spreadRad,
         piercing: equippedGun.piercing,
         extraPiercing: perkMods.piercing,
+        speed: equippedGun.speed,
+        range: equippedGun.range,
         rangeMultiplier: equippedGun.rangeMultiplier,
         damage: equippedGun.damage,
+        carVelocity: driving ? carVelocityOnSphere(activeCar) : null,
+        originPos: body.pos,
       });
       if (fired.length > 0) {
         shots.push(...fired);
@@ -2444,7 +2449,7 @@ function frame(now) {
 
     stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
-      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets);
+      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets, undefined, planet.radius);
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);

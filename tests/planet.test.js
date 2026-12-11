@@ -104,7 +104,7 @@ describe('Gun, aim, and reticle on the sphere', () => {
     const gun = createGunState();
     const origin = { x: 0, y: 1, z: 0 };
     const dir = { x: 0, y: 0, z: 1 };
-    const target = { pos: moveOnSphere(origin, { x: 0, y: 0, z: 15 }) };
+    const target = { pos: moveOnSphere(origin, { x: 0, y: 0, z: 35 }) };
     const shot = tryFireOnSphere(gun, origin, dir);
     expect(shot).not.toBeNull();
     const shots = [shot];
