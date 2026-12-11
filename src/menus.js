@@ -3,7 +3,7 @@
 // shell renders whatever this module decides and tests drive it headless.
 
 /**
- * @typedef {{ screen: 'title'|'playing' }} MenuState
+ * @typedef {{ screen: 'title'|'playing'|'runOver' }} MenuState
  */
 
 /**
@@ -28,4 +28,20 @@ export function play() {
  */
 export function leavePlay() {
   return { screen: 'title' };
+}
+
+/**
+ * Dying On foot ends the Run and opens the Run over screen (ticket #50).
+ * @returns {MenuState}
+ */
+export function endRun() {
+  return { screen: 'runOver' };
+}
+
+/**
+ * Drive Again starts a fresh Run from the Run over screen (ticket #50).
+ * @returns {MenuState}
+ */
+export function driveAgain() {
+  return { screen: 'playing' };
 }

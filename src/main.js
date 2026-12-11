@@ -22,7 +22,7 @@ import {
   stepDesktopState,
   desktopToCommands,
 } from './desktopControls.js';
-import { createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
+import { resetPlayerHearts, createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from './player.js';
 import {
   BASE_CAR_STATS,
   ENTER_RADIUS,
@@ -82,7 +82,13 @@ import {
   stepProjectilesOnSphere,
   detectHitsOnSphere,
 } from './gun.js';
-import { createMenuState, play, leavePlay } from './menus.js';
+import {
+  stepPlayerHearts,
+  stepCarDamage,
+  resolveCarObstacleCollision,
+  formatHealthHud,
+} from './survival.js';
+import { createMenuState, play, leavePlay, endRun, driveAgain } from './menus.js';
 import { createPlanet, planetDebugLine } from './planet.js';
 import {
   CHUNK_LOAD_RADIUS,
@@ -123,24 +129,31 @@ let planet = createPlanet({ seed: freshSeed() });
 // the test plain is being played.
 let menu = createMenuState();
 const titleEl = document.getElementById('title-screen');
+const runOverEl = document.getElementById('run-over-screen');
+const runOverSummaryEl = document.getElementById('run-over-summary');
 const leaveEl = document.getElementById('leave-level');
 
 function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
+  if (runOverEl) runOverEl.hidden = menu.screen !== 'runOver';
   leaveEl.hidden = menu.screen !== 'playing';
 }
 
-// Play opens a freshly seeded hilly Planet (ticket #43): new Seed per Run,
-// terrain rebuilt, bodies reset to their spawns On foot.
-function playPlanet() {
-  menu = play(menu);
+// Play or Drive Again opens a freshly seeded hilly Planet (tickets #43, #50):
+// new Seed per Run, terrain rebuilt, bodies reset at HQ with full Hearts.
+function startFreshRun(transition) {
+  menu = transition(menu);
   planet = createPlanet({ seed: freshSeed() });
   applyPlanet();
   renderMenu();
 }
 
-document.getElementById('play').addEventListener('click', playPlanet);
+document.getElementById('play').addEventListener('click', () => startFreshRun(play));
+const driveAgainBtn = document.getElementById('drive-again');
+if (driveAgainBtn) {
+  driveAgainBtn.addEventListener('click', () => startFreshRun(driveAgain));
+}
 leaveEl.addEventListener('click', () => {
   menu = leavePlay(menu);
   renderMenu();
@@ -721,6 +734,10 @@ const freshnessFillEl = document.getElementById('freshness-fill');
 const freshnessPctEl = document.getElementById('freshness-pct');
 const cashReadoutEl = document.getElementById('cash-readout');
 const starsReadoutEl = document.getElementById('stars-readout');
+const healthHudEl = document.getElementById('health-hud');
+const heartEls = Array.from(document.querySelectorAll('#hearts-row .heart'));
+const carHealthFillEl = document.getElementById('car-health-fill');
+const carHealthTextEl = document.getElementById('car-health-text');
 const compassHudEl = document.getElementById('compass-hud');
 const compassArrowEl = document.getElementById('compass-arrow');
 const compassDistEl = document.getElementById('compass-dist');
@@ -798,6 +815,22 @@ function updateHud() {
   if (deliveryState) {
     if (cashReadoutEl) cashReadoutEl.textContent = `$${deliveryState.cash}`;
     if (starsReadoutEl) starsReadoutEl.textContent = `★ ${deliveryState.stars}`;
+  }
+  if (healthHudEl) {
+    const healthHud = formatHealthHud({ driving, player, car: activeCar });
+    healthHudEl.dataset.mode = healthHud.mode;
+    if (healthHud.mode === 'hearts') {
+      for (let i = 0; i < heartEls.length; i++) {
+        heartEls[i].classList.toggle('filled', i < healthHud.current);
+      }
+    } else {
+      const pct = Math.round(healthHud.fraction * 100);
+      if (carHealthFillEl) {
+        carHealthFillEl.style.width = `${pct}%`;
+        carHealthFillEl.dataset.level = healthHud.fraction > 0.5 ? 'high' : healthHud.fraction > 0.25 ? 'mid' : 'low';
+      }
+      if (carHealthTextEl) carHealthTextEl.textContent = healthHud.text;
+    }
   }
   const target = activeDeliveryTarget(deliveryState?.current ?? null);
   if (target) {
@@ -1305,6 +1338,7 @@ function placeBodiesAtSpawns(playerSpawn, carSpawn) {
   player.vy = 0;
   player.airborne = false;
   player.pitch = 0;
+  resetPlayerHearts(player);
   const starter = createStarterCar(carSpawn.pos, carSpawn.forward);
   const found = (planet.layout?.foundCars ?? []).map((fc) => createFoundCarOnSphere(fc));
   cars = [starter, ...found];
@@ -1340,7 +1374,32 @@ function createCarMeshEntry(carState) {
   group.add(tiltGroup);
   group.scale.setScalar(cached.scale);
   carsGroup.add(group);
-  return { group, tiltGroup, wheels: findCarWheels(body), assetName };
+  const entry = { group, tiltGroup, wheels: findCarWheels(body), assetName, wreckedStyled: false };
+  if (carState.wrecked) applyWreckVisual(entry);
+  return entry;
+}
+
+const wreckMaterialCache = new WeakMap();
+function darkenMaterial(mat) {
+  let darkened = wreckMaterialCache.get(mat);
+  if (!darkened) {
+    darkened = mat.clone();
+    if (darkened.color) darkened.color.multiplyScalar(0.32);
+    wreckMaterialCache.set(mat, darkened);
+  }
+  return darkened;
+}
+
+function applyWreckVisual(entry) {
+  if (entry.wreckedStyled) return;
+  entry.wreckedStyled = true;
+  entry.tiltGroup.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    o.material = Array.isArray(o.material)
+      ? o.material.map(darkenMaterial)
+      : darkenMaterial(o.material);
+  });
+  entry.tiltGroup.rotation.z = 0.14;
 }
 
 function syncCarMeshes(focusPos) {
@@ -1549,6 +1608,7 @@ function frame(now) {
       const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, activeCar.stats, planet.radius, planet.terrain, { onRoad });
       resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
+      resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
     } else {
       stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius);
       resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
@@ -1622,6 +1682,43 @@ function frame(now) {
       radius: planet.radius,
     });
     for (const z of zombieEvents.rammed) emitZombieHitFeedback(z.pos, 0.9);
+
+    // Car contact damage and Wreck ejection (ticket #50).
+    const carDamage = stepCarDamage(activeCar, player, zombieSwarm.zombies, FIXED_DT, {
+      driving,
+      radius: planet.radius,
+    });
+    if (carDamage.wrecked) {
+      driving = false;
+      resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
+      sfx.smash();
+      const wpt = terrainSurfacePoint(planet.terrain, activeCar.pos, 0.8);
+      particles.spawnSmoke(wpt.x, wpt.y, wpt.z, activeCar.pos);
+    }
+
+    // Player Hearts On foot and refill in Car (ticket #50).
+    const heartEvent = stepPlayerHearts(player, zombieSwarm.zombies, FIXED_DT, {
+      driving,
+      radius: planet.radius,
+    });
+    if (heartEvent.hit) {
+      sfx.buzz();
+      const hpt = terrainSurfacePoint(planet.terrain, player.pos, 1.0);
+      particles.spawnSmoke(hpt.x, hpt.y, hpt.z, player.pos);
+    }
+    if (heartEvent.died) {
+      menu = endRun(menu);
+      if (runOverSummaryEl) {
+        const delivered = deliveryState?.completedCount ?? 0;
+        const cash = deliveryState?.cash ?? 0;
+        const stars = deliveryState?.stars ?? 0;
+        runOverSummaryEl.textContent =
+          `Deliveries: ${delivered} · Zombies: ${zombieSwarm.killedCount} · Cash: $${cash} · Stars: ★ ${stars}`;
+      }
+      renderMenu();
+      acc = 0;
+      break;
+    }
 
     // Enter/exit (one-shot action edge): exiting parks the active Car in place;
     // entering picks the nearest Car (Starter or Found Car) within ENTER_RADIUS.
@@ -1706,6 +1803,14 @@ function frame(now) {
     const entry = carMeshEntries.get(c.id);
     if (!entry) continue;
     orientOnTerrain(entry.group, c.pos, c.forward, 0, true);
+    if (c.wrecked) {
+      applyWreckVisual(entry);
+      if (Math.random() < 0.08) {
+        const wpt = terrainSurfacePoint(planet.terrain, c.pos, 0.7);
+        particles.spawnSmoke(wpt.x, wpt.y, wpt.z, c.pos);
+      }
+      continue;
+    }
     const isActive = driving && c === activeCar;
     updateCarVisuals(entry.tiltGroup, entry.wheels, c, isActive ? frameCmd.drive : PARKED_CAR_INPUT, elapsed);
     if (isActive && c.drifting && Math.random() < 0.45) {
@@ -1848,6 +1953,14 @@ window.__game = {
   get runTime() { return zombieSwarm.runTime; },
   get radarBlips() { return latestRadarBlips; },
   get zombieMeshCount() { return zombieMesh ? zombieMesh.count : 0; },
+  get hearts() { return player.hearts; },
+  get maxHearts() { return player.maxHearts; },
+  get playerDead() { return player.dead; },
+  get carHealth() { return activeCar.health; },
+  get carMaxHealth() { return activeCar.maxHealth; },
+  get carWrecked() { return activeCar.wrecked; },
+  get wreckCount() { return cars.filter((c) => c.wrecked).length; },
+  get healthHud() { return formatHealthHud({ driving, player, car: activeCar }); },
   spawnZombie: (type, pos, opts) => spawnZombie(zombieSwarm, type, pos, opts),
   get carGunYawOffset() { return carGunYawOffset; },
   get viewForward() { return viewForward; },

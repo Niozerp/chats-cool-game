@@ -43,6 +43,7 @@ export const DRIFT_MIN_SPEED = 4; // m/s below which a Car cannot start a Drift
 
 export const ENTER_RADIUS = 2.5; // how close on foot to enter the car
 export const OFF_ROAD_SPEED_FACTOR = 0.7; // Off-road top speed as a share of Road top speed (ticket #45)
+export const CAR_BASE_HEALTH = 100; // Starter Car max health (ticket #50)
 const EXIT_DISTANCE = 2; // spawn distance from the car center on exit
 
 // ---- Car stat variants ----
@@ -59,6 +60,7 @@ export const BASE_CAR_STATS = {
   gripNormal: GRIP_NORMAL,
   gripDrift: GRIP_DRIFT,
   steerRate: STEER_RATE,
+  maxHealth: CAR_BASE_HEALTH,
 };
 
 /**
@@ -77,6 +79,7 @@ export const CAR_VARIANTS = {
     gripNormal: GRIP_NORMAL,
     gripDrift: GRIP_DRIFT,
     steerRate: STEER_RATE,
+    maxHealth: 80,
   },
   heavy: {
     archetype: 'heavy',
@@ -87,6 +90,7 @@ export const CAR_VARIANTS = {
     gripNormal: 6.5,
     gripDrift: 2.4,
     steerRate: 2.2,
+    maxHealth: 150,
   },
   drifty: {
     archetype: 'drifty',
@@ -97,6 +101,7 @@ export const CAR_VARIANTS = {
     gripNormal: GRIP_NORMAL,
     gripDrift: 1.1,
     steerRate: 3.0,
+    maxHealth: 90,
   },
 };
 
@@ -253,24 +258,28 @@ export function exitPosition(car) {
  * @param {{ x: number, y: number, z: number }} [pos]
  * @param {{ x: number, y: number, z: number }} [forward]
  */
-export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }) {
+export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }, stats = BASE_CAR_STATS) {
   const frame = localFrame(pos, forward);
+  const maxHealth = stats?.maxHealth ?? CAR_BASE_HEALTH;
   return {
     pos: frame.up,
     forward: frame.forward,
     vf: 0,
     vl: 0,
     drifting: false,
+    health: maxHealth,
+    maxHealth,
+    wrecked: false,
   };
 }
 
 /**
  * Create a Found Car state on the spherical Planet with its archetype and stats (ticket #45).
- * @param {{ id: string, archetype: string | null, pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number } }} spec
+ * @param {{ id: string, archetype: string | null, pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number }, health?: number }} spec
  */
 export function createFoundCarOnSphere(spec) {
-  const base = createCarOnSphere(spec.pos, spec.forward);
   const stats = (spec.archetype && CAR_VARIANTS[spec.archetype]) || BASE_CAR_STATS;
+  const base = createCarOnSphere(spec.pos, spec.forward, stats);
   return {
     ...base,
     id: spec.id,
@@ -294,6 +303,12 @@ const HILL_SLOPE_GRAVITY = 4.0; // m/s^2 gentle grade pull so hills feel tactile
 const HILL_SLOPE_STEP = 1.0; // meters ahead/behind for forward grade check
 
 export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRadius = PLANET_RADIUS, terrain = null, opts = {}) {
+  if (car.wrecked) {
+    car.vf = 0;
+    car.vl = 0;
+    car.drifting = false;
+    return car;
+  }
   const effectiveStats = opts.onRoad === false
     ? { ...stats, maxSpeed: stats.maxSpeed * OFF_ROAD_SPEED_FACTOR }
     : stats;
@@ -367,6 +382,7 @@ export function findNearestEnterableCar(player, cars, radius = ENTER_RADIUS, pla
   let bestDist = radius;
   for (let i = 0; i < cars.length; i++) {
     const c = cars[i];
+    if (c.wrecked) continue;
     const d = greatCircleDistance(player.pos, c.pos, planetRadius);
     if (d <= bestDist) {
       bestDist = d;
@@ -420,6 +436,7 @@ export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
  * @returns {boolean}
  */
 export function tryEnterCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+  if (car.wrecked) return false;
   if (!nearCarOnSphere(player, car, ENTER_RADIUS, planetRadius)) return false;
   groundPlayer(player);
   return true;

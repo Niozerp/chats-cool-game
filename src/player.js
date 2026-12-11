@@ -13,6 +13,7 @@ import {
 export const WALK_SPEED = 4; // meters/sec
 export const TURN_RATE = 10; // rad/sec toward desired heading
 export const HEALTH_MAX = 3; // HUD stat for the finalized minimal HUD (ticket #6)
+export const HEARTS_MAX = 5; // On-foot Hearts in the delivery roguelite (ticket #50)
 export const GRAVITY = 22; // m/s^2 snappy arcade gravity
 export const PLAYER_JUMP_SPEED = 8.5; // m/s on-foot jump impulse
 
@@ -135,6 +136,19 @@ export function groundPlayer(player) {
   return player;
 }
 
+/**
+ * Reset an On-foot player's Hearts and survival timers for a fresh Run (ticket #50).
+ * @param {ReturnType<typeof createPlayerOnSphere>} player
+ */
+export function resetPlayerHearts(player) {
+  player.hearts = HEARTS_MAX;
+  player.maxHearts = HEARTS_MAX;
+  player.hitGraceTimer = 0;
+  player.heartRefillProgress = 0;
+  player.dead = false;
+  return player;
+}
+
 export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }) {
   const frame = localFrame(pos, forward);
   return {
@@ -145,6 +159,11 @@ export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 
     airborne: false,
     pitch: 0,
     health: HEALTH_MAX,
+    hearts: HEARTS_MAX,
+    maxHearts: HEARTS_MAX,
+    hitGraceTimer: 0,
+    heartRefillProgress: 0,
+    dead: false,
   };
 }
 
