@@ -22,6 +22,8 @@ import {
   detectHitsOnSphere,
 } from '../src/gun.js';
 import { BASE_CAR_STATS } from '../src/carModel.js';
+import { applyCarHealthPerk } from '../src/progression.js';
+import { stepDelivery } from '../src/delivery.js';
 import { PLANET_RADIUS, advanceOnSphere } from '../src/sphere.js';
 
 describe('Guns (ticket #52)', () => {
@@ -216,6 +218,19 @@ describe('Gear slots and tier effects (ticket #52)', () => {
       expect(tuned.gripNormal).toBeCloseTo(BASE_CAR_STATS.gripNormal * next.carGripMultiplier, 6);
       expect(tuned.gripDrift).toBeCloseTo(BASE_CAR_STATS.gripDrift * next.carGripMultiplier, 6);
       expect(tuned.steerRate).toBeCloseTo(BASE_CAR_STATS.steerRate * next.carSteerMultiplier, 6);
+      const car = { health: BASE_CAR_STATS.maxHealth, maxHealth: BASE_CAR_STATS.maxHealth, wrecked: false };
+      applyCarHealthPerk(car, BASE_CAR_STATS.maxHealth, next);
+      expect(car.maxHealth).toBe(Math.round(BASE_CAR_STATS.maxHealth * next.carHealthMultiplier));
+      const makeDelivering = () => ({
+        carryingFood: true,
+        current: { phase: 'dropoff', freshness: 1, dropoffElapsed: 0, freshnessDuration: 60, customer: { pos: { x: 0, y: -1, z: 0 } } },
+      });
+      const baseDel = makeDelivering();
+      const bagDel = makeDelivering();
+      const farPose = { driving: true, carPos: { x: 0, y: 1, z: 0 }, playerPos: { x: 0, y: 1, z: 0 }, dt: 10 };
+      stepDelivery(baseDel, { ...farPose, freshnessDecayMultiplier: 1 }, { radius: PLANET_RADIUS });
+      stepDelivery(bagDel, { ...farPose, freshnessDecayMultiplier: next.freshnessDecayMultiplier }, { radius: PLANET_RADIUS });
+      expect(bagDel.current.freshness).toBeGreaterThan(baseDel.current.freshness);
       prev = next;
     }
   });

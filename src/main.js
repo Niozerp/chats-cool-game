@@ -1679,6 +1679,9 @@ function renderShopModal() {
     shopChoicesEl.appendChild(doneMsg);
     return;
   }
+  if (shopCloseEl) {
+    shopCloseEl.textContent = activeBackend === 'desktop' ? 'Leave Shop (Esc)' : 'Leave Shop';
+  }
   offers.forEach((offer, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1690,7 +1693,7 @@ function renderShopModal() {
     header.className = 'perk-card-header';
     const nameEl = document.createElement('span');
     nameEl.className = 'perk-card-name';
-    nameEl.textContent = `[${idx + 1}] ${offer.name}`;
+    nameEl.textContent = activeBackend === 'desktop' ? `[${idx + 1}] ${offer.name}` : offer.name;
     const priceEl = document.createElement('span');
     priceEl.className = 'shop-card-price';
     priceEl.textContent = `$${offer.price}`;
