@@ -7,6 +7,8 @@ import {
   driveAgain,
   openLevelUp,
   closeLevelUp,
+  openShop,
+  closeShop,
 } from '../src/menus.js';
 
 describe('menu screen state', () => {
@@ -47,6 +49,15 @@ describe('menu screen state', () => {
     expect(paused).toEqual({ screen: 'levelUp' });
     expect(playing.screen).toBe('playing');
     const resumed = closeLevelUp(paused);
+    expect(resumed).toEqual({ screen: 'playing' });
+  });
+
+  it('opening a Shop pauses into the shop screen and closing resumes playing (ticket #52)', () => {
+    const playing = play(createMenuState());
+    const paused = openShop(playing);
+    expect(paused).toEqual({ screen: 'shop' });
+    expect(playing.screen).toBe('playing');
+    const resumed = closeShop(paused);
     expect(resumed).toEqual({ screen: 'playing' });
   });
 });

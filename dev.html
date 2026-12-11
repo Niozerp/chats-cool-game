@@ -583,6 +583,81 @@
       color: rgba(255, 255, 255, 0.88);
       white-space: nowrap;
     }
+    /* Equipped Gun HUD readout (ticket #52). */
+    #gun-hud {
+      position: fixed;
+      top: 66px;
+      left: 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
+      color: #fff;
+      font: 800 13px system-ui, sans-serif;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      user-select: none;
+      z-index: 6;
+    }
+    #gun-label {
+      color: #fde047;
+      letter-spacing: 0.05em;
+    }
+    #gun-name {
+      color: #fff;
+    }
+    /* Gun shop modal (ticket #52). */
+    #shop-screen {
+      z-index: 12;
+      gap: 10px;
+    }
+    #shop-cash {
+      color: var(--toy-green);
+      font: 800 16px system-ui, sans-serif;
+    }
+    .shop-choices {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      max-width: 820px;
+      width: 100%;
+    }
+    .screen button.shop-card {
+      flex: 1 1 180px;
+      max-width: 240px;
+      min-width: 150px;
+      min-height: 86px;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 5px;
+      text-align: left;
+      background: linear-gradient(145deg, rgba(253, 224, 71, 0.2), rgba(56, 224, 123, 0.2));
+      border: 2px solid rgba(255, 255, 255, 0.55);
+    }
+    .screen button.shop-card:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .shop-card-price {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(14, 22, 38, 0.78);
+      color: var(--toy-green);
+      font: 800 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+    }
+    #shop-close {
+      min-width: 140px;
+      min-height: 48px;
+      font: 800 15px system-ui, sans-serif;
+    }
     /* Level-up Perk choice modal (ticket #51). */
     #perk-screen {
       z-index: 12;
@@ -655,6 +730,7 @@
     body:not([data-screen="playing"]) #wallet-hud,
     body:not([data-screen="playing"]) #health-hud,
     body:not([data-screen="playing"]) #level-hud,
+    body:not([data-screen="playing"]) #gun-hud,
     body:not([data-screen="playing"]) #compass-hud,
     body:not([data-screen="playing"]) #radar-hud,
     body:not([data-screen="playing"]) #controls-hint,
@@ -709,6 +785,7 @@
     <div id="level-track"><div id="level-fill"></div></div>
     <span id="level-text">0 / 100 XP</span>
   </div>
+  <div id="gun-hud" aria-label="Equipped Gun"><span id="gun-label">GUN</span><span id="gun-name">Dart</span></div>
   <div id="controls-hint">WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit Car</div>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
@@ -728,6 +805,12 @@
     <h2 id="perk-title">Driver Level 2</h2>
     <p class="subtitle">Choose a Perk</p>
     <div id="perk-choices" class="perk-choices"></div>
+  </div>
+  <div id="shop-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="shop-title">
+    <h2 id="shop-title">Gun Shop</h2>
+    <div id="shop-cash">Cash: $0</div>
+    <div id="shop-choices" class="shop-choices"></div>
+    <button id="shop-close" type="button">Leave Shop</button>
   </div>
   <div id="run-over-screen" class="screen" hidden>
     <h1>Run Over</h1>

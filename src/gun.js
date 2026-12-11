@@ -50,14 +50,14 @@ export function stepGun(gun, dt) {
  * @param {number} dz facing z component
  * @returns {Projectile | null}
  */
-function consumeShot(gun, cooldownMultiplier = 1) {
+function consumeShot(gun, cooldownMultiplier = 1, baseCooldown = COOLDOWN) {
   if (gun.cooldown > 0 || gun.reloadTimer > 0) return false;
   if (gun.ammo <= 0) {
     gun.reloadTimer = RELOAD_TIME;
     return false;
   }
   gun.ammo -= 1;
-  gun.cooldown = COOLDOWN * Math.max(0.05, cooldownMultiplier);
+  gun.cooldown = baseCooldown * Math.max(0.05, cooldownMultiplier);
   return true;
 }
 
@@ -145,15 +145,20 @@ export const VOLLEY_SPREAD_RAD = 0.08; // radians between extra projectiles
  * }} [opts]
  */
 export function tryFireVolleyOnSphere(gun, pos, dir, opts = {}) {
+  const baseCooldown = opts.cooldown ?? COOLDOWN;
   const cooldownMultiplier = opts.cooldownMultiplier ?? 1;
-  if (!consumeShot(gun, cooldownMultiplier)) return [];
+  if (!consumeShot(gun, cooldownMultiplier, baseCooldown)) return [];
   const frame = localFrame(pos, dir);
-  const count = 1 + Math.max(0, Math.floor(opts.extraProjectiles ?? 0));
-  const ttl = PROJECTILE_TTL * Math.max(0.1, opts.shotRangeMultiplier ?? 1);
-  const pierceLeft = Math.max(0, Math.floor(opts.piercing ?? 0));
+  const baseProjectiles = Math.max(1, Math.floor(opts.projectiles ?? 1));
+  const count = baseProjectiles + Math.max(0, Math.floor(opts.extraProjectiles ?? 0));
+  const spreadRad = opts.spreadRad ?? VOLLEY_SPREAD_RAD;
+  const baseRangeMultiplier = Math.max(0.1, opts.rangeMultiplier ?? 1);
+  const ttl = PROJECTILE_TTL * baseRangeMultiplier * Math.max(0.1, opts.shotRangeMultiplier ?? 1);
+  const pierceLeft = Math.max(0, Math.floor(opts.piercing ?? 0)) + Math.max(0, Math.floor(opts.extraPiercing ?? 0));
+  const damage = opts.damage ?? 1;
   const shots = [];
   for (let i = 0; i < count; i++) {
-    const offset = (i - (count - 1) / 2) * VOLLEY_SPREAD_RAD;
+    const offset = (i - (count - 1) / 2) * spreadRad;
     const shotDir = offset === 0
       ? frame.forward
       : rotateInTangentPlane(frame.forward, frame.up, offset);
@@ -162,6 +167,7 @@ export function tryFireVolleyOnSphere(gun, pos, dir, opts = {}) {
       dir: shotDir,
       ttl,
       pierceLeft,
+      damage,
     });
   }
   return shots;
