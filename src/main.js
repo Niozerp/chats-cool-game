@@ -120,6 +120,7 @@ import {
   GUN_CATALOG,
   createShopState,
   getEquippedGun,
+  getGunById,
   resolveGunId,
   getGearModifiers,
   applyCarGear,
@@ -128,6 +129,13 @@ import {
   findStoppedShop,
   formatGunHud,
 } from './shop.js';
+import {
+  FOUND_GUN_PEDESTAL_ASSET,
+  createFoundGunsState,
+  findNearbyFoundGun,
+  swapFoundGun,
+  formatFoundGunPrompt,
+} from './foundGuns.js';
 import {
   getGarageOffers,
   buyGarageCar,
@@ -237,6 +245,7 @@ const shopCashEl = document.getElementById('shop-cash');
 const shopChoicesEl = document.getElementById('shop-choices');
 const shopCloseEl = document.getElementById('shop-close');
 const foundCarPromptEl = document.getElementById('found-car-prompt');
+const foundGunPromptEl = document.getElementById('found-gun-prompt');
 const gunNameEl = document.getElementById('gun-name');
 const runOverEl = document.getElementById('run-over-screen');
 const runOverListEl = document.getElementById('run-over-list');
@@ -426,6 +435,7 @@ function persistRunCheckpoint() {
     delivery: deliveryState,
     progression,
     shop: shopState,
+    foundGuns: foundGunsState,
   });
   return saveCheckpoint(snapshot);
 }
@@ -2148,7 +2158,118 @@ function renderPerkModal() {
 }
 
 let shopState = createShopState();
+let foundGunsState = [];
 const blasterPrototypes = new Map();
+let foundGunPedestalProto = null;
+const foundGunMeshes = new Map(); // spotId -> { group, pedestalHolder, blasterHolder, haloRing, gunId, hasPedestal }
+const foundGunHaloGeo = new THREE.RingGeometry(1.05, 1.55, 24);
+foundGunHaloGeo.rotateX(-Math.PI / 2);
+const foundGunHaloMat = new THREE.MeshBasicMaterial({
+  color: 0xfbbf24,
+  transparent: true,
+  opacity: 0.65,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+const foundGunGlowGeo = new THREE.CircleGeometry(1.05, 24);
+foundGunGlowGeo.rotateX(-Math.PI / 2);
+const foundGunGlowMat = new THREE.MeshBasicMaterial({
+  color: 0xfef08a,
+  transparent: true,
+  opacity: 0.24,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+
+function clearFoundGunMeshes() {
+  for (const entry of foundGunMeshes.values()) {
+    scene.remove(entry.group);
+  }
+  foundGunMeshes.clear();
+}
+
+function refreshFoundGunVisual(entry, spot) {
+  if (!entry || !spot) return;
+  if (foundGunPedestalProto && !entry.hasPedestal) {
+    while (entry.pedestalHolder.children.length > 0) {
+      entry.pedestalHolder.remove(entry.pedestalHolder.children[0]);
+    }
+    const crateClone = foundGunPedestalProto.scene.clone(true);
+    crateClone.scale.setScalar(foundGunPedestalProto.scale * 1.35);
+    repairMaterials(crateClone);
+    entry.pedestalHolder.add(crateClone);
+    entry.hasPedestal = true;
+  }
+  const gunDef = getGunById(resolveGunId(spot.gunId));
+  const proto = gunDef ? blasterPrototypes.get(gunDef.asset) : null;
+  if (proto && (entry.gunId !== spot.gunId || entry.blasterHolder.children.length === 0)) {
+    while (entry.blasterHolder.children.length > 0) {
+      entry.blasterHolder.remove(entry.blasterHolder.children[0]);
+    }
+    const blasterClone = proto.scene.clone(true);
+    blasterClone.scale.setScalar(proto.scale * 1.8);
+    repairMaterials(blasterClone);
+    entry.blasterHolder.add(blasterClone);
+    entry.gunId = spot.gunId;
+  }
+}
+
+function createFoundGunEntry(spot) {
+  const group = new THREE.Group();
+  const haloRing = new THREE.Mesh(foundGunHaloGeo, foundGunHaloMat);
+  haloRing.position.y = 0.14;
+  group.add(haloRing);
+  const glowDisc = new THREE.Mesh(foundGunGlowGeo, foundGunGlowMat);
+  glowDisc.position.y = 0.12;
+  group.add(glowDisc);
+
+  const pedestalHolder = new THREE.Group();
+  group.add(pedestalHolder);
+
+  const blasterHolder = new THREE.Group();
+  blasterHolder.position.y = 1.55;
+  group.add(blasterHolder);
+
+  orientOnTerrain(group, spot.pos, spot.forward, 0, false);
+  scene.add(group);
+  const entry = {
+    group,
+    pedestalHolder,
+    blasterHolder,
+    haloRing,
+    gunId: null,
+    hasPedestal: false,
+  };
+  refreshFoundGunVisual(entry, spot);
+  return entry;
+}
+
+function syncFoundGunMeshes(focusPos, timeSec = 0) {
+  if (!Array.isArray(foundGunsState) || foundGunsState.length === 0) return;
+  for (let i = 0; i < foundGunsState.length; i++) {
+    const spot = foundGunsState[i];
+    const dist = greatCircleDistance(focusPos, spot.pos, planet.radius);
+    let entry = foundGunMeshes.get(spot.id);
+    if (!entry && dist <= CHUNK_LOAD_RADIUS) {
+      entry = createFoundGunEntry(spot);
+      foundGunMeshes.set(spot.id, entry);
+    } else if (entry && dist > CHUNK_DROP_RADIUS) {
+      scene.remove(entry.group);
+      foundGunMeshes.delete(spot.id);
+      continue;
+    }
+    if (entry) {
+      if (!entry.hasPedestal || entry.gunId !== spot.gunId || entry.blasterHolder.children.length === 0) {
+        refreshFoundGunVisual(entry, spot);
+      }
+      const phase = timeSec * 2.2 + i * 0.9;
+      entry.blasterHolder.rotation.y = phase;
+      entry.blasterHolder.position.y = 1.55 + Math.sin(timeSec * 3.0 + i) * 0.14;
+      const pulse = 1 + Math.sin(timeSec * 3.5 + i) * 0.08;
+      entry.haloRing.scale.set(pulse, 1, pulse);
+    }
+  }
+}
 
 function syncEquippedBlasterModel() {
   const gunDef = getEquippedGun(shopState);
@@ -2405,7 +2526,9 @@ function applyPlanet(checkpoint = null) {
   shots.length = 0;
   clearTerrainChunks();
   clearWorldFeatures();
+  clearFoundGunMeshes();
   clearCarMeshes();
+  foundGunsState = createFoundGunsState(planet.layout?.foundGuns ?? [], checkpoint?.foundGunOverrides ?? null);
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   if (checkpoint) {
     zombieSwarm.runTime = checkpoint.runTime;
@@ -2435,6 +2558,7 @@ function applyPlanet(checkpoint = null) {
   updateBeaconVisibility(anchorPos, INITIAL_CAMERA_ALTITUDE);
   syncTerrainChunks(anchorPos, true);
   syncWorldFeatures(anchorPos);
+  syncFoundGunMeshes(anchorPos, performance.now() / 1000);
   syncCarMeshes(anchorPos);
   updateZombieMesh();
   updateCoinMesh();
@@ -2519,16 +2643,31 @@ loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
   syncEquippedBlasterModel();
 }, 'failed to load blaster-l:');
 
-// Preload all 10 Gun catalog Kenney blaster models (tickets #52, #81) so buying
-// or swapping a Gun updates both the held blaster and the Car-mounted blaster immediately.
+// Preload all 10 Gun catalog Kenney blaster models (tickets #52, #81, #83) so buying
+// or swapping a Gun updates held, Car-mounted, and Found Gun blasters immediately.
 for (const gunDef of GUN_CATALOG) {
   loadScaled(gunDef.asset, (gltf, scale) => {
     blasterPrototypes.set(gunDef.asset, { scene: gltf.scene, scale });
     if (getEquippedGun(shopState).asset === gunDef.asset) {
       syncEquippedBlasterModel();
     }
+    for (const spot of foundGunsState) {
+      if (spot.gunId === gunDef.id) {
+        const entry = foundGunMeshes.get(spot.id);
+        if (entry) refreshFoundGunVisual(entry, spot);
+      }
+    }
   }, `failed to load ${gunDef.asset}:`);
 }
+
+// Preload the Kenney crate pedestal for Found Guns (ticket #83).
+loadScaled(FOUND_GUN_PEDESTAL_ASSET, (gltf, scale) => {
+  foundGunPedestalProto = { scene: gltf.scene, scale };
+  for (const spot of foundGunsState) {
+    const entry = foundGunMeshes.get(spot.id);
+    if (entry) refreshFoundGunVisual(entry, spot);
+  }
+}, `failed to load ${FOUND_GUN_PEDESTAL_ASSET}:`);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -2770,11 +2909,29 @@ function frame(now) {
       break;
     }
 
-    // Enter/exit (one-shot action edge): exiting parks the active Car in place;
-    // entering picks the nearest Car (Starter or Found Car) within ENTER_RADIUS.
+    // Action button (one-shot edge): Found Gun swap takes precedence when On foot
+    // or stopped beside a Found Gun in a Car (ticket #83); otherwise enter/exit Car.
     if (cmd.action) {
       backend.clearAction();
-      if (driving) {
+      const nearbyFoundGun = findNearbyFoundGun(
+        foundGunsState,
+        { driving, player, car: activeCar },
+        { planetRadius: planet.radius },
+      );
+      const swappableFoundGun = nearbyFoundGun
+        && Boolean(formatFoundGunPrompt(nearbyFoundGun, shopState, { backend: activeBackend }));
+      if (swappableFoundGun) {
+        const swapRes = swapFoundGun(foundGunsState, shopState, nearbyFoundGun.spot.id);
+        if (swapRes.swapped) {
+          syncEquippedBlasterModel();
+          const entry = foundGunMeshes.get(nearbyFoundGun.spot.id);
+          if (entry) refreshFoundGunVisual(entry, nearbyFoundGun.spot);
+          sfx.pickup();
+          const pt = terrainSurfacePoint(planet.terrain, nearbyFoundGun.spot.pos, 1.3);
+          particles.spawnSparkle(pt.x, pt.y, pt.z, nearbyFoundGun.spot.pos, 0xfbbf24, 8);
+          updateHud();
+        }
+      } else if (driving) {
         exitCarOnSphere(player, activeCar, planet.radius);
         resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
         driving = false;
@@ -2834,15 +2991,30 @@ function frame(now) {
 
   const frameCmd = backend.commands();
 
-  // Contextual enter/exit button: visible on Touch when it can do something.
+  const nearbyFoundGun = menu.screen === 'playing'
+    ? findNearbyFoundGun(foundGunsState, { driving, player, car: activeCar }, { planetRadius: planet.radius })
+    : null;
+  const foundGunPrompt = formatFoundGunPrompt(nearbyFoundGun, shopState, { backend: activeBackend });
+  const nearEnterableCar = Boolean(findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius));
+
+  // Contextual Action button: visible on Touch when it can swap a Found Gun or enter/exit a Car.
   actionEl.style.display =
-    backend.showActionButton && (driving || Boolean(findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius)))
+    backend.showActionButton && (Boolean(foundGunPrompt) || driving || nearEnterableCar)
       ? 'block'
       : 'none';
-  actionEl.textContent = driving ? 'Exit' : 'Enter';
+  actionEl.textContent = foundGunPrompt ? 'Swap' : (driving ? 'Exit' : 'Enter');
+
+  if (foundGunPromptEl) {
+    if (foundGunPrompt) {
+      foundGunPromptEl.hidden = false;
+      foundGunPromptEl.textContent = foundGunPrompt.text;
+    } else {
+      foundGunPromptEl.hidden = true;
+    }
+  }
 
   if (foundCarPromptEl) {
-    const nearbyPrompt = !driving && menu.screen === 'playing'
+    const nearbyPrompt = !foundGunPrompt && !driving && menu.screen === 'playing'
       ? formatNearbyCarPrompt(player, cars, { planetRadius: planet.radius })
       : null;
     if (nearbyPrompt) {
@@ -2962,9 +3134,10 @@ function frame(now) {
   scene.fog.far = horizonDist;
   updateBeaconVisibility(focus.pos, camAltitude);
 
-  // Stream terrain chunks, Towns, Roads, and Cars ahead of the active body.
+  // Stream terrain chunks, Towns, Roads, Found Guns, and Cars ahead of the active body.
   syncTerrainChunks(focus.pos, false);
   syncWorldFeatures(focus.pos);
+  syncFoundGunMeshes(focus.pos, now / 1000);
   syncCarMeshes(focus.pos);
 
   backend.preFrame();
@@ -3102,6 +3275,11 @@ window.__game = {
   get garageOffers() { return getGarageOffers(activeCar, deliveryState?.cash ?? 0); },
   get repairCost() { return getRepairCost(activeCar); },
   get nearbyCarPrompt() { return formatNearbyCarPrompt(player, cars, { planetRadius: planet.radius }); },
+  get foundGuns() { return foundGunsState; },
+  get nearbyFoundGunPrompt() {
+    const nearby = findNearbyFoundGun(foundGunsState, { driving, player, car: activeCar }, { planetRadius: planet.radius });
+    return formatFoundGunPrompt(nearby, shopState, { backend: activeBackend });
+  },
   buyShopOffer: (offerKey) => purchaseShopOffer(offerKey),
   openShop: (shop = { key: 'debug:gun-shop', kind: 'gun-shop' }) => openGunShop(shop),
   closeShop: () => closeGunShop(),

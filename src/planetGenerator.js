@@ -23,6 +23,8 @@ import {
   BREAKABLE_PROP_ASSETS,
   BREAKABLE_PROP_SPECS,
 } from './breakables.js';
+import { GUN_CATALOG, DEFAULT_GUN_ID } from './shop.js';
+import { FOUND_GUN_PEDESTAL_ASSET } from './foundGuns.js';
 
 export const TOWN_COUNT = 10;
 export const TOWN_MIN_SPACING = 1100; // meters great-circle
@@ -134,6 +136,7 @@ const COUNTRYSIDE_PROP_SPECS = {
 
 const COUNTRYSIDE_SEED_SALT = 0x6b43a9d1;
 const BREAKABLES_SEED_SALT = 0x7c29f15b;
+const FOUND_GUN_SEED_SALT = 0x3a91e5c7;
 const COUNTRYSIDE_OFFROAD_CANDIDATES = 136;
 const COUNTRYSIDE_ROAD_MARGIN = 3.5; // meters beyond ROAD_WIDTH/2 + prop.radius
 const COUNTRYSIDE_TOWN_MARGIN = 14; // meters beyond town.padRadius + prop.radius
@@ -657,6 +660,20 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     radius,
   );
 
+  // Seeded Found Guns: 1 per Town + 4 to 6 at countryside landmarks (ticket #83).
+  // Uses its own salted PRNG stream so earlier layout streams stay deterministic.
+  const foundGunRand = mulberry32((normalizedSeed ^ FOUND_GUN_SEED_SALT) >>> 0);
+  const foundGuns = buildFoundGuns(
+    towns,
+    roads,
+    customers,
+    foundCars,
+    hqStart,
+    countrysideLandmarks,
+    foundGunRand,
+    radius,
+  );
+
   return {
     seed: normalizedSeed,
     radius,
@@ -667,11 +684,172 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     customers,
     pads,
     foundCars,
+    foundGuns,
     countrysideClusters,
     countrysideLandmarks,
     solidProps,
     breakableProps,
   };
+}
+
+function isFoundGunSpotClear(pos, towns, roads, customers, foundCars, hqStart, extraObstacles, radius) {
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + 3.0) return false;
+  if (hqStart && greatCircleDistance(pos, hqStart.pos, radius) < 8.0) return false;
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < 8.0) return false;
+  }
+  for (let i = 0; i < customers.length; i++) {
+    const c = customers[i];
+    if (greatCircleDistance(pos, c.gatePos, radius) < 8.0) return false;
+    if (overlapsYardFootprint(c, pos, 2.5, radius)) return false;
+  }
+  for (let i = 0; i < towns.length; i++) {
+    const t = towns[i];
+    const dist = greatCircleDistance(pos, t.center, radius);
+    if (dist <= TOWN_ROAD_RADIUS + 1.5) return false;
+    if (dist <= TOWN_STREET_HALF_LEN + 2) {
+      const frame = localFrame(t.center, t.forward);
+      const dx = dot(pos, frame.right) * radius;
+      const dz = dot(pos, frame.forward) * radius;
+      if (Math.abs(dx) < ROAD_WIDTH * 0.5 + 2.5 || Math.abs(dz) < ROAD_WIDTH * 0.5 + 2.5) {
+        return false;
+      }
+    }
+    if (dist <= t.padRadius + 10) {
+      const obstacles = [t.restaurant, ...t.shops, ...t.houses, ...t.trees];
+      for (let j = 0; j < obstacles.length; j++) {
+        const minD = obstacles[j].kind === 'tree' ? 4.5 : 6.5;
+        if (greatCircleDistance(pos, obstacles[j].pos, radius) < minD) return false;
+      }
+    }
+  }
+  for (let i = 0; i < extraObstacles.length; i++) {
+    const obs = extraObstacles[i];
+    if (greatCircleDistance(pos, obs.pos, radius) < (obs.radius ?? 2.5) + 2.5) return false;
+  }
+  return true;
+}
+
+function buildFoundGuns(towns, roads, customers, foundCars, hqStart, countrysideLandmarks, rand, radius) {
+  const paidPool = GUN_CATALOG.filter((g) => g.id !== DEFAULT_GUN_ID).map((g) => g.id);
+  let deck = [];
+  function nextGunId() {
+    if (deck.length === 0) {
+      deck = shuffleInPlace(paidPool.slice(), rand);
+    }
+    return deck.pop();
+  }
+
+  const foundGuns = [];
+  let nextId = 0;
+
+  // Candidate off-road shoulder offsets inside a Town (clear of cross-streets and central plaza).
+  const townCandidates = [
+    { x: -11, z: 32, yaw: Math.PI / 2 },
+    { x: 11, z: -32, yaw: -Math.PI / 2 },
+    { x: -32, z: -11, yaw: 0 },
+    { x: 32, z: -11, yaw: 0 },
+    { x: -32, z: 11, yaw: Math.PI },
+    { x: 32, z: 11, yaw: Math.PI },
+    { x: -11, z: -32, yaw: Math.PI / 2 },
+    { x: 11, z: 32, yaw: -Math.PI / 2 },
+    { x: -12, z: 58, yaw: Math.PI / 2 },
+    { x: 12, z: -58, yaw: -Math.PI / 2 },
+    { x: -58, z: -12, yaw: 0 },
+    { x: 58, z: 12, yaw: Math.PI },
+    { x: -36, z: 36, yaw: Math.PI * 0.75 },
+    { x: 36, z: -36, yaw: -Math.PI * 0.25 },
+    { x: -36, z: -36, yaw: Math.PI * 0.25 },
+    { x: 36, z: 36, yaw: -Math.PI * 0.75 },
+    { x: -56, z: 42, yaw: 0 },
+    { x: 56, z: -42, yaw: Math.PI },
+    { x: -42, z: -56, yaw: Math.PI / 2 },
+    { x: 42, z: 56, yaw: -Math.PI / 2 },
+  ];
+
+  // 1 Found Gun per Town.
+  for (const town of towns) {
+    const frame = localFrame(town.center, town.forward);
+    const ordered = town.index === 0
+      ? townCandidates.slice()
+      : shuffleInPlace(townCandidates.slice(), rand);
+
+    let chosenPose = null;
+    for (const c of ordered) {
+      const pose = placeInTown(town.center, frame, c.x, c.z, c.yaw, radius);
+      if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, [], radius)) {
+        chosenPose = pose;
+        break;
+      }
+    }
+    if (!chosenPose) {
+      // Fallback ring sweep around the Town pad if all primary slots were crowded.
+      for (let step = 0; step < 36; step++) {
+        const ang = (step / 36) * Math.PI * 2;
+        const dist = 38 + (step % 3) * 14;
+        const pose = placeInTown(town.center, frame, Math.cos(ang) * dist, Math.sin(ang) * dist, ang, radius);
+        if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, [], radius)) {
+          chosenPose = pose;
+          break;
+        }
+      }
+    }
+    if (chosenPose) {
+      const gunId = nextGunId();
+      foundGuns.push({
+        id: `found-gun-${nextId++}`,
+        gunId,
+        initialGunId: gunId,
+        pedestalAsset: FOUND_GUN_PEDESTAL_ASSET,
+        location: 'town',
+        townId: town.id,
+        pos: chosenPose.pos,
+        forward: chosenPose.forward,
+      });
+    }
+  }
+
+  // 4 to 6 Found Guns at distinct countryside landmarks.
+  const desiredLandmarkGuns = 4 + Math.floor(rand() * 3); // 4, 5, or 6
+  const shuffledLandmarks = shuffleInPlace((countrysideLandmarks ?? []).slice(), rand);
+  const landmarkOffsets = [
+    { x: 0, z: 5.5, yaw: 0 },
+    { x: 4.5, z: 4.5, yaw: 0 },
+    { x: -4.5, z: 4.5, yaw: 0 },
+    { x: 6.5, z: 0, yaw: 0 },
+    { x: -6.5, z: 0, yaw: 0 },
+    { x: 0, z: -6.5, yaw: Math.PI },
+    { x: 5.5, z: -5.5, yaw: Math.PI },
+    { x: -5.5, z: -5.5, yaw: Math.PI },
+  ];
+
+  let placedLandmarkGuns = 0;
+  for (const landmark of shuffledLandmarks) {
+    if (placedLandmarkGuns >= desiredLandmarkGuns) break;
+    const lFrame = localFrame(landmark.center, landmark.forward);
+    const props = landmark.props ?? [];
+    for (const o of landmarkOffsets) {
+      const pose = placeInTown(landmark.center, lFrame, o.x, o.z, o.yaw, radius);
+      if (!isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, props, radius)) {
+        continue;
+      }
+      const gunId = nextGunId();
+      foundGuns.push({
+        id: `found-gun-${nextId++}`,
+        gunId,
+        initialGunId: gunId,
+        pedestalAsset: FOUND_GUN_PEDESTAL_ASSET,
+        location: 'landmark',
+        landmarkId: landmark.id,
+        pos: pose.pos,
+        forward: pose.forward,
+      });
+      placedLandmarkGuns++;
+      break;
+    }
+  }
+
+  return foundGuns;
 }
 
 function isCountrysidePropClear(pos, propRadius, towns, roads, farmhouses, foundCars, radius) {

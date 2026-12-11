@@ -5,6 +5,7 @@ import { PLANET_RADIUS } from './sphere.js';
 import { mulberry32 } from './terrain.js';
 import { CAR_VARIANTS, createCarOnSphere } from './carModel.js';
 import { resolveGunId } from './shop.js';
+import { serializeFoundGunOverrides, sanitizeFoundGunOverrides } from './foundGuns.js';
 import {
   PICKUP_RADIUS,
   DELIVERY_FOODS,
@@ -45,6 +46,8 @@ export function createCheckpointSnapshot({
   delivery,
   progression = null,
   shop = null,
+  foundGuns = null,
+  foundGunOverrides = null,
 }) {
   const cur = delivery?.current ?? null;
   return {
@@ -113,6 +116,9 @@ export function createCheckpointSnapshot({
           },
         }
       : null,
+    foundGunOverrides: foundGuns
+      ? serializeFoundGunOverrides(foundGuns)
+      : sanitizeFoundGunOverrides(foundGunOverrides),
   };
 }
 
@@ -155,6 +161,7 @@ export function loadCheckpoint(storage = globalThis.localStorage) {
     if (parsed.shop && typeof parsed.shop === 'object') {
       parsed.shop.gunId = resolveGunId(parsed.shop);
     }
+    parsed.foundGunOverrides = sanitizeFoundGunOverrides(parsed.foundGunOverrides);
     return parsed;
   } catch {
     return null;
