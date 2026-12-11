@@ -480,6 +480,7 @@ function buildFoundCars(towns, roads, rand, radius) {
       foundCars.push({
         id: `found-car-${nextId++}`,
         archetype: pickArchetype(),
+        healthFraction: Number((0.35 + rand() * 0.55).toFixed(2)),
         location: 'town',
         townId: town.id,
         ...pose,
@@ -517,6 +518,7 @@ function buildFoundCars(towns, roads, rand, radius) {
       foundCars.push({
         id: `found-car-${nextId++}`,
         archetype: pickArchetype(),
+        healthFraction: Number((0.35 + rand() * 0.55).toFixed(2)),
         location: 'road',
         roadId: road.id,
         pos: parked.pos,

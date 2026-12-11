@@ -96,3 +96,11 @@ export function openSpendStars(state) {
 export function closeSpendStars(state) {
   return { screen: state?.returnScreen === 'runOver' ? 'runOver' : 'title' };
 }
+
+/**
+ * Resuming a saved Run checkpoint from the title screen (ticket #55).
+ * @returns {MenuState}
+ */
+export function resumeRun() {
+  return { screen: 'playing' };
+}

@@ -819,9 +819,19 @@
     body:not([data-screen="playing"]) #compass-hud,
     body:not([data-screen="playing"]) #radar-hud,
     body:not([data-screen="playing"]) #controls-hint,
+    body:not([data-screen="playing"]) #found-car-prompt,
     body:not([data-screen="playing"]) #mute-btn {
       display: none !important;
     }
+    #found-car-prompt {
+      position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%);
+      padding: 8px 14px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.86); color: #f8fafc;
+      font: 700 14px/1.2 system-ui, sans-serif; letter-spacing: 0.02em;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      pointer-events: none; z-index: 25; white-space: nowrap;
+    }
+    #found-car-prompt[hidden] { display: none; }
     /* Hide touch overlays while Desktop Input backend is active (ADR-0005, ticket #40/#41). */
     body[data-input-backend="desktop"] #stick,
     body[data-input-backend="desktop"] #drift,
@@ -871,12 +881,14 @@
     <span id="level-text">0 / 100 XP</span>
   </div>
   <div id="gun-hud" aria-label="Equipped Gun"><span id="gun-label">GUN</span><span id="gun-name">Dart</span></div>
+  <div id="found-car-prompt" hidden aria-live="polite"></div>
   <div id="controls-hint">WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit Car</div>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
     <h1>Blink and It's Over</h1>
     <p class="subtitle">A toy-box delivery roguelite: drive food across a small zombie-infested planet, get out to hand it over, and come back stronger next Run.</p>
     <div class="run-over-actions">
+      <button id="resume-run" hidden>Resume Run</button>
       <button id="play">Play</button>
       <button id="title-spend-stars" type="button">Spend Stars</button>
     </div>
