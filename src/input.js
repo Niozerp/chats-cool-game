@@ -139,7 +139,15 @@ function transitionAndResetInactive(selector, nextFn, resetters) {
  * @param {{ desktop?: Function, touch?: Function }} [resetters]
  * @returns {{ active: 'touch' | 'desktop', switched: boolean, cleared: 'touch' | 'desktop' | null }}
  */
-export function recordInputAndResetInactive(selector, kind, resetters = {}) {
+export function recordInputAndResetInactive(selector, kind, resetters = {}, opts = {}) {
+  if (
+    kind === 'touch' &&
+    opts.intentional === false &&
+    opts.hasActiveDesktopKeys &&
+    activeBackend(selector) === 'desktop'
+  ) {
+    return { active: 'desktop', switched: false, cleared: null };
+  }
   return transitionAndResetInactive(selector, () => recordInput(selector, kind), resetters);
 }
 
@@ -201,7 +209,17 @@ export function syncInputForMenuTransition(prevScreen, nextScreen, resetters = {
   if (prevScreen !== 'playing' && nextScreen !== 'playing') {
     return { reset: false, blurred: false };
   }
-  resetters?.desktop?.();
+  if (nextScreen === 'playing') {
+    if (typeof resetters?.desktopResume === 'function') {
+      resetters.desktopResume();
+    } else {
+      resetters?.desktop?.();
+    }
+  } else if (typeof resetters?.desktopSuspend === 'function') {
+    resetters.desktopSuspend();
+  } else {
+    resetters?.desktop?.();
+  }
   resetters?.touch?.();
   let blurred = false;
   if (nextScreen === 'playing') {

@@ -501,6 +501,7 @@ if (driveAgainBtn) {
   driveAgainBtn.addEventListener('click', () => startFreshRun(driveAgain));
 }
 leaveEl.addEventListener('click', () => {
+  leaveEl.blur();
   menu = leavePlay(menu);
   renderMenu();
 });
@@ -526,11 +527,15 @@ if (muteBtn) {
   muteBtn.addEventListener('click', () => {
     setSoundEnabled(settings, !settings.sound);
     syncSettingsUi();
+    muteBtn.blur();
   });
 }
 if (pauseBtnEl) {
   pauseBtnEl.addEventListener('pointerdown', (e) => e.stopPropagation());
-  pauseBtnEl.addEventListener('click', openPauseMenu);
+  pauseBtnEl.addEventListener('click', () => {
+    pauseBtnEl.blur();
+    openPauseMenu();
+  });
 }
 if (pauseResumeEl) pauseResumeEl.addEventListener('click', resumeFromPause);
 if (pauseSettingsEl) pauseSettingsEl.addEventListener('click', openSettingsMenu);
@@ -946,8 +951,11 @@ function syncBackendUi() {
     btn.setAttribute('aria-pressed', String(selected));
   }
 }
-function onInputActivity(kind) {
-  recordInputAndResetInactive(inputSelector, kind, inputResetters);
+function onInputActivity(kind, opts = {}) {
+  recordInputAndResetInactive(inputSelector, kind, inputResetters, {
+    ...opts,
+    hasActiveDesktopKeys: desktopHandle?.hasHeldDrivingKeys?.() ?? false,
+  });
   syncBackendUi();
 }
 function applyControlsSetting(mode) {
@@ -964,15 +972,20 @@ syncBackendUi();
 
 for (const btn of controlsOptionEls) {
   btn.addEventListener('pointerdown', (e) => e.stopPropagation());
-  btn.addEventListener('click', () => applyControlsSetting(btn.dataset.controlsMode));
+  btn.addEventListener('click', () => {
+    applyControlsSetting(btn.dataset.controlsMode);
+    btn.blur();
+  });
 }
-// Allow touch on the viewport to switch back to Touch even while Desktop hides touch overlays.
+// Allow touch on the viewport to switch back to Touch even while Desktop hides touch overlays,
+// without letting stray touches wipe actively held Desktop driving keys (ticket #85).
 addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch') onInputActivity('touch');
+  if (e.pointerType === 'touch') onInputActivity('touch', { intentional: false });
 });
 
 const desktopHandle = desktopBackend(desktopState, renderer.domElement, globalThis, {
   document,
+  isPlaying: () => menu.screen === 'playing',
   onActivity: () => onInputActivity('desktop'),
 });
 let touchStickHandle = null;
@@ -999,6 +1012,12 @@ inputResetters = {
   desktop: () => {
     desktopHandle?.reset?.();
     resetDesktopState(desktopState);
+  },
+  desktopSuspend: () => {
+    desktopHandle?.suspend?.();
+  },
+  desktopResume: () => {
+    desktopHandle?.resume?.();
   },
   touch: () => {
     touchStickHandle?.reset?.();
@@ -2613,6 +2632,8 @@ function selectPerk(perkId) {
   return true;
 }
 
+let lastCarCollision = null;
+
 // Reset the seeded hilly Planet and build the initial chunk ring (tickets #43, #45, #55).
 // When `checkpoint` is provided, restores the saved Run state at Delivery start.
 function applyPlanet(checkpoint = null) {
@@ -2621,6 +2642,7 @@ function applyPlanet(checkpoint = null) {
   runDistanceDriven = 0;
   runCashEarned = 0;
   lastHitByZombieType = null;
+  lastCarCollision = null;
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
   progression = createProgressionState(planet.seed, { perkOfferCount: passiveMods.perkOfferCount });
@@ -2832,8 +2854,29 @@ function frame(now) {
       const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
       const effectiveCarStats = applyCarSpeedPerk(applyCarGear(activeCar.stats, gearMods), perkMods);
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, effectiveCarStats, planet.radius, planet.terrain, { onRoad });
-      resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
-      resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
+      const yardCol = resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
+      const obsCol = resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
+      if (obsCol.collided) {
+        lastCarCollision = {
+          source: 'obstacle',
+          kind: obsCol.kind,
+          count: obsCol.count ?? 1,
+          passes: obsCol.passes ?? 1,
+          time: zombieSwarm?.runTime ?? 0,
+          vf: activeCar.vf,
+          vl: activeCar.vl,
+        };
+      } else if (yardCol.collided) {
+        lastCarCollision = {
+          source: 'yard',
+          kind: 'yard',
+          count: 1,
+          passes: 1,
+          time: zombieSwarm?.runTime ?? 0,
+          vf: activeCar.vf,
+          vl: activeCar.vl,
+        };
+      }
       const breakRes = resolveCarBreakableCollisions(activeCar, breakablesState, {
         planetRadius: planet.radius,
         progression,
@@ -3487,5 +3530,34 @@ window.__game = {
   get distFromStart() { return greatCircleDistance(planet.startPos, driving ? activeCar.pos : player.pos, planet.radius); },
   get drawCalls() { return renderer.info.render.calls; },
   scene,
+};
+window.__gameDebug = {
+  get held() { return desktopHandle.getHeldKeys(); },
+  get throttle() { return desktopState.throttle; },
+  get steer() { return desktopState.steer; },
+  get steerTarget() { return desktopState.steerTarget; },
+  get handbrake() { return desktopState.handbrake; },
+  get desktopState() {
+    return {
+      throttle: desktopState.throttle,
+      steerTarget: desktopState.steerTarget,
+      steer: desktopState.steer,
+      handbrake: desktopState.handbrake,
+      action: desktopState.action,
+    };
+  },
+  get activeBackend() { return activeBackend; },
+  get screen() { return menu.screen; },
+  get menu() { return { screen: menu.screen }; },
+  get vf() { return activeCar?.vf ?? 0; },
+  get vl() { return activeCar?.vl ?? 0; },
+  get car() {
+    return {
+      vf: activeCar?.vf ?? 0,
+      vl: activeCar?.vl ?? 0,
+      speed: Math.hypot(activeCar?.vf ?? 0, activeCar?.vl ?? 0),
+    };
+  },
+  get lastCollision() { return lastCarCollision ? { ...lastCarCollision } : null; },
 };
 requestAnimationFrame(frame);
