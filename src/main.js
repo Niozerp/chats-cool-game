@@ -126,7 +126,24 @@ import {
   closeLevelUp,
   openShop,
   closeShop,
+  pause,
+  resume,
+  abandonRun,
+  openSettings,
+  closeSettings,
 } from './menus.js';
+import {
+  loadSettings,
+  setSoundEnabled,
+  setCameraShakeEnabled,
+  createCameraShake,
+  triggerCameraShake,
+  stepCameraShake,
+  createResetConfirmation,
+  requestReset,
+  cancelReset,
+  confirmReset,
+} from './settings.js';
 import { createPlanet, planetDebugLine } from './planet.js';
 import {
   CHUNK_LOAD_RADIUS,
@@ -177,15 +194,88 @@ const shopCloseEl = document.getElementById('shop-close');
 const gunNameEl = document.getElementById('gun-name');
 const runOverEl = document.getElementById('run-over-screen');
 const runOverSummaryEl = document.getElementById('run-over-summary');
+const pauseScreenEl = document.getElementById('pause-screen');
+const settingsScreenEl = document.getElementById('settings-screen');
+const pauseBtnEl = document.getElementById('pause-btn');
+const pauseResumeEl = document.getElementById('pause-resume');
+const pauseSettingsEl = document.getElementById('pause-settings');
+const pauseAbandonEl = document.getElementById('pause-abandon');
+const titleSettingsEl = document.getElementById('title-settings');
+const settingsCloseEl = document.getElementById('settings-close');
+const settingSoundEl = document.getElementById('setting-sound');
+const settingShakeEl = document.getElementById('setting-shake');
+const settingResetEl = document.getElementById('setting-reset');
+const resetConfirmRowEl = document.getElementById('reset-confirm-row');
+const settingResetConfirmEl = document.getElementById('setting-reset-confirm');
+const settingResetCancelEl = document.getElementById('setting-reset-cancel');
 const leaveEl = document.getElementById('leave-level');
+
+const settings = loadSettings();
+const resetConfirm = createResetConfirmation();
+const cameraShake = createCameraShake();
+
+function syncResetConfirmUi() {
+  if (resetConfirmRowEl) resetConfirmRowEl.hidden = !resetConfirm.pending;
+}
 
 function renderMenu() {
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
+  if (pauseScreenEl) pauseScreenEl.hidden = menu.screen !== 'paused';
+  if (settingsScreenEl) settingsScreenEl.hidden = menu.screen !== 'settings';
   if (perkScreenEl) perkScreenEl.hidden = menu.screen !== 'levelUp';
   if (shopScreenEl) shopScreenEl.hidden = menu.screen !== 'shop';
   if (runOverEl) runOverEl.hidden = menu.screen !== 'runOver';
   leaveEl.hidden = menu.screen !== 'playing';
+  if (menu.screen !== 'settings' && resetConfirm.pending) {
+    cancelReset(resetConfirm);
+    syncResetConfirmUi();
+  }
+}
+
+function populateRunOverSummary() {
+  if (!runOverSummaryEl) return;
+  const delivered = deliveryState?.completedCount ?? 0;
+  const cash = deliveryState?.cash ?? 0;
+  const stars = deliveryState?.stars ?? 0;
+  const killed = zombieSwarm?.killedCount ?? 0;
+  const level = progression?.level ?? 1;
+  runOverSummaryEl.textContent =
+    `Deliveries: ${delivered} · Zombies: ${killed} · Level: ${level} · Cash: $${cash} · Stars: ★ ${stars}`;
+}
+
+function openPauseMenu() {
+  if (menu.screen !== 'playing') return;
+  menu = pause(menu);
+  renderMenu();
+}
+
+function resumeFromPause() {
+  if (menu.screen !== 'paused') return;
+  menu = resume(menu);
+  renderMenu();
+}
+
+function openSettingsMenu() {
+  menu = openSettings(menu);
+  cancelReset(resetConfirm);
+  syncResetConfirmUi();
+  renderMenu();
+}
+
+function closeSettingsMenu() {
+  if (menu.screen !== 'settings') return;
+  cancelReset(resetConfirm);
+  syncResetConfirmUi();
+  menu = closeSettings(menu);
+  renderMenu();
+}
+
+function abandonCurrentRun() {
+  if (menu.screen !== 'paused' && menu.screen !== 'playing') return;
+  menu = abandonRun(menu);
+  populateRunOverSummary();
+  renderMenu();
 }
 
 // Play or Drive Again opens a freshly seeded hilly Planet (tickets #43, #50):
@@ -209,10 +299,67 @@ leaveEl.addEventListener('click', () => {
 
 const sfx = createSoundEngine();
 const muteBtn = document.getElementById('mute-btn');
+
+function syncSettingsUi() {
+  sfx.setMuted(!settings.sound);
+  if (muteBtn) muteBtn.textContent = settings.sound ? '🔊' : '🔇';
+  if (settingSoundEl) {
+    settingSoundEl.textContent = settings.sound ? 'On' : 'Off';
+    settingSoundEl.setAttribute('aria-pressed', String(settings.sound));
+  }
+  if (settingShakeEl) {
+    settingShakeEl.textContent = settings.cameraShake ? 'On' : 'Off';
+    settingShakeEl.setAttribute('aria-pressed', String(settings.cameraShake));
+  }
+}
+syncSettingsUi();
+
 if (muteBtn) {
   muteBtn.addEventListener('click', () => {
-    const m = sfx.toggleMute();
-    muteBtn.textContent = m ? '🔇' : '🔊';
+    setSoundEnabled(settings, !settings.sound);
+    syncSettingsUi();
+  });
+}
+if (pauseBtnEl) {
+  pauseBtnEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+  pauseBtnEl.addEventListener('click', openPauseMenu);
+}
+if (pauseResumeEl) pauseResumeEl.addEventListener('click', resumeFromPause);
+if (pauseSettingsEl) pauseSettingsEl.addEventListener('click', openSettingsMenu);
+if (pauseAbandonEl) pauseAbandonEl.addEventListener('click', abandonCurrentRun);
+if (titleSettingsEl) titleSettingsEl.addEventListener('click', openSettingsMenu);
+if (settingsCloseEl) settingsCloseEl.addEventListener('click', closeSettingsMenu);
+if (settingSoundEl) {
+  settingSoundEl.addEventListener('click', () => {
+    setSoundEnabled(settings, !settings.sound);
+    syncSettingsUi();
+  });
+}
+if (settingShakeEl) {
+  settingShakeEl.addEventListener('click', () => {
+    setCameraShakeEnabled(settings, !settings.cameraShake);
+    syncSettingsUi();
+  });
+}
+if (settingResetEl) {
+  settingResetEl.addEventListener('click', () => {
+    requestReset(resetConfirm);
+    syncResetConfirmUi();
+  });
+}
+if (settingResetCancelEl) {
+  settingResetCancelEl.addEventListener('click', () => {
+    cancelReset(resetConfirm);
+    syncResetConfirmUi();
+  });
+}
+if (settingResetConfirmEl) {
+  settingResetConfirmEl.addEventListener('click', () => {
+    confirmReset(resetConfirm, globalThis.localStorage, () => {
+      if (deliveryState) deliveryState.stars = 0;
+      updateHud();
+    });
+    syncResetConfirmUi();
   });
 }
 addEventListener('pointerdown', () => sfx.unlock(), { once: true });
@@ -1750,12 +1897,29 @@ function purchaseShopOffer(offerKey) {
 
 if (shopCloseEl) shopCloseEl.addEventListener('click', closeGunShop);
 addEventListener('keydown', (e) => {
-  if (menu.screen !== 'shop') return;
   if (e.code === 'Escape') {
-    e.preventDefault();
-    closeGunShop();
-    return;
+    if (menu.screen === 'shop') {
+      e.preventDefault();
+      closeGunShop();
+      return;
+    }
+    if (menu.screen === 'playing') {
+      e.preventDefault();
+      openPauseMenu();
+      return;
+    }
+    if (menu.screen === 'paused') {
+      e.preventDefault();
+      resumeFromPause();
+      return;
+    }
+    if (menu.screen === 'settings') {
+      e.preventDefault();
+      closeSettingsMenu();
+      return;
+    }
   }
+  if (menu.screen !== 'shop') return;
   if (e.code.startsWith('Digit')) {
     const idx = Number(e.code.slice(5)) - 1;
     const offers = getShopOffers(shopState, deliveryState?.cash ?? 0);
@@ -2057,6 +2221,7 @@ function frame(now) {
       driving = false;
       resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
       sfx.smash();
+      triggerCameraShake(cameraShake, 0.7, 0.35);
       const wpt = terrainSurfacePoint(planet.terrain, activeCar.pos, 0.8);
       particles.spawnSmoke(wpt.x, wpt.y, wpt.z, activeCar.pos);
     }
@@ -2068,18 +2233,13 @@ function frame(now) {
     });
     if (heartEvent.hit) {
       sfx.buzz();
+      triggerCameraShake(cameraShake, 0.45, 0.22);
       const hpt = terrainSurfacePoint(planet.terrain, player.pos, 1.0);
       particles.spawnSmoke(hpt.x, hpt.y, hpt.z, player.pos);
     }
     if (heartEvent.died) {
       menu = endRun(menu);
-      if (runOverSummaryEl) {
-        const delivered = deliveryState?.completedCount ?? 0;
-        const cash = deliveryState?.cash ?? 0;
-        const stars = deliveryState?.stars ?? 0;
-        runOverSummaryEl.textContent =
-          `Deliveries: ${delivered} · Zombies: ${zombieSwarm.killedCount} · Level: ${progression.level} · Cash: $${cash} · Stars: ★ ${stars}`;
-      }
+      populateRunOverSummary();
       renderMenu();
       acc = 0;
       break;
@@ -2234,10 +2394,11 @@ function frame(now) {
   const focusTerrainH = sampleTerrainHeight(planet.terrain, focus.pos);
   const focusAltitude = focus.y ?? 0;
   const camAnchor = surfacePoint(focus.pos, planet.radius, focusTerrainH + camHeight + focusAltitude * 0.65);
+  const shakeOffset = stepCameraShake(cameraShake, elapsed, settings.cameraShake && menu.screen === 'playing');
   camera.position.set(
-    camAnchor.x - viewForward.x * camDist,
-    camAnchor.y - viewForward.y * camDist,
-    camAnchor.z - viewForward.z * camDist,
+    camAnchor.x - viewForward.x * camDist + focus.pos.x * shakeOffset.y,
+    camAnchor.y - viewForward.y * camDist + focus.pos.y * shakeOffset.y + shakeOffset.x,
+    camAnchor.z - viewForward.z * camDist + focus.pos.z * shakeOffset.y,
   );
   // Keep the chase camera clear of hills directly behind the active body.
   const camDir = normalize(camera.position);
