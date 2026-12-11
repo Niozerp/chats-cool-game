@@ -11,6 +11,7 @@ import {
   recordInputAndResetInactive,
   setControlsSettingAndResetInactive,
   syncInputForMenuTransition,
+  bindHudButtonClick,
   loadControlsSetting,
   saveControlsSetting,
 } from './input.js';
@@ -500,8 +501,7 @@ const driveAgainBtn = document.getElementById('drive-again');
 if (driveAgainBtn) {
   driveAgainBtn.addEventListener('click', () => startFreshRun(driveAgain));
 }
-leaveEl.addEventListener('click', () => {
-  leaveEl.blur();
+bindHudButtonClick(leaveEl, () => {
   menu = leavePlay(menu);
   renderMenu();
 });
@@ -523,19 +523,13 @@ function syncSettingsUi() {
 }
 syncSettingsUi();
 
-if (muteBtn) {
-  muteBtn.addEventListener('click', () => {
-    setSoundEnabled(settings, !settings.sound);
-    syncSettingsUi();
-    muteBtn.blur();
-  });
-}
+bindHudButtonClick(muteBtn, () => {
+  setSoundEnabled(settings, !settings.sound);
+  syncSettingsUi();
+});
 if (pauseBtnEl) {
   pauseBtnEl.addEventListener('pointerdown', (e) => e.stopPropagation());
-  pauseBtnEl.addEventListener('click', () => {
-    pauseBtnEl.blur();
-    openPauseMenu();
-  });
+  bindHudButtonClick(pauseBtnEl, openPauseMenu);
 }
 if (pauseResumeEl) pauseResumeEl.addEventListener('click', resumeFromPause);
 if (pauseSettingsEl) pauseSettingsEl.addEventListener('click', openSettingsMenu);
@@ -972,10 +966,7 @@ syncBackendUi();
 
 for (const btn of controlsOptionEls) {
   btn.addEventListener('pointerdown', (e) => e.stopPropagation());
-  btn.addEventListener('click', () => {
-    applyControlsSetting(btn.dataset.controlsMode);
-    btn.blur();
-  });
+  bindHudButtonClick(btn, () => applyControlsSetting(btn.dataset.controlsMode));
 }
 // Allow touch on the viewport to switch back to Touch even while Desktop hides touch overlays,
 // without letting stray touches wipe actively held Desktop driving keys (ticket #85).
@@ -2854,24 +2845,13 @@ function frame(now) {
       const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
       const effectiveCarStats = applyCarSpeedPerk(applyCarGear(activeCar.stats, gearMods), perkMods);
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, effectiveCarStats, planet.radius, planet.terrain, { onRoad });
-      const yardCol = resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
+      resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
       const obsCol = resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
       if (obsCol.collided) {
         lastCarCollision = {
-          source: 'obstacle',
           kind: obsCol.kind,
           count: obsCol.count ?? 1,
           passes: obsCol.passes ?? 1,
-          time: zombieSwarm?.runTime ?? 0,
-          vf: activeCar.vf,
-          vl: activeCar.vl,
-        };
-      } else if (yardCol.collided) {
-        lastCarCollision = {
-          source: 'yard',
-          kind: 'yard',
-          count: 1,
-          passes: 1,
           time: zombieSwarm?.runTime ?? 0,
           vf: activeCar.vf,
           vl: activeCar.vl,

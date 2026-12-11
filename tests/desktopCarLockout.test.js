@@ -30,6 +30,7 @@ import {
   activeBackend,
   recordInputAndResetInactive,
   syncInputForMenuTransition,
+  bindHudButtonClick,
 } from '../src/input.js';
 import {
   play,
@@ -210,6 +211,22 @@ describe('Desktop driving key preventDefault during gameplay (ticket #85)', () =
     win.fire('keyup', { code: 'Space' });
 
     handle.dispose();
+  });
+
+  it('bindHudButtonClick runs the handler and always blurs the HUD button after click', () => {
+    const btn = fakeTouchEl();
+    let blurred = 0;
+    let clicks = 0;
+    btn.blur = () => { blurred++; };
+
+    const unbind = bindHudButtonClick(btn, () => { clicks++; });
+    btn.fire('click', {});
+    expect(clicks).toBe(1);
+    expect(blurred).toBe(1);
+
+    unbind();
+    btn.fire('click', {});
+    expect(clicks).toBe(1);
   });
 });
 

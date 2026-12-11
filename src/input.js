@@ -232,4 +232,21 @@ export function syncInputForMenuTransition(prevScreen, nextScreen, resetters = {
   return { reset: true, blurred };
 }
 
+/**
+ * Attach a click handler to a HUD button that always blurs the button after
+ * click so Space / Enter driving keys never re-trigger the button (ticket #85).
+ * @param {{ addEventListener?: Function, removeEventListener?: Function, blur?: Function } | null} buttonEl
+ * @param {(e: any) => void} handler
+ * @returns {() => void}
+ */
+export function bindHudButtonClick(buttonEl, handler) {
+  if (!buttonEl || typeof buttonEl.addEventListener !== 'function') return () => {};
+  const onClick = (e) => {
+    handler(e);
+    if (typeof buttonEl.blur === 'function') buttonEl.blur();
+  };
+  buttonEl.addEventListener('click', onClick);
+  return () => buttonEl.removeEventListener?.('click', onClick);
+}
+
 

@@ -49,7 +49,7 @@ export function surfacePoint(pos, radius = PLANET_RADIUS, altitude = 0) {
  * Project a vector onto the tangent plane perpendicular to unit `up` and
  * normalize it, or return null if it is collinear with `up`.
  */
-function projectTangent(vec, up) {
+export function projectTangent(vec, up) {
   const d = dot(vec, up);
   const tx = vec.x - up.x * d;
   const ty = vec.y - up.y * d;

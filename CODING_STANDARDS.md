@@ -14,7 +14,7 @@ Judgement-call rules enforced during `code-review` (alongside `GLOSSARY.md`, `ID
 
 ## Cross-feature invariants to verify on every PR
 
-1. **Transient state resets:** Changing the equipped Gun (Shop purchase or Found Gun swap), switching Input backends, opening/closing modals, and calling `applyPlanet()` must clear pending transient state (burst queues, held keys, active touch pointers, accumulated sim substeps).
+1. **Transient state resets:** Changing the equipped Gun (Shop purchase or Found Gun swap), switching Input backends, `blur`/`visibilitychange`, and calling `applyPlanet()` must clear pending transient state (burst queues, held keys, active touch pointers, accumulated sim substeps). Opening a modal suspends Desktop driving outputs and clears Touch pointers while preserving physically held Desktop keys so holding `W` across modal close resumes immediately.
 2. **Idempotent per-tick damage and kills:** Any handler that applies damage or kill rewards (such as direct hits plus Splash AoE in the same tick) must skip already-dead entities (`health <= 0`) so one target cannot be killed or rewarded twice.
 3. **Complete placement clearances:** Any new world placement pass (Towns, countryside clusters, breakables, Found Guns) must check clearance against all existing sibling prop lists (including breakables and Yard gates), not only solid colliders.
 4. **Cheap shadows and draw calls:** Keep shadows disabled on Zombies and small/breakable instanced props, and preserve all materials when merging multi-material GLBs for `InstancedMesh`.

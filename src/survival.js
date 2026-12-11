@@ -3,6 +3,7 @@
 
 import {
   PLANET_RADIUS,
+  projectTangent,
   localFrame,
   advanceOnSphere,
   greatCircleDistance,
@@ -358,13 +359,8 @@ export function resolveCarObstacleCollision(
   if (collided && lastOutNormal) {
     // Project combined outward normal onto the Car's final tangent plane so a
     // multi-obstacle wedge slides cleanly out instead of killing velocity twice.
-    const nDotP = sumNx * car.pos.x + sumNy * car.pos.y + sumNz * car.pos.z;
-    const tx = sumNx - car.pos.x * nDotP;
-    const ty = sumNy - car.pos.y * nDotP;
-    const tz = sumNz - car.pos.z * nDotP;
-    const tLen = Math.hypot(tx, ty, tz);
     const slideNormal =
-      tLen > 1e-4 ? { x: tx / tLen, y: ty / tLen, z: tz / tLen } : lastOutNormal;
+      projectTangent({ x: sumNx, y: sumNy, z: sumNz }, car.pos) ?? lastOutNormal;
     slideCarVelocityAlongNormal(car, slideNormal, { wedge: hitIndices.size >= 2 });
   }
 
