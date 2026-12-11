@@ -280,8 +280,15 @@ export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, 
 export function createFoundCarOnSphere(spec) {
   const stats = (spec.archetype && CAR_VARIANTS[spec.archetype]) || BASE_CAR_STATS;
   const base = createCarOnSphere(spec.pos, spec.forward, stats);
+  let health = base.maxHealth;
+  if (Number.isFinite(spec.health)) {
+    health = Math.max(1, Math.min(base.maxHealth, spec.health));
+  } else if (Number.isFinite(spec.healthFraction)) {
+    health = Math.max(1, Math.min(base.maxHealth, Math.round(base.maxHealth * spec.healthFraction)));
+  }
   return {
     ...base,
+    health,
     id: spec.id,
     archetype: stats.archetype,
     stats,
