@@ -1814,6 +1814,194 @@
       "scale": 0.668
     }
   ],
+  "city-kit-industrial": [
+    {
+      "name": "building-a",
+      "path": "assets/city-kit-industrial/building-a.glb",
+      "scale": 6.122,
+      "referenceSizeMeters": 9
+    },
+    {
+      "name": "building-b",
+      "path": "assets/city-kit-industrial/building-b.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-c",
+      "path": "assets/city-kit-industrial/building-c.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-d",
+      "path": "assets/city-kit-industrial/building-d.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-e",
+      "path": "assets/city-kit-industrial/building-e.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-f",
+      "path": "assets/city-kit-industrial/building-f.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-g",
+      "path": "assets/city-kit-industrial/building-g.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-h",
+      "path": "assets/city-kit-industrial/building-h.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-i",
+      "path": "assets/city-kit-industrial/building-i.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-j",
+      "path": "assets/city-kit-industrial/building-j.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-k",
+      "path": "assets/city-kit-industrial/building-k.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-l",
+      "path": "assets/city-kit-industrial/building-l.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-m",
+      "path": "assets/city-kit-industrial/building-m.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-n",
+      "path": "assets/city-kit-industrial/building-n.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-o",
+      "path": "assets/city-kit-industrial/building-o.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-p",
+      "path": "assets/city-kit-industrial/building-p.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-q",
+      "path": "assets/city-kit-industrial/building-q.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-r",
+      "path": "assets/city-kit-industrial/building-r.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-s",
+      "path": "assets/city-kit-industrial/building-s.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "building-t",
+      "path": "assets/city-kit-industrial/building-t.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "chimney-basic",
+      "path": "assets/city-kit-industrial/chimney-basic.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "chimney-large",
+      "path": "assets/city-kit-industrial/chimney-large.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "chimney-medium",
+      "path": "assets/city-kit-industrial/chimney-medium.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "chimney-small",
+      "path": "assets/city-kit-industrial/chimney-small.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "detail-tank-large",
+      "path": "assets/city-kit-industrial/detail-tank-large.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "detail-tank",
+      "path": "assets/city-kit-industrial/detail-tank.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "shipping-container-a",
+      "path": "assets/city-kit-industrial/shipping-container-a.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "shipping-container-b",
+      "path": "assets/city-kit-industrial/shipping-container-b.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "shipping-container-c",
+      "path": "assets/city-kit-industrial/shipping-container-c.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "solar-panel-flat",
+      "path": "assets/city-kit-industrial/solar-panel-flat.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "solar-panel-landscape-group",
+      "path": "assets/city-kit-industrial/solar-panel-landscape-group.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "solar-panel-landscape",
+      "path": "assets/city-kit-industrial/solar-panel-landscape.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "solar-panel-portrait-group",
+      "path": "assets/city-kit-industrial/solar-panel-portrait-group.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "solar-panel-portrait",
+      "path": "assets/city-kit-industrial/solar-panel-portrait.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "water-tower",
+      "path": "assets/city-kit-industrial/water-tower.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "windmill-low",
+      "path": "assets/city-kit-industrial/windmill-low.glb",
+      "scale": 6.122
+    },
+    {
+      "name": "windmill",
+      "path": "assets/city-kit-industrial/windmill.glb",
+      "scale": 6.122
+    }
+  ],
   "city-kit-suburban": [
     {
       "name": "building-type-a",
@@ -3514,6 +3702,1654 @@
       "name": "wreath",
       "path": "assets/holiday-kit/wreath.glb",
       "scale": 1
+    }
+  ],
+  "nature-kit": [
+    {
+      "name": "bed",
+      "path": "assets/nature-kit/bed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bed_floor",
+      "path": "assets/nature-kit/bed_floor.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_center_stone",
+      "path": "assets/nature-kit/bridge_center_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_center_stoneRound",
+      "path": "assets/nature-kit/bridge_center_stoneRound.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_center_wood",
+      "path": "assets/nature-kit/bridge_center_wood.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_center_woodRound",
+      "path": "assets/nature-kit/bridge_center_woodRound.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_side_stone",
+      "path": "assets/nature-kit/bridge_side_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_side_stoneRound",
+      "path": "assets/nature-kit/bridge_side_stoneRound.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_side_wood",
+      "path": "assets/nature-kit/bridge_side_wood.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_side_woodRound",
+      "path": "assets/nature-kit/bridge_side_woodRound.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_stone",
+      "path": "assets/nature-kit/bridge_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_stoneNarrow",
+      "path": "assets/nature-kit/bridge_stoneNarrow.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_stoneRound",
+      "path": "assets/nature-kit/bridge_stoneRound.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_stoneRoundNarrow",
+      "path": "assets/nature-kit/bridge_stoneRoundNarrow.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_wood",
+      "path": "assets/nature-kit/bridge_wood.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_woodNarrow",
+      "path": "assets/nature-kit/bridge_woodNarrow.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_woodRound",
+      "path": "assets/nature-kit/bridge_woodRound.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "bridge_woodRoundNarrow",
+      "path": "assets/nature-kit/bridge_woodRoundNarrow.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cactus_short",
+      "path": "assets/nature-kit/cactus_short.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cactus_tall",
+      "path": "assets/nature-kit/cactus_tall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "campfire_bricks",
+      "path": "assets/nature-kit/campfire_bricks.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "campfire_logs",
+      "path": "assets/nature-kit/campfire_logs.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "campfire_planks",
+      "path": "assets/nature-kit/campfire_planks.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "campfire_stones",
+      "path": "assets/nature-kit/campfire_stones.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "canoe",
+      "path": "assets/nature-kit/canoe.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "canoe_paddle",
+      "path": "assets/nature-kit/canoe_paddle.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockCave_rock",
+      "path": "assets/nature-kit/cliff_blockCave_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockCave_stone",
+      "path": "assets/nature-kit/cliff_blockCave_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockDiagonal_rock",
+      "path": "assets/nature-kit/cliff_blockDiagonal_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockDiagonal_stone",
+      "path": "assets/nature-kit/cliff_blockDiagonal_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockHalf_rock",
+      "path": "assets/nature-kit/cliff_blockHalf_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockHalf_stone",
+      "path": "assets/nature-kit/cliff_blockHalf_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockQuarter_rock",
+      "path": "assets/nature-kit/cliff_blockQuarter_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockQuarter_stone",
+      "path": "assets/nature-kit/cliff_blockQuarter_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockSlopeHalfWalls_rock",
+      "path": "assets/nature-kit/cliff_blockSlopeHalfWalls_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockSlopeHalfWalls_stone",
+      "path": "assets/nature-kit/cliff_blockSlopeHalfWalls_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockSlopeWalls_rock",
+      "path": "assets/nature-kit/cliff_blockSlopeWalls_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockSlopeWalls_stone",
+      "path": "assets/nature-kit/cliff_blockSlopeWalls_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockSlope_rock",
+      "path": "assets/nature-kit/cliff_blockSlope_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_blockSlope_stone",
+      "path": "assets/nature-kit/cliff_blockSlope_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_block_rock",
+      "path": "assets/nature-kit/cliff_block_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_block_stone",
+      "path": "assets/nature-kit/cliff_block_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cave_rock",
+      "path": "assets/nature-kit/cliff_cave_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cave_stone",
+      "path": "assets/nature-kit/cliff_cave_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerInnerLarge_rock",
+      "path": "assets/nature-kit/cliff_cornerInnerLarge_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerInnerLarge_stone",
+      "path": "assets/nature-kit/cliff_cornerInnerLarge_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerInnerTop_rock",
+      "path": "assets/nature-kit/cliff_cornerInnerTop_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerInnerTop_stone",
+      "path": "assets/nature-kit/cliff_cornerInnerTop_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerInner_rock",
+      "path": "assets/nature-kit/cliff_cornerInner_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerInner_stone",
+      "path": "assets/nature-kit/cliff_cornerInner_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerLarge_rock",
+      "path": "assets/nature-kit/cliff_cornerLarge_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerLarge_stone",
+      "path": "assets/nature-kit/cliff_cornerLarge_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerTop_rock",
+      "path": "assets/nature-kit/cliff_cornerTop_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_cornerTop_stone",
+      "path": "assets/nature-kit/cliff_cornerTop_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_corner_rock",
+      "path": "assets/nature-kit/cliff_corner_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_corner_stone",
+      "path": "assets/nature-kit/cliff_corner_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_diagonal_rock",
+      "path": "assets/nature-kit/cliff_diagonal_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_diagonal_stone",
+      "path": "assets/nature-kit/cliff_diagonal_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_halfCornerInner_rock",
+      "path": "assets/nature-kit/cliff_halfCornerInner_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_halfCornerInner_stone",
+      "path": "assets/nature-kit/cliff_halfCornerInner_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_halfCorner_rock",
+      "path": "assets/nature-kit/cliff_halfCorner_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_halfCorner_stone",
+      "path": "assets/nature-kit/cliff_halfCorner_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_half_rock",
+      "path": "assets/nature-kit/cliff_half_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_half_stone",
+      "path": "assets/nature-kit/cliff_half_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_large_rock",
+      "path": "assets/nature-kit/cliff_large_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_large_stone",
+      "path": "assets/nature-kit/cliff_large_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_rock",
+      "path": "assets/nature-kit/cliff_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_stepsCornerInner_rock",
+      "path": "assets/nature-kit/cliff_stepsCornerInner_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_stepsCornerInner_stone",
+      "path": "assets/nature-kit/cliff_stepsCornerInner_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_stepsCorner_rock",
+      "path": "assets/nature-kit/cliff_stepsCorner_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_stepsCorner_stone",
+      "path": "assets/nature-kit/cliff_stepsCorner_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_steps_rock",
+      "path": "assets/nature-kit/cliff_steps_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_steps_stone",
+      "path": "assets/nature-kit/cliff_steps_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_stone",
+      "path": "assets/nature-kit/cliff_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_topDiagonal_rock",
+      "path": "assets/nature-kit/cliff_topDiagonal_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_topDiagonal_stone",
+      "path": "assets/nature-kit/cliff_topDiagonal_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_top_rock",
+      "path": "assets/nature-kit/cliff_top_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_top_stone",
+      "path": "assets/nature-kit/cliff_top_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_waterfallTop_rock",
+      "path": "assets/nature-kit/cliff_waterfallTop_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_waterfallTop_stone",
+      "path": "assets/nature-kit/cliff_waterfallTop_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_waterfall_rock",
+      "path": "assets/nature-kit/cliff_waterfall_rock.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "cliff_waterfall_stone",
+      "path": "assets/nature-kit/cliff_waterfall_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crop_carrot",
+      "path": "assets/nature-kit/crop_carrot.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crop_melon",
+      "path": "assets/nature-kit/crop_melon.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crop_pumpkin",
+      "path": "assets/nature-kit/crop_pumpkin.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crop_turnip",
+      "path": "assets/nature-kit/crop_turnip.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_bambooStageA",
+      "path": "assets/nature-kit/crops_bambooStageA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_bambooStageB",
+      "path": "assets/nature-kit/crops_bambooStageB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_cornStageA",
+      "path": "assets/nature-kit/crops_cornStageA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_cornStageB",
+      "path": "assets/nature-kit/crops_cornStageB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_cornStageC",
+      "path": "assets/nature-kit/crops_cornStageC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_cornStageD",
+      "path": "assets/nature-kit/crops_cornStageD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_dirtDoubleRow",
+      "path": "assets/nature-kit/crops_dirtDoubleRow.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_dirtDoubleRowCorner",
+      "path": "assets/nature-kit/crops_dirtDoubleRowCorner.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_dirtDoubleRowEnd",
+      "path": "assets/nature-kit/crops_dirtDoubleRowEnd.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_dirtRow",
+      "path": "assets/nature-kit/crops_dirtRow.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_dirtRowCorner",
+      "path": "assets/nature-kit/crops_dirtRowCorner.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_dirtRowEnd",
+      "path": "assets/nature-kit/crops_dirtRowEnd.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_dirtSingle",
+      "path": "assets/nature-kit/crops_dirtSingle.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_leafsStageA",
+      "path": "assets/nature-kit/crops_leafsStageA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_leafsStageB",
+      "path": "assets/nature-kit/crops_leafsStageB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_wheatStageA",
+      "path": "assets/nature-kit/crops_wheatStageA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "crops_wheatStageB",
+      "path": "assets/nature-kit/crops_wheatStageB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_bend",
+      "path": "assets/nature-kit/fence_bend.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_bendCenter",
+      "path": "assets/nature-kit/fence_bendCenter.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_corner",
+      "path": "assets/nature-kit/fence_corner.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_gate",
+      "path": "assets/nature-kit/fence_gate.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_planks",
+      "path": "assets/nature-kit/fence_planks.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_planksDouble",
+      "path": "assets/nature-kit/fence_planksDouble.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_simple",
+      "path": "assets/nature-kit/fence_simple.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_simpleCenter",
+      "path": "assets/nature-kit/fence_simpleCenter.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_simpleDiagonal",
+      "path": "assets/nature-kit/fence_simpleDiagonal.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_simpleDiagonalCenter",
+      "path": "assets/nature-kit/fence_simpleDiagonalCenter.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_simpleHigh",
+      "path": "assets/nature-kit/fence_simpleHigh.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "fence_simpleLow",
+      "path": "assets/nature-kit/fence_simpleLow.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_purpleA",
+      "path": "assets/nature-kit/flower_purpleA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_purpleB",
+      "path": "assets/nature-kit/flower_purpleB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_purpleC",
+      "path": "assets/nature-kit/flower_purpleC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_redA",
+      "path": "assets/nature-kit/flower_redA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_redB",
+      "path": "assets/nature-kit/flower_redB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_redC",
+      "path": "assets/nature-kit/flower_redC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_yellowA",
+      "path": "assets/nature-kit/flower_yellowA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_yellowB",
+      "path": "assets/nature-kit/flower_yellowB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "flower_yellowC",
+      "path": "assets/nature-kit/flower_yellowC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "grass",
+      "path": "assets/nature-kit/grass.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "grass_large",
+      "path": "assets/nature-kit/grass_large.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "grass_leafs",
+      "path": "assets/nature-kit/grass_leafs.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "grass_leafsLarge",
+      "path": "assets/nature-kit/grass_leafsLarge.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_grass",
+      "path": "assets/nature-kit/ground_grass.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathBend",
+      "path": "assets/nature-kit/ground_pathBend.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathBendBank",
+      "path": "assets/nature-kit/ground_pathBendBank.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathCorner",
+      "path": "assets/nature-kit/ground_pathCorner.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathCornerSmall",
+      "path": "assets/nature-kit/ground_pathCornerSmall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathCross",
+      "path": "assets/nature-kit/ground_pathCross.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathEnd",
+      "path": "assets/nature-kit/ground_pathEnd.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathEndClosed",
+      "path": "assets/nature-kit/ground_pathEndClosed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathOpen",
+      "path": "assets/nature-kit/ground_pathOpen.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathRocks",
+      "path": "assets/nature-kit/ground_pathRocks.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathSide",
+      "path": "assets/nature-kit/ground_pathSide.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathSideOpen",
+      "path": "assets/nature-kit/ground_pathSideOpen.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathSplit",
+      "path": "assets/nature-kit/ground_pathSplit.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathStraight",
+      "path": "assets/nature-kit/ground_pathStraight.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_pathTile",
+      "path": "assets/nature-kit/ground_pathTile.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverBend",
+      "path": "assets/nature-kit/ground_riverBend.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverBendBank",
+      "path": "assets/nature-kit/ground_riverBendBank.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverCorner",
+      "path": "assets/nature-kit/ground_riverCorner.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverCornerSmall",
+      "path": "assets/nature-kit/ground_riverCornerSmall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverCross",
+      "path": "assets/nature-kit/ground_riverCross.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverEnd",
+      "path": "assets/nature-kit/ground_riverEnd.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverEndClosed",
+      "path": "assets/nature-kit/ground_riverEndClosed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverOpen",
+      "path": "assets/nature-kit/ground_riverOpen.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverRocks",
+      "path": "assets/nature-kit/ground_riverRocks.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverSide",
+      "path": "assets/nature-kit/ground_riverSide.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverSideOpen",
+      "path": "assets/nature-kit/ground_riverSideOpen.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverSplit",
+      "path": "assets/nature-kit/ground_riverSplit.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverStraight",
+      "path": "assets/nature-kit/ground_riverStraight.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "ground_riverTile",
+      "path": "assets/nature-kit/ground_riverTile.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "hanging_moss",
+      "path": "assets/nature-kit/hanging_moss.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "lily_large",
+      "path": "assets/nature-kit/lily_large.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "lily_small",
+      "path": "assets/nature-kit/lily_small.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "log",
+      "path": "assets/nature-kit/log.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "log_large",
+      "path": "assets/nature-kit/log_large.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "log_stack",
+      "path": "assets/nature-kit/log_stack.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "log_stackLarge",
+      "path": "assets/nature-kit/log_stackLarge.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "mushroom_red",
+      "path": "assets/nature-kit/mushroom_red.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "mushroom_redGroup",
+      "path": "assets/nature-kit/mushroom_redGroup.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "mushroom_redTall",
+      "path": "assets/nature-kit/mushroom_redTall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "mushroom_tan",
+      "path": "assets/nature-kit/mushroom_tan.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "mushroom_tanGroup",
+      "path": "assets/nature-kit/mushroom_tanGroup.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "mushroom_tanTall",
+      "path": "assets/nature-kit/mushroom_tanTall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "path_stone",
+      "path": "assets/nature-kit/path_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "path_stoneCircle",
+      "path": "assets/nature-kit/path_stoneCircle.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "path_stoneCorner",
+      "path": "assets/nature-kit/path_stoneCorner.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "path_stoneEnd",
+      "path": "assets/nature-kit/path_stoneEnd.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "path_wood",
+      "path": "assets/nature-kit/path_wood.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "path_woodCorner",
+      "path": "assets/nature-kit/path_woodCorner.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "path_woodEnd",
+      "path": "assets/nature-kit/path_woodEnd.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_bush",
+      "path": "assets/nature-kit/plant_bush.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_bushDetailed",
+      "path": "assets/nature-kit/plant_bushDetailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_bushLarge",
+      "path": "assets/nature-kit/plant_bushLarge.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_bushLargeTriangle",
+      "path": "assets/nature-kit/plant_bushLargeTriangle.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_bushSmall",
+      "path": "assets/nature-kit/plant_bushSmall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_bushTriangle",
+      "path": "assets/nature-kit/plant_bushTriangle.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_flatShort",
+      "path": "assets/nature-kit/plant_flatShort.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "plant_flatTall",
+      "path": "assets/nature-kit/plant_flatTall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "platform_beach",
+      "path": "assets/nature-kit/platform_beach.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "platform_grass",
+      "path": "assets/nature-kit/platform_grass.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "platform_stone",
+      "path": "assets/nature-kit/platform_stone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "pot_large",
+      "path": "assets/nature-kit/pot_large.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "pot_small",
+      "path": "assets/nature-kit/pot_small.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_largeA",
+      "path": "assets/nature-kit/rock_largeA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_largeB",
+      "path": "assets/nature-kit/rock_largeB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_largeC",
+      "path": "assets/nature-kit/rock_largeC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_largeD",
+      "path": "assets/nature-kit/rock_largeD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_largeE",
+      "path": "assets/nature-kit/rock_largeE.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_largeF",
+      "path": "assets/nature-kit/rock_largeF.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallA",
+      "path": "assets/nature-kit/rock_smallA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallB",
+      "path": "assets/nature-kit/rock_smallB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallC",
+      "path": "assets/nature-kit/rock_smallC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallD",
+      "path": "assets/nature-kit/rock_smallD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallE",
+      "path": "assets/nature-kit/rock_smallE.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallF",
+      "path": "assets/nature-kit/rock_smallF.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallFlatA",
+      "path": "assets/nature-kit/rock_smallFlatA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallFlatB",
+      "path": "assets/nature-kit/rock_smallFlatB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallFlatC",
+      "path": "assets/nature-kit/rock_smallFlatC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallG",
+      "path": "assets/nature-kit/rock_smallG.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallH",
+      "path": "assets/nature-kit/rock_smallH.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallI",
+      "path": "assets/nature-kit/rock_smallI.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallTopA",
+      "path": "assets/nature-kit/rock_smallTopA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_smallTopB",
+      "path": "assets/nature-kit/rock_smallTopB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallA",
+      "path": "assets/nature-kit/rock_tallA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallB",
+      "path": "assets/nature-kit/rock_tallB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallC",
+      "path": "assets/nature-kit/rock_tallC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallD",
+      "path": "assets/nature-kit/rock_tallD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallE",
+      "path": "assets/nature-kit/rock_tallE.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallF",
+      "path": "assets/nature-kit/rock_tallF.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallG",
+      "path": "assets/nature-kit/rock_tallG.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallH",
+      "path": "assets/nature-kit/rock_tallH.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallI",
+      "path": "assets/nature-kit/rock_tallI.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "rock_tallJ",
+      "path": "assets/nature-kit/rock_tallJ.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "sign",
+      "path": "assets/nature-kit/sign.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "statue_block",
+      "path": "assets/nature-kit/statue_block.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "statue_column",
+      "path": "assets/nature-kit/statue_column.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "statue_columnDamaged",
+      "path": "assets/nature-kit/statue_columnDamaged.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "statue_head",
+      "path": "assets/nature-kit/statue_head.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "statue_obelisk",
+      "path": "assets/nature-kit/statue_obelisk.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "statue_ring",
+      "path": "assets/nature-kit/statue_ring.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_largeA",
+      "path": "assets/nature-kit/stone_largeA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_largeB",
+      "path": "assets/nature-kit/stone_largeB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_largeC",
+      "path": "assets/nature-kit/stone_largeC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_largeD",
+      "path": "assets/nature-kit/stone_largeD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_largeE",
+      "path": "assets/nature-kit/stone_largeE.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_largeF",
+      "path": "assets/nature-kit/stone_largeF.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallA",
+      "path": "assets/nature-kit/stone_smallA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallB",
+      "path": "assets/nature-kit/stone_smallB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallC",
+      "path": "assets/nature-kit/stone_smallC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallD",
+      "path": "assets/nature-kit/stone_smallD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallE",
+      "path": "assets/nature-kit/stone_smallE.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallF",
+      "path": "assets/nature-kit/stone_smallF.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallFlatA",
+      "path": "assets/nature-kit/stone_smallFlatA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallFlatB",
+      "path": "assets/nature-kit/stone_smallFlatB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallFlatC",
+      "path": "assets/nature-kit/stone_smallFlatC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallG",
+      "path": "assets/nature-kit/stone_smallG.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallH",
+      "path": "assets/nature-kit/stone_smallH.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallI",
+      "path": "assets/nature-kit/stone_smallI.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallTopA",
+      "path": "assets/nature-kit/stone_smallTopA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_smallTopB",
+      "path": "assets/nature-kit/stone_smallTopB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallA",
+      "path": "assets/nature-kit/stone_tallA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallB",
+      "path": "assets/nature-kit/stone_tallB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallC",
+      "path": "assets/nature-kit/stone_tallC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallD",
+      "path": "assets/nature-kit/stone_tallD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallE",
+      "path": "assets/nature-kit/stone_tallE.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallF",
+      "path": "assets/nature-kit/stone_tallF.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallG",
+      "path": "assets/nature-kit/stone_tallG.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallH",
+      "path": "assets/nature-kit/stone_tallH.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallI",
+      "path": "assets/nature-kit/stone_tallI.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stone_tallJ",
+      "path": "assets/nature-kit/stone_tallJ.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stump_old",
+      "path": "assets/nature-kit/stump_old.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stump_oldTall",
+      "path": "assets/nature-kit/stump_oldTall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stump_round",
+      "path": "assets/nature-kit/stump_round.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stump_roundDetailed",
+      "path": "assets/nature-kit/stump_roundDetailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stump_square",
+      "path": "assets/nature-kit/stump_square.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stump_squareDetailed",
+      "path": "assets/nature-kit/stump_squareDetailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "stump_squareDetailedWide",
+      "path": "assets/nature-kit/stump_squareDetailedWide.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tent_detailedClosed",
+      "path": "assets/nature-kit/tent_detailedClosed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tent_detailedOpen",
+      "path": "assets/nature-kit/tent_detailedOpen.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tent_smallClosed",
+      "path": "assets/nature-kit/tent_smallClosed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tent_smallOpen",
+      "path": "assets/nature-kit/tent_smallOpen.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_blocks",
+      "path": "assets/nature-kit/tree_blocks.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_blocks_dark",
+      "path": "assets/nature-kit/tree_blocks_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_blocks_fall",
+      "path": "assets/nature-kit/tree_blocks_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_cone",
+      "path": "assets/nature-kit/tree_cone.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_cone_dark",
+      "path": "assets/nature-kit/tree_cone_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_cone_fall",
+      "path": "assets/nature-kit/tree_cone_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_default",
+      "path": "assets/nature-kit/tree_default.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_default_dark",
+      "path": "assets/nature-kit/tree_default_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_default_fall",
+      "path": "assets/nature-kit/tree_default_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_detailed",
+      "path": "assets/nature-kit/tree_detailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_detailed_dark",
+      "path": "assets/nature-kit/tree_detailed_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_detailed_fall",
+      "path": "assets/nature-kit/tree_detailed_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_fat",
+      "path": "assets/nature-kit/tree_fat.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_fat_darkh",
+      "path": "assets/nature-kit/tree_fat_darkh.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_fat_fall",
+      "path": "assets/nature-kit/tree_fat_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_oak",
+      "path": "assets/nature-kit/tree_oak.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_oak_dark",
+      "path": "assets/nature-kit/tree_oak_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_oak_fall",
+      "path": "assets/nature-kit/tree_oak_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_palm",
+      "path": "assets/nature-kit/tree_palm.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_palmBend",
+      "path": "assets/nature-kit/tree_palmBend.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_palmDetailedShort",
+      "path": "assets/nature-kit/tree_palmDetailedShort.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_palmDetailedTall",
+      "path": "assets/nature-kit/tree_palmDetailedTall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_palmShort",
+      "path": "assets/nature-kit/tree_palmShort.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_palmTall",
+      "path": "assets/nature-kit/tree_palmTall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineDefaultA",
+      "path": "assets/nature-kit/tree_pineDefaultA.glb",
+      "scale": 4.205,
+      "referenceSizeMeters": 6.5
+    },
+    {
+      "name": "tree_pineDefaultB",
+      "path": "assets/nature-kit/tree_pineDefaultB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineGroundA",
+      "path": "assets/nature-kit/tree_pineGroundA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineGroundB",
+      "path": "assets/nature-kit/tree_pineGroundB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineRoundA",
+      "path": "assets/nature-kit/tree_pineRoundA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineRoundB",
+      "path": "assets/nature-kit/tree_pineRoundB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineRoundC",
+      "path": "assets/nature-kit/tree_pineRoundC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineRoundD",
+      "path": "assets/nature-kit/tree_pineRoundD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineRoundE",
+      "path": "assets/nature-kit/tree_pineRoundE.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineRoundF",
+      "path": "assets/nature-kit/tree_pineRoundF.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineSmallA",
+      "path": "assets/nature-kit/tree_pineSmallA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineSmallB",
+      "path": "assets/nature-kit/tree_pineSmallB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineSmallC",
+      "path": "assets/nature-kit/tree_pineSmallC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineSmallD",
+      "path": "assets/nature-kit/tree_pineSmallD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallA",
+      "path": "assets/nature-kit/tree_pineTallA.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallA_detailed",
+      "path": "assets/nature-kit/tree_pineTallA_detailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallB",
+      "path": "assets/nature-kit/tree_pineTallB.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallB_detailed",
+      "path": "assets/nature-kit/tree_pineTallB_detailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallC",
+      "path": "assets/nature-kit/tree_pineTallC.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallC_detailed",
+      "path": "assets/nature-kit/tree_pineTallC_detailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallD",
+      "path": "assets/nature-kit/tree_pineTallD.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_pineTallD_detailed",
+      "path": "assets/nature-kit/tree_pineTallD_detailed.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_plateau",
+      "path": "assets/nature-kit/tree_plateau.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_plateau_dark",
+      "path": "assets/nature-kit/tree_plateau_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_plateau_fall",
+      "path": "assets/nature-kit/tree_plateau_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_simple",
+      "path": "assets/nature-kit/tree_simple.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_simple_dark",
+      "path": "assets/nature-kit/tree_simple_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_simple_fall",
+      "path": "assets/nature-kit/tree_simple_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_small",
+      "path": "assets/nature-kit/tree_small.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_small_dark",
+      "path": "assets/nature-kit/tree_small_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_small_fall",
+      "path": "assets/nature-kit/tree_small_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_tall",
+      "path": "assets/nature-kit/tree_tall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_tall_dark",
+      "path": "assets/nature-kit/tree_tall_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_tall_fall",
+      "path": "assets/nature-kit/tree_tall_fall.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_thin",
+      "path": "assets/nature-kit/tree_thin.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_thin_dark",
+      "path": "assets/nature-kit/tree_thin_dark.glb",
+      "scale": 4.205
+    },
+    {
+      "name": "tree_thin_fall",
+      "path": "assets/nature-kit/tree_thin_fall.glb",
+      "scale": 4.205
     }
   ],
   "racing-kit": [

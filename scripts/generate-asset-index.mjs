@@ -30,7 +30,9 @@ const OUT_FILE = join(ASSETS_DIR, 'asset-index.json');
 const KIT_SCALE_TARGETS = {
   'animated-characters-survivors': { reference: 'zombie-a', targetMeters: 1.8, axis: 'y' },
   'blocky-characters': { reference: 'character-a', targetMeters: 1.47, axis: 'y' },
+  'city-kit-industrial': { reference: 'building-a', targetMeters: 9, axis: 'y' },
   'city-kit-suburban': { reference: 'building-type-a', targetMeters: 7, axis: 'y' },
+  'nature-kit': { reference: 'tree_pineDefaultA', targetMeters: 6.5, axis: 'y' },
   'toy-car-kit': { reference: 'vehicle-suv', targetMeters: 4, axis: 'z' },
   'racing-kit': { reference: 'roadStraight', targetMeters: 12, axis: 'max' },
 };
