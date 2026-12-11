@@ -10,6 +10,7 @@ import {
   rotateInTangentPlane,
   greatCircleDistance,
 } from './sphere.js';
+import { slideCarVelocityAlongNormal } from './carModel.js';
 
 export const GATE_TO_DOOR_MIN = 10; // meters inside the gate (ticket #46)
 export const GATE_TO_DOOR_MAX = 20; // meters inside the gate (ticket #46)
@@ -303,24 +304,13 @@ export function resolveCarYardCollision(car, yards, planetRadius = PLANET_RADIUS
 
     pushBodyOutOnSphere(car, frame, hit, planetRadius);
 
-    // Kill velocity component directed into the Yard; preserve tangential slide.
-    const carFrame = localFrame(car.pos, car.forward);
+    // Slide velocity tangentially along the Yard fence normal (ticket #79).
     const normal3D = {
       x: frame.right.x * hit.nx + frame.forward.x * hit.nz,
       y: frame.right.y * hit.nx + frame.forward.y * hit.nz,
       z: frame.right.z * hit.nx + frame.forward.z * hit.nz,
     };
-    const vx = carFrame.forward.x * car.vf - carFrame.right.x * car.vl;
-    const vy = carFrame.forward.y * car.vf - carFrame.right.y * car.vl;
-    const vz = carFrame.forward.z * car.vf - carFrame.right.z * car.vl;
-    const vn = vx * normal3D.x + vy * normal3D.y + vz * normal3D.z;
-    if (vn < 0) {
-      const nx = vx - normal3D.x * vn;
-      const ny = vy - normal3D.y * vn;
-      const nz = vz - normal3D.z * vn;
-      car.vf = nx * carFrame.forward.x + ny * carFrame.forward.y + nz * carFrame.forward.z;
-      car.vl = -(nx * carFrame.right.x + ny * carFrame.right.y + nz * carFrame.right.z);
-    }
+    slideCarVelocityAlongNormal(car, normal3D);
 
     collided = true;
     yardId = yard.id;
@@ -330,23 +320,30 @@ export function resolveCarYardCollision(car, yards, planetRadius = PLANET_RADIUS
 }
 
 /**
- * Resolve On-foot player collision against all fenced Yards. Solid fence walls
- * and the house block the player, while the front gate opening passes the
- * player cleanly into and out of the Yard.
- * Mutates `player` in place.
- * @param {ReturnType<import('./player.js').createPlayerOnSphere>} player
+ * Resolve a circular On-foot body (player or Zombie) against all fenced Yards.
+ * Solid fence walls and the house block the body, while the front gate opening
+ * passes it cleanly into and out of the Yard. Mutates `body` in place.
+ * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number } }} body
  * @param {ReturnType<typeof createYardSpec>[]} yards
+ * @param {number} [bodyRadius]
  * @param {number} [planetRadius]
  * @returns {{ collided: boolean, yardId: string | null }}
  */
-export function resolvePlayerYardCollision(player, yards, planetRadius = PLANET_RADIUS) {
+export function resolveCircleYardCollision(
+  body,
+  yards,
+  bodyRadius = PLAYER_COLLISION_RADIUS,
+  planetRadius = PLANET_RADIUS,
+) {
   let collided = false;
   let yardId = null;
+  if (!body || !yards || yards.length === 0) return { collided, yardId };
   const t = FENCE_HALF_THICKNESS;
 
   for (let i = 0; i < yards.length; i++) {
     const yard = yards[i];
-    if (exceedsBroadphase(player.pos, yard.center, planetRadius)) continue;
+    if (!yard || !yard.center || typeof yard.halfWidth !== 'number') continue;
+    if (exceedsBroadphase(body.pos, yard.center, planetRadius)) continue;
 
     const hw = yard.halfWidth;
     const hd = yard.halfDepth;
@@ -366,15 +363,29 @@ export function resolvePlayerYardCollision(player, yards, planetRadius = PLANET_
     ];
 
     for (let w = 0; w < walls.length; w++) {
-      const { lx, lz, frame } = toYardLocal(yard, player.pos, planetRadius);
+      const { lx, lz, frame } = toYardLocal(yard, body.pos, planetRadius);
       const [minX, maxX, minZ, maxZ] = walls[w];
-      const hit = circleVsBox(lx, lz, PLAYER_COLLISION_RADIUS, minX, maxX, minZ, maxZ);
+      const hit = circleVsBox(lx, lz, bodyRadius, minX, maxX, minZ, maxZ);
       if (!hit) continue;
-      pushBodyOutOnSphere(player, frame, hit, planetRadius);
+      pushBodyOutOnSphere(body, frame, hit, planetRadius);
       collided = true;
       yardId = yard.id;
     }
   }
 
   return { collided, yardId };
+}
+
+/**
+ * Resolve On-foot player collision against all fenced Yards. Solid fence walls
+ * and the house block the player, while the front gate opening passes the
+ * player cleanly into and out of the Yard.
+ * Mutates `player` in place.
+ * @param {ReturnType<import('./player.js').createPlayerOnSphere>} player
+ * @param {ReturnType<typeof createYardSpec>[]} yards
+ * @param {number} [planetRadius]
+ * @returns {{ collided: boolean, yardId: string | null }}
+ */
+export function resolvePlayerYardCollision(player, yards, planetRadius = PLANET_RADIUS) {
+  return resolveCircleYardCollision(player, yards, PLAYER_COLLISION_RADIUS, planetRadius);
 }

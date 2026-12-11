@@ -6,6 +6,8 @@
 // the movement stick. Visual placement is delegated via callbacks so the
 // stick math stays headless-testable.
 
+import { bindVisibilityHideReset } from './input.js';
+
 /** Deflection at or above which the aim stick fires. Below it: aim only. */
 export const AIM_FIRE_DEADZONE = 0.25;
 
@@ -43,12 +45,25 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
   let originX = 0;
   let originY = 0;
 
+  const reset = () => {
+    const wasActive = pointerId !== null || state.aimActive || state.fireTouch;
+    pointerId = null;
+    state.aimVecX = 0;
+    state.aimVecY = 0;
+    state.aimActive = false;
+    state.fireTouch = false;
+    if (wasActive) opts.onEnd?.();
+  };
+
   const down = (e) => {
     if (opts.acceptPointer && !opts.acceptPointer(e)) return;
     if (pointerId !== null) return; // one aim stick at a time
     e.preventDefault();
     if (e.pointerType === 'mouse') e.stopPropagation?.();
     pointerId = e.pointerId ?? 'down';
+    if (e.pointerId != null && typeof zoneEl.setPointerCapture === 'function') {
+      try { zoneEl.setPointerCapture(e.pointerId); } catch {}
+    }
     originX = e.clientX;
     originY = e.clientY;
     opts.onPlace?.(originX, originY);
@@ -60,24 +75,27 @@ export function aimStickBackend(state, zoneEl, target = globalThis, opts = {}) {
   };
   const up = (e) => {
     if (pointerId === null || (e.pointerId ?? pointerId) !== pointerId) return;
-    pointerId = null;
-    state.aimVecX = 0;
-    state.aimVecY = 0;
-    state.aimActive = false;
-    state.fireTouch = false;
-    opts.onEnd?.();
+    reset();
   };
 
   zoneEl.addEventListener('pointerdown', down);
+  zoneEl.addEventListener('lostpointercapture', up);
   target.addEventListener('pointermove', move);
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
+  target.addEventListener('blur', reset);
+  const unbindVisibility = bindVisibilityHideReset(target, reset, opts.document);
   return {
+    reset,
     dispose() {
       zoneEl.removeEventListener('pointerdown', down);
+      zoneEl.removeEventListener('lostpointercapture', up);
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
+      target.removeEventListener('blur', reset);
+      unbindVisibility();
+      reset();
     },
   };
 }

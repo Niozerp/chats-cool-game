@@ -11,9 +11,12 @@ import {
   advanceOnSphere,
   moveOnSphere,
   greatCircleDistance,
+  withinChordDistance,
   tangentDirection,
 } from './sphere.js';
 import { mulberry32 } from './terrain.js';
+import { querySolidObstacles } from './survival.js';
+import { resolveCircleYardCollision, YARD_BROADPHASE_RADIUS } from './yard.js';
 
 /** Logical asset name from Kenney's Animated Characters Survivors kit. */
 export const ZOMBIE_ASSET = 'zombie-a';
@@ -57,6 +60,12 @@ export const RAM_HIT_RADIUS = 2.1;
 export const GUN_BASE_DAMAGE = 1;
 /** Radar detection radius around the active body, in meters. */
 export const RADAR_RANGE = 90;
+/** Base solid body radius (meters) of a Zombie for obstacle and crowd separation. */
+export const ZOMBIE_BODY_RADIUS = 0.45;
+/** Minimum solid separation (meters) between a Zombie and the player On foot. */
+export const ZOMBIE_PLAYER_MIN_DIST = 0.95;
+/** Minimum solid separation (meters) between a Zombie and a Car hull when not rammed. */
+export const ZOMBIE_CAR_MIN_DIST = 2.0;
 
 const SWARM_SEED_SALT = 0x51f15e1d;
 
@@ -103,6 +112,108 @@ function offsetOnSphere(originPos, refForward, angle, dist, radius = PLANET_RADI
   const frame = localFrame(originPos, refForward);
   const dir = rotateInTangentPlane(frame.forward, frame.up, angle);
   return moveOnSphere(frame.up, { x: dir.x * dist, y: dir.y * dist, z: dir.z * dist }, radius);
+}
+
+function pushZombieFromPoint(z, centerPos, minDist, radius = PLANET_RADIUS) {
+  if (!withinChordDistance(z.pos, centerPos, minDist, radius)) return false;
+  const dist = greatCircleDistance(centerPos, z.pos, radius);
+  if (dist >= minDist) return false;
+  const push = minDist - dist + 1e-4;
+  const inward = tangentDirection(z.pos, centerPos);
+  const outDir = inward
+    ? { x: -inward.x, y: -inward.y, z: -inward.z }
+    : localFrame(z.pos, z.forward).forward;
+  const moved = advanceOnSphere(
+    z.pos,
+    { x: outDir.x * push, y: outDir.y * push, z: outDir.z * push },
+    [z.forward],
+    radius,
+  );
+  z.pos = moved.pos;
+  z.forward = moved.vectors[0];
+  return true;
+}
+
+function separateZombieCrowd(zombies, focusPos, radius = PLANET_RADIUS) {
+  const n = zombies.length;
+  if (n < 2) return;
+  const frame = localFrame(focusPos);
+  const cellSize = 2.0;
+  const invCell = 1 / cellSize;
+
+  for (let iter = 0; iter < 2; iter++) {
+    const grid = new Map();
+    const cellCoords = new Int32Array(n * 2);
+
+    for (let i = 0; i < n; i++) {
+      const p = zombies[i].pos;
+      const lx = (p.x * frame.right.x + p.y * frame.right.y + p.z * frame.right.z) * radius;
+      const lz = (p.x * frame.forward.x + p.y * frame.forward.y + p.z * frame.forward.z) * radius;
+      const cx = Math.floor(lx * invCell);
+      const cz = Math.floor(lz * invCell);
+      cellCoords[i * 2] = cx;
+      cellCoords[i * 2 + 1] = cz;
+      const key = (cx + 16384) * 32768 + (cz + 16384);
+      let bucket = grid.get(key);
+      if (!bucket) {
+        bucket = [];
+        grid.set(key, bucket);
+      }
+      bucket.push(i);
+    }
+
+    for (let i = 0; i < n; i++) {
+      const a = zombies[i];
+      const cx = cellCoords[i * 2];
+      const cz = cellCoords[i * 2 + 1];
+
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const bucket = grid.get((cx + ox + 16384) * 32768 + (cz + oz + 16384));
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const j = bucket[k];
+            if (j <= i) continue;
+            const b = zombies[j];
+            const minDist = ZOMBIE_BODY_RADIUS * ((a.scale ?? 1) + (b.scale ?? 1));
+            const dx = b.pos.x - a.pos.x;
+            const dy = b.pos.y - a.pos.y;
+            const dz = b.pos.z - a.pos.z;
+            const chordSq = dx * dx + dy * dy + dz * dz;
+            const maxChord = minDist / radius;
+            if (chordSq >= maxChord * maxChord) continue;
+
+            const dist = Math.sqrt(chordSq) * radius;
+            const halfPush = (minDist - dist) * 0.5 + 1e-4;
+            let dir = dist > 1e-4 ? tangentDirection(a.pos, b.pos) : null;
+            if (!dir) {
+              const aFrame = localFrame(a.pos, a.forward);
+              const angle = ((a.id * 7 + b.id * 13) % 16) * (Math.PI / 8);
+              dir = rotateInTangentPlane(aFrame.forward, aFrame.up, angle);
+            }
+
+            const movedA = advanceOnSphere(
+              a.pos,
+              { x: -dir.x * halfPush, y: -dir.y * halfPush, z: -dir.z * halfPush },
+              [a.forward],
+              radius,
+            );
+            a.pos = movedA.pos;
+            a.forward = movedA.vectors[0];
+
+            const movedB = advanceOnSphere(
+              b.pos,
+              { x: dir.x * halfPush, y: dir.y * halfPush, z: dir.z * halfPush },
+              [b.forward],
+              radius,
+            );
+            b.pos = movedB.pos;
+            b.forward = movedB.vectors[0];
+          }
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -321,21 +432,44 @@ export function stepZombies(swarm, dt, ctx) {
     swarm.spawnBudget = Math.min(swarm.spawnBudget, 1);
   }
 
-  // Converge every live Zombie on the resolved target at its per-type speed.
+  // Converge every live Zombie on the resolved target at its per-type speed,
+  // or slide outward when under a Heart-hit pushback impulse.
   for (const z of swarm.zombies) {
-    const dist = greatCircleDistance(z.pos, targetPos, radius);
-    if (dist > 0.25) {
-      const dir = tangentDirection(z.pos, targetPos);
-      if (dir) {
-        const step = Math.min(dist, z.speed * dt);
+    if (z.pushback && z.pushback.time > 0) {
+      const frac = z.pushback.time / Math.max(1e-6, z.pushback.duration);
+      const step = z.pushback.speed * frac * dt;
+      if (step > 1e-6) {
         const moved = advanceOnSphere(
           z.pos,
-          { x: dir.x * step, y: dir.y * step, z: dir.z * step },
-          [dir],
+          {
+            x: z.pushback.dir.x * step,
+            y: z.pushback.dir.y * step,
+            z: z.pushback.dir.z * step,
+          },
+          [z.forward, z.pushback.dir],
           radius,
         );
         z.pos = moved.pos;
         z.forward = moved.vectors[0];
+        z.pushback.dir = moved.vectors[1];
+      }
+      z.pushback.time -= dt;
+      if (z.pushback.time <= 0) z.pushback = null;
+    } else {
+      const dist = greatCircleDistance(z.pos, targetPos, radius);
+      if (dist > 0.25) {
+        const dir = tangentDirection(z.pos, targetPos);
+        if (dir) {
+          const step = Math.min(dist, z.speed * dt);
+          const moved = advanceOnSphere(
+            z.pos,
+            { x: dir.x * step, y: dir.y * step, z: dir.z * step },
+            [dir],
+            radius,
+          );
+          z.pos = moved.pos;
+          z.forward = moved.vectors[0];
+        }
       }
     }
     z.shamblePhase += dt * (4 + z.speed * 1.4);
@@ -361,13 +495,83 @@ export function stepZombies(swarm, dt, ctx) {
     }
   }
 
+  const enforceCarAndPlayerRings = () => {
+    if (ctx.car && ctx.car.pos) {
+      const carSpeed = Math.hypot(ctx.car.vf ?? 0, ctx.car.vl ?? 0);
+      for (let i = 0; i < swarm.zombies.length; i++) {
+        const z = swarm.zombies[i];
+        if (!ctx.driving || carSpeed < RAM_MIN_SPEED || !z.rammable) {
+          pushZombieFromPoint(z, ctx.car.pos, ZOMBIE_CAR_MIN_DIST, radius);
+        }
+      }
+    }
+    if (!ctx.driving && ctx.playerPos) {
+      for (let i = 0; i < swarm.zombies.length; i++) {
+        pushZombieFromPoint(swarm.zombies[i], ctx.playerPos, ZOMBIE_PLAYER_MIN_DIST, radius);
+      }
+    }
+  };
+
+  // Solid separation:
+  // 1) Keep Zombies outside Car/Player before crowd separation so inner-ring crowds spread tangentially.
+  enforceCarAndPlayerRings();
+
+  // 2) Separate neighboring Zombies so crowds stay readable.
+  if (swarm.zombies.length > 1) {
+    separateZombieCrowd(swarm.zombies, focusPos, radius);
+  }
+
+  // 3) Enforce world obstacles, Yard fences, and final Car/Player rings.
+  if (swarm.zombies.length > 0 && (ctx.layout || ctx.solidObstacles)) {
+    const nearbyObstacles = querySolidObstacles(
+      focusPos,
+      despawnDist,
+      ctx.layout ?? null,
+      ctx.solidObstacles ?? null,
+      radius,
+    );
+    if (nearbyObstacles.length > 0) {
+      for (let i = 0; i < swarm.zombies.length; i++) {
+        const z = swarm.zombies[i];
+        for (let j = 0; j < nearbyObstacles.length; j++) {
+          const obs = nearbyObstacles[j];
+          pushZombieFromPoint(z, obs.pos, obs.radius + ZOMBIE_BODY_RADIUS, radius);
+        }
+      }
+    }
+  }
+
+  const rawYards = ctx.yards ?? ctx.layout?.customers ?? ctx.customers;
+  if (swarm.zombies.length > 0 && rawYards && rawYards.length > 0) {
+    const yardQueryDist = despawnDist + YARD_BROADPHASE_RADIUS;
+    const nearbyYards = [];
+    for (let i = 0; i < rawYards.length; i++) {
+      const y = rawYards[i];
+      if (!y || !y.center || typeof y.halfWidth !== 'number') continue;
+      if (withinChordDistance(y.center, focusPos, yardQueryDist, radius)) {
+        nearbyYards.push(y);
+      }
+    }
+    if (nearbyYards.length > 0) {
+      for (let i = 0; i < swarm.zombies.length; i++) {
+        resolveCircleYardCollision(swarm.zombies[i], nearbyYards, ZOMBIE_BODY_RADIUS, radius);
+      }
+    }
+  }
+
+  enforceCarAndPlayerRings();
+
   return { spawned, rammed };
 }
 
 /**
  * Apply Gun projectile hits to Zombies, removing any whose health reaches 0.
+ * Accepts either Zombie objects or `{ target, damage }` entries so per-shot
+ * damage is respected. Already-dead Zombies (`health <= 0`) are skipped so a
+ * direct hit + splash blast in the same tick can never double-kill or reward
+ * a Zombie twice.
  * @param {ReturnType<typeof createZombieSwarm>} swarm
- * @param {Array<{ id: number, health: number }>} hitZombies
+ * @param {Array<{ id: number, health: number } | { target: { id: number, health: number }, damage?: number }>} hitZombies
  * @param {number} [damage]
  * @returns {{ killed: object[] }}
  */
@@ -375,9 +579,13 @@ export function applyGunHitsToZombies(swarm, hitZombies, damage = GUN_BASE_DAMAG
   if (!hitZombies || hitZombies.length === 0) return { killed: [] };
   const deadIds = new Set();
   const killed = [];
-  for (const z of hitZombies) {
-    if (deadIds.has(z.id)) continue;
-    z.health -= damage;
+  for (const entry of hitZombies) {
+    if (!entry) continue;
+    const isDetail = entry.target && typeof entry.target === 'object';
+    const z = isDetail ? entry.target : entry;
+    if (!z || z.health <= 0 || deadIds.has(z.id)) continue;
+    const hitDamage = isDetail && Number.isFinite(entry.damage) ? entry.damage : damage;
+    z.health -= hitDamage;
     if (z.health <= 0) {
       deadIds.add(z.id);
       killed.push(z);

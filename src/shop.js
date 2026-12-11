@@ -1,24 +1,33 @@
-// Logic layer: four Guns, four Gear slots (3 tiers each), Town gun shop
-// zone detection, shop offers/purchasing, and Gun HUD formatting (ticket #52).
+// Logic layer: 10-Gun catalog, four Gear slots (3 tiers each), seeded Town
+// gun shop stock, zone detection, purchasing, and Gun HUD formatting (tickets #52, #81).
 // Pure, zero three.js or DOM dependencies.
 
 import { PLANET_RADIUS, greatCircleDistance } from './sphere.js';
+import { mulberry32 } from './terrain.js';
 import { COOLDOWN, VOLLEY_SPREAD_RAD } from './gun.js';
 
+export const DEFAULT_GUN_ID = 'dart';
+export const LEGACY_GUN_INDEX_TO_ID = ['dart', 'repeater', 'scatter', 'heavy'];
+
 /**
- * The four Guns in upgrade order (spec #37, ticket #52).
- * Dart is the starter; upgrades cost 150, 500, and 1,500 Cash.
+ * The 10 Guns in the catalog (spec #76, ticket #81), each mapped to a distinct
+ * blaster-kit asset with literal quoted strings for build-standalone bundling.
  */
-export const GUN_TIERS = [
+export const GUN_CATALOG = [
   {
     id: 'dart',
     name: 'Dart',
     asset: 'blaster-a',
+    tier: 0,
     price: 0,
+    mechanic: 'single',
+    trait: 'Balanced single-shot',
     cooldown: COOLDOWN,
     projectiles: 1,
     spreadRad: VOLLEY_SPREAD_RAD,
     piercing: 0,
+    speed: 70,
+    range: 60,
     rangeMultiplier: 1.0,
     damage: 1,
     description: 'Starter single-shot blaster',
@@ -27,42 +36,208 @@ export const GUN_TIERS = [
     id: 'repeater',
     name: 'Repeater',
     asset: 'blaster-d',
+    tier: 1,
     price: 150,
+    mechanic: 'rapid',
+    trait: 'Fast rapid-fire',
     cooldown: 0.13,
     projectiles: 1,
     spreadRad: VOLLEY_SPREAD_RAD,
     piercing: 0,
+    speed: 75,
+    range: 60,
     rangeMultiplier: 1.0,
     damage: 1,
     description: 'Fast rapid-fire blaster',
   },
   {
+    id: 'burst',
+    name: 'Burst Rifle',
+    asset: 'blaster-b',
+    tier: 1,
+    price: 250,
+    mechanic: 'burst',
+    trait: '3-round rapid burst',
+    cooldown: 0.36,
+    burstCount: 3,
+    burstInterval: 0.06,
+    projectiles: 1,
+    spreadRad: 0.05,
+    piercing: 0,
+    speed: 82,
+    range: 68,
+    rangeMultiplier: 68 / 60,
+    damage: 1,
+    description: 'Crisp 3-shot burst blaster',
+  },
+  {
     id: 'scatter',
     name: 'Scatter',
     asset: 'blaster-f',
+    tier: 2,
     price: 500,
+    mechanic: 'spread',
+    trait: '5-shot spread',
     cooldown: 0.34,
     projectiles: 5,
     spreadRad: 0.16,
     piercing: 0,
+    speed: 65,
+    range: 33,
     rangeMultiplier: 0.55,
     damage: 1,
-    description: 'Short-range 5-shot spread',
+    description: 'Short-range 5-shot spread blaster',
+  },
+  {
+    id: 'twin',
+    name: 'Twin-Shot',
+    asset: 'blaster-c',
+    tier: 2,
+    price: 450,
+    mechanic: 'twin-shot',
+    trait: 'Parallel dual barrels',
+    cooldown: 0.22,
+    projectiles: 2,
+    spreadRad: 0.03,
+    lateralOffset: 0.35,
+    piercing: 0,
+    speed: 78,
+    range: 62,
+    rangeMultiplier: 62 / 60,
+    damage: 1,
+    description: 'Parallel twin-barrel blaster',
+  },
+  {
+    id: 'smg',
+    name: 'Rapid SMG',
+    asset: 'blaster-g',
+    tier: 2,
+    price: 600,
+    mechanic: 'rapid-smg',
+    trait: 'High-rate blaster',
+    cooldown: 0.075,
+    projectiles: 1,
+    spreadRad: 0.1,
+    jitterRad: 0.05,
+    piercing: 0,
+    speed: 72,
+    range: 48,
+    rangeMultiplier: 0.8,
+    damage: 0.75,
+    description: 'High-rate close-quarters blaster',
   },
   {
     id: 'heavy',
-    name: 'Heavy',
+    name: 'Heavy Piercer',
     asset: 'blaster-e',
+    tier: 3,
     price: 1500,
+    mechanic: 'piercing',
+    trait: 'Pierces 3 Zombies',
     cooldown: 0.45,
     projectiles: 1,
     spreadRad: VOLLEY_SPREAD_RAD,
     piercing: 3,
+    speed: 90,
+    range: 78,
     rangeMultiplier: 1.3,
     damage: 3,
     description: 'Slow, piercing, hard-hitting blaster',
   },
+  {
+    id: 'sniper',
+    name: 'Sniper',
+    asset: 'blaster-h',
+    tier: 3,
+    price: 1200,
+    mechanic: 'sniper',
+    trait: 'Long-range 110 m/s',
+    cooldown: 0.65,
+    projectiles: 1,
+    spreadRad: 0.02,
+    piercing: 2,
+    speed: 110,
+    range: 110,
+    rangeMultiplier: 110 / 60,
+    damage: 4,
+    description: 'Long-range high-velocity blaster',
+  },
+  {
+    id: 'splash',
+    name: 'Splash Launcher',
+    asset: 'blaster-m',
+    tier: 3,
+    price: 1350,
+    mechanic: 'splash',
+    trait: 'Zombie-only blast',
+    cooldown: 0.55,
+    projectiles: 1,
+    spreadRad: VOLLEY_SPREAD_RAD,
+    piercing: 0,
+    speed: 55,
+    range: 52,
+    rangeMultiplier: 52 / 60,
+    damage: 2.5,
+    splashRadius: 5.5,
+    splashDamage: 2.0,
+    description: 'Zombie-only splash-blast launcher',
+  },
+  {
+    id: 'chaingun',
+    name: 'Chaingun',
+    asset: 'blaster-n',
+    tier: 3,
+    price: 1800,
+    mechanic: 'chaingun',
+    trait: 'Rotary rapid blaster',
+    cooldown: 0.055,
+    projectiles: 1,
+    spreadRad: 0.12,
+    jitterRad: 0.08,
+    piercing: 0,
+    speed: 85,
+    range: 64,
+    rangeMultiplier: 64 / 60,
+    damage: 0.85,
+    description: 'Relentless rotary rapid-fire blaster',
+  },
 ];
+
+/** Backward-compatible alias for the full Gun catalog. */
+export const GUN_TIERS = GUN_CATALOG;
+
+const GUN_BY_ID = new Map(GUN_CATALOG.map((gun) => [gun.id, gun]));
+
+/**
+ * Look up a Gun catalog entry by its string ID, or null if unknown.
+ * @param {string | null | undefined} gunId
+ */
+export function getGunById(gunId) {
+  if (typeof gunId !== 'string') return null;
+  return GUN_BY_ID.get(gunId) ?? null;
+}
+
+/**
+ * Resolve a valid catalog `gunId` from either a Shop/checkpoint object
+ * (supporting legacy numeric `gunIndex`) or a raw string ID.
+ * Falls back to `DEFAULT_GUN_ID` ('dart').
+ * @param {string | { gunId?: string, gunIndex?: number } | null | undefined} input
+ */
+export function resolveGunId(input) {
+  if (typeof input === 'string') {
+    return GUN_BY_ID.has(input) ? input : DEFAULT_GUN_ID;
+  }
+  if (input && typeof input === 'object') {
+    if (typeof input.gunId === 'string' && GUN_BY_ID.has(input.gunId)) {
+      return input.gunId;
+    }
+    if (Number.isFinite(input.gunIndex)) {
+      const idx = Math.max(0, Math.min(LEGACY_GUN_INDEX_TO_ID.length - 1, Math.trunc(input.gunIndex)));
+      return LEGACY_GUN_INDEX_TO_ID[idx];
+    }
+  }
+  return DEFAULT_GUN_ID;
+}
 
 /** Prices for Gear tiers 1, 2, and 3 (spec #37, ticket #52). */
 export const GEAR_PRICES = [100, 300, 800];
@@ -119,9 +294,10 @@ export const SHOP_STOP_SPEED = 1.0;
 /**
  * Create a fresh Run Shop/Gear state (starter Dart Gun, all Gear at tier 0).
  */
-export function createShopState() {
+export function createShopState(seed = 0) {
   return {
-    gunIndex: 0,
+    gunId: DEFAULT_GUN_ID,
+    seed: (Math.trunc(Number(seed)) >>> 0),
     gear: {
       engine: 0,
       tires: 0,
@@ -134,21 +310,57 @@ export function createShopState() {
 }
 
 /**
- * Return the currently equipped Gun tier definition.
+ * Return the currently equipped Gun definition.
  * @param {ReturnType<typeof createShopState> | null} state
  */
 export function getEquippedGun(state) {
-  const idx = Math.max(0, Math.min(GUN_TIERS.length - 1, state?.gunIndex ?? 0));
-  return GUN_TIERS[idx];
+  return GUN_BY_ID.get(resolveGunId(state)) ?? GUN_CATALOG[0];
+}
+
+function hashTownSeed(townId, seed = 0) {
+  let h = ((Math.trunc(Number(seed)) >>> 0) ^ 0x6c8e9cf5) >>> 0;
+  const key = String(townId ?? 'town-0');
+  for (let i = 0; i < key.length; i++) {
+    h = Math.imul(h ^ key.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return h >>> 0;
 }
 
 /**
- * Return the next Gun tier available for purchase, or null when maxed.
+ * Deterministically select 2 to 3 paid Guns for a Town's Gun Shop from the
+ * catalog, filtered to exclude the currently equipped Gun and sorted by price.
+ * @param {string | number} townId
+ * @param {number} [seed]
+ * @param {string | null} [equippedGunId]
+ */
+export function getTownGunStock(townId, seed = 0, equippedGunId = DEFAULT_GUN_ID) {
+  const rand = mulberry32(hashTownSeed(townId, seed));
+  const count = rand() < 0.5 ? 2 : 3;
+  const pool = GUN_CATALOG.filter((g) => g.price > 0);
+  // Deterministic Fisher-Yates shuffle on the full non-starter pool before
+  // filtering out `equippedGunId` so buying or swapping a Gun never reshuffles
+  // the Town's remaining stock.
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  const filtered = pool.filter((g) => g.id !== equippedGunId);
+  return filtered.slice(0, Math.min(count, filtered.length)).sort((a, b) => a.price - b.price);
+}
+
+/**
+ * Return the next higher-priced Gun from the catalog, or null when at top price.
+ * Kept for backward compatibility; Town Shops use `getTownGunStock`.
  * @param {ReturnType<typeof createShopState> | null} state
  */
 export function getNextGunOffer(state) {
-  const nextIdx = (state?.gunIndex ?? 0) + 1;
-  return nextIdx < GUN_TIERS.length ? GUN_TIERS[nextIdx] : null;
+  const equipped = getEquippedGun(state);
+  const higher = GUN_CATALOG
+    .filter((g) => g.price > equipped.price)
+    .sort((a, b) => a.price - b.price);
+  return higher[0] ?? null;
 }
 
 /**
@@ -191,24 +403,29 @@ export function applyCarGear(baseStats, gearMods) {
 }
 
 /**
- * Build the current Gun shop offer list: only the next Gun tier (if any)
- * plus the next tier for each Gear slot that is not yet maxed.
+ * Build the current Gun shop offer list: 2 to 3 deterministically seeded Guns
+ * for the Town (excluding the currently equipped Gun, priced by tier) plus
+ * the next tier for each Gear slot that is not yet maxed (ticket #81).
  * @param {ReturnType<typeof createShopState>} state
- * @param {number} cash
+ * @param {number} [cash]
+ * @param {{ townId?: string | number, seed?: number }} [opts]
  */
-export function getShopOffers(state, cash = 0) {
+export function getShopOffers(state, cash = 0, opts = {}) {
   const offers = [];
-  const nextGun = getNextGunOffer(state);
-  if (nextGun) {
+  const equippedId = resolveGunId(state);
+  const townId = opts.townId ?? state?.activeShop?.townId ?? 'town-0';
+  const seed = opts.seed ?? state?.seed ?? 0;
+  const gunStock = getTownGunStock(townId, seed, equippedId);
+  for (const gun of gunStock) {
     offers.push({
-      key: `gun:${nextGun.id}`,
+      key: `gun:${gun.id}`,
       kind: 'gun',
-      id: nextGun.id,
-      name: nextGun.name,
-      tierLabel: `Gun Tier ${state.gunIndex + 2} / ${GUN_TIERS.length}`,
-      price: nextGun.price,
-      description: nextGun.description,
-      affordable: cash >= nextGun.price,
+      id: gun.id,
+      name: gun.name,
+      tierLabel: `Tier ${gun.tier} Gun · ${gun.trait}`,
+      price: gun.price,
+      description: gun.description,
+      affordable: cash >= gun.price,
     });
   }
   for (const slot of GEAR_SLOTS) {
@@ -231,32 +448,47 @@ export function getShopOffers(state, cash = 0) {
 
 /**
  * Purchase a Gun or Gear offer by key, spending Cash from `deliveryState`.
- * Rejects if maxed, unknown, or Cash is insufficient.
+ * Rejects if maxed, unknown, unstocked at the active Town, already equipped,
+ * or Cash is insufficient.
  * @param {ReturnType<typeof createShopState>} state
  * @param {{ cash: number }} deliveryState
  * @param {string} offerKey
+ * @param {{ townId?: string | number, seed?: number }} [opts]
  */
-export function buyShopOffer(state, deliveryState, offerKey) {
+export function buyShopOffer(state, deliveryState, offerKey, opts = {}) {
   const cash = deliveryState?.cash ?? 0;
   if (typeof offerKey !== 'string') {
     return { bought: false, reason: 'invalid' };
   }
   if (offerKey.startsWith('gun:')) {
-    const nextGun = getNextGunOffer(state);
-    if (!nextGun || offerKey !== `gun:${nextGun.id}`) {
+    const gunId = offerKey.slice(4);
+    const gun = getGunById(gunId);
+    if (!gun || gun.price <= 0) {
       return { bought: false, reason: 'unavailable' };
     }
-    if (cash < nextGun.price) {
+    const equippedId = resolveGunId(state);
+    if (gun.id === equippedId) {
+      return { bought: false, reason: 'already-equipped' };
+    }
+    const townId = opts.townId ?? state?.activeShop?.townId ?? null;
+    if (townId !== null && townId !== undefined) {
+      const seed = opts.seed ?? state?.seed ?? 0;
+      const stocked = getTownGunStock(townId, seed, equippedId);
+      if (!stocked.some((g) => g.id === gun.id)) {
+        return { bought: false, reason: 'unavailable' };
+      }
+    }
+    if (cash < gun.price) {
       return { bought: false, reason: 'insufficient-cash' };
     }
-    deliveryState.cash -= nextGun.price;
-    state.gunIndex += 1;
+    deliveryState.cash -= gun.price;
+    state.gunId = gun.id;
     return {
       bought: true,
       kind: 'gun',
-      id: nextGun.id,
-      name: nextGun.name,
-      price: nextGun.price,
+      id: gun.id,
+      name: gun.name,
+      price: gun.price,
       remainingCash: deliveryState.cash,
     };
   }

@@ -19,6 +19,12 @@ import {
   createYardSpec,
   overlapsYardFootprint,
 } from './yard.js';
+import {
+  BREAKABLE_PROP_ASSETS,
+  BREAKABLE_PROP_SPECS,
+} from './breakables.js';
+import { GUN_CATALOG, DEFAULT_GUN_ID } from './shop.js';
+import { FOUND_GUN_PEDESTAL_ASSET } from './foundGuns.js';
 
 export const TOWN_COUNT = 10;
 export const TOWN_MIN_SPACING = 1100; // meters great-circle
@@ -76,6 +82,67 @@ export const TOWN_BUILDING_ASSETS = {
     'character-f',
   ],
 };
+
+// Curated neutral countryside assets (all verified in asset-index.json).
+// Excludes all holiday/Christmas/snow models and jump ramps (ticket #80).
+// Every asset key appears as a literal quoted string for scripts/build-standalone.mjs.
+export const COUNTRYSIDE_PROP_ASSETS = {
+  groves: [
+    'tree-large',
+    'tree-small',
+    'tree',
+    'tree-pine',
+    'treeLarge',
+    'treeSmall',
+  ],
+  rocks: [
+    'rocks-large',
+    'rocks-medium',
+    'rocks-small',
+  ],
+  landmarks: [
+    'billboard',
+    'billboardLow',
+    'tent',
+    'tentClosed',
+    'lightPostLarge',
+    'lightPostModern',
+    'bench',
+    'bench-short',
+    'pitsOffice',
+  ],
+};
+
+const COUNTRYSIDE_PROP_SPECS = {
+  'tree-large': { kind: 'tree', radius: 0.9, solid: true, scale: 1 },
+  'tree-small': { kind: 'tree', radius: 0.7, solid: true, scale: 1 },
+  'tree': { kind: 'tree', radius: 0.85, solid: true, scale: 1 },
+  'tree-pine': { kind: 'tree', radius: 0.85, solid: true, scale: 1 },
+  'treeLarge': { kind: 'tree', radius: 1.0, solid: true, scale: 1 },
+  'treeSmall': { kind: 'tree', radius: 0.8, solid: true, scale: 1 },
+  'rocks-large': { kind: 'rock', radius: 2.2, solid: true, scale: 1.9 },
+  'rocks-medium': { kind: 'rock', radius: 1.6, solid: true, scale: 1.7 },
+  'rocks-small': { kind: 'rock', radius: 1.2, solid: true, scale: 1.5 },
+  'billboard': { kind: 'structure', radius: 2.4, solid: true, scale: 0.75 },
+  'billboardLow': { kind: 'structure', radius: 2.2, solid: true, scale: 0.75 },
+  'tent': { kind: 'structure', radius: 2.8, solid: true, scale: 0.65 },
+  'tentClosed': { kind: 'structure', radius: 2.8, solid: true, scale: 0.65 },
+  'pitsOffice': { kind: 'structure', radius: 3.0, solid: true, scale: 0.65 },
+  'lightPostLarge': { kind: 'structure', radius: 0.6, solid: true, scale: 0.85 },
+  'lightPostModern': { kind: 'structure', radius: 0.5, solid: true, scale: 0.85 },
+  'bench': { kind: 'bench', radius: 0.8, solid: false, scale: 1.1 },
+  'bench-short': { kind: 'bench', radius: 0.7, solid: false, scale: 1.1 },
+};
+
+const COUNTRYSIDE_SEED_SALT = 0x6b43a9d1;
+const BREAKABLES_SEED_SALT = 0x7c29f15b;
+const FOUND_GUN_SEED_SALT = 0x3a91e5c7;
+const COUNTRYSIDE_OFFROAD_CANDIDATES = 136;
+const COUNTRYSIDE_ROAD_MARGIN = 3.5; // meters beyond ROAD_WIDTH/2 + prop.radius
+const COUNTRYSIDE_TOWN_MARGIN = 14; // meters beyond town.padRadius + prop.radius
+const COUNTRYSIDE_FARM_MARGIN = 14; // meters beyond farm.padRadius + prop.radius
+const COUNTRYSIDE_FOUND_CAR_MARGIN = 10; // meters beyond prop.radius
+const COUNTRYSIDE_CLUSTER_LANE_GAP = 22; // meters clear driving lane between clusters
 
 /**
  * Rotate vector `v` around unit `axis` by `angle` radians (Rodrigues).
@@ -571,6 +638,43 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
   const hqFrame = localFrame(hqTown.center, hqTown.forward);
   const hqStart = placeInTown(hqTown.center, hqFrame, 22, 2, Math.PI / 2, radius);
 
+  // Seeded countryside groves, rock outcrops, and roadside landmarks (ticket #80).
+  // Uses its own salted PRNG stream so Town/Road/FoundCar/Farmhouse layout is untouched.
+  const countrysideRand = mulberry32((normalizedSeed ^ COUNTRYSIDE_SEED_SALT) >>> 0);
+  const {
+    clusters: countrysideClusters,
+    landmarks: countrysideLandmarks,
+    solidProps,
+  } = buildCountrysideClusters(towns, roads, farmhouses, foundCars, countrysideRand, radius);
+
+  // Seeded breakable roadside and countryside props (ticket #82).
+  // Uses its own salted PRNG stream and stays distinct from solidProps.
+  const breakablesRand = mulberry32((normalizedSeed ^ BREAKABLES_SEED_SALT) >>> 0);
+  const breakableProps = buildBreakableProps(
+    countrysideClusters,
+    towns,
+    roads,
+    farmhouses,
+    foundCars,
+    breakablesRand,
+    radius,
+  );
+
+  // Seeded Found Guns: 1 per Town + 4 to 6 at countryside landmarks (ticket #83).
+  // Uses its own salted PRNG stream so earlier layout streams stay deterministic.
+  const foundGunRand = mulberry32((normalizedSeed ^ FOUND_GUN_SEED_SALT) >>> 0);
+  const foundGuns = buildFoundGuns(
+    towns,
+    roads,
+    customers,
+    foundCars,
+    hqStart,
+    countrysideLandmarks,
+    breakableProps,
+    foundGunRand,
+    radius,
+  );
+
   return {
     seed: normalizedSeed,
     radius,
@@ -581,7 +685,581 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     customers,
     pads,
     foundCars,
+    foundGuns,
+    countrysideClusters,
+    countrysideLandmarks,
+    solidProps,
+    breakableProps,
   };
+}
+
+function isFoundGunSpotClear(pos, towns, roads, customers, foundCars, hqStart, extraObstacles, radius) {
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + 3.0) return false;
+  if (hqStart && greatCircleDistance(pos, hqStart.pos, radius) < 8.0) return false;
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < 8.0) return false;
+  }
+  for (let i = 0; i < customers.length; i++) {
+    const c = customers[i];
+    if (greatCircleDistance(pos, c.gatePos, radius) < 8.0) return false;
+    if (overlapsYardFootprint(c, pos, 2.5, radius)) return false;
+  }
+  for (let i = 0; i < towns.length; i++) {
+    const t = towns[i];
+    const dist = greatCircleDistance(pos, t.center, radius);
+    if (dist <= TOWN_ROAD_RADIUS + 1.5) return false;
+    if (dist <= TOWN_STREET_HALF_LEN + 2) {
+      const frame = localFrame(t.center, t.forward);
+      const dx = dot(pos, frame.right) * radius;
+      const dz = dot(pos, frame.forward) * radius;
+      if (Math.abs(dx) < ROAD_WIDTH * 0.5 + 2.5 || Math.abs(dz) < ROAD_WIDTH * 0.5 + 2.5) {
+        return false;
+      }
+    }
+    if (dist <= t.padRadius + 10) {
+      const obstacles = [t.restaurant, ...t.shops, ...t.houses, ...t.trees];
+      for (let j = 0; j < obstacles.length; j++) {
+        const minD = obstacles[j].kind === 'tree' ? 4.5 : 6.5;
+        if (greatCircleDistance(pos, obstacles[j].pos, radius) < minD) return false;
+      }
+    }
+  }
+  for (let i = 0; i < extraObstacles.length; i++) {
+    const obs = extraObstacles[i];
+    if (greatCircleDistance(pos, obs.pos, radius) < (obs.radius ?? 2.5) + 2.5) return false;
+  }
+  return true;
+}
+
+function buildFoundGuns(towns, roads, customers, foundCars, hqStart, countrysideLandmarks, breakableProps, rand, radius) {
+  const paidPool = GUN_CATALOG.filter((g) => g.id !== DEFAULT_GUN_ID).map((g) => g.id);
+  const allBreakables = Array.isArray(breakableProps) ? breakableProps : [];
+  let deck = [];
+  function nextGunId() {
+    if (deck.length === 0) {
+      deck = shuffleInPlace(paidPool.slice(), rand);
+    }
+    return deck.pop();
+  }
+
+  const foundGuns = [];
+  let nextId = 0;
+
+  // Candidate off-road shoulder offsets inside a Town (clear of cross-streets and central plaza).
+  const townCandidates = [
+    { x: -11, z: 32, yaw: Math.PI / 2 },
+    { x: 11, z: -32, yaw: -Math.PI / 2 },
+    { x: -32, z: -11, yaw: 0 },
+    { x: 32, z: -11, yaw: 0 },
+    { x: -32, z: 11, yaw: Math.PI },
+    { x: 32, z: 11, yaw: Math.PI },
+    { x: -11, z: -32, yaw: Math.PI / 2 },
+    { x: 11, z: 32, yaw: -Math.PI / 2 },
+    { x: -12, z: 58, yaw: Math.PI / 2 },
+    { x: 12, z: -58, yaw: -Math.PI / 2 },
+    { x: -58, z: -12, yaw: 0 },
+    { x: 58, z: 12, yaw: Math.PI },
+    { x: -36, z: 36, yaw: Math.PI * 0.75 },
+    { x: 36, z: -36, yaw: -Math.PI * 0.25 },
+    { x: -36, z: -36, yaw: Math.PI * 0.25 },
+    { x: 36, z: 36, yaw: -Math.PI * 0.75 },
+    { x: -56, z: 42, yaw: 0 },
+    { x: 56, z: -42, yaw: Math.PI },
+    { x: -42, z: -56, yaw: Math.PI / 2 },
+    { x: 42, z: 56, yaw: -Math.PI / 2 },
+  ];
+
+  // 1 Found Gun per Town.
+  for (const town of towns) {
+    const frame = localFrame(town.center, town.forward);
+    const ordered = town.index === 0
+      ? townCandidates.slice()
+      : shuffleInPlace(townCandidates.slice(), rand);
+
+    let chosenPose = null;
+    for (const c of ordered) {
+      const pose = placeInTown(town.center, frame, c.x, c.z, c.yaw, radius);
+      if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, allBreakables, radius)) {
+        chosenPose = pose;
+        break;
+      }
+    }
+    if (!chosenPose) {
+      // Fallback ring sweep around the Town pad if all primary slots were crowded.
+      for (let step = 0; step < 36; step++) {
+        const ang = (step / 36) * Math.PI * 2;
+        const dist = 38 + (step % 3) * 14;
+        const pose = placeInTown(town.center, frame, Math.cos(ang) * dist, Math.sin(ang) * dist, ang, radius);
+        if (isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, allBreakables, radius)) {
+          chosenPose = pose;
+          break;
+        }
+      }
+    }
+    if (chosenPose) {
+      const gunId = nextGunId();
+      foundGuns.push({
+        id: `found-gun-${nextId++}`,
+        gunId,
+        initialGunId: gunId,
+        pedestalAsset: FOUND_GUN_PEDESTAL_ASSET,
+        location: 'town',
+        townId: town.id,
+        pos: chosenPose.pos,
+        forward: chosenPose.forward,
+      });
+    }
+  }
+
+  // 4 to 6 Found Guns at distinct countryside landmarks.
+  const desiredLandmarkGuns = 4 + Math.floor(rand() * 3); // 4, 5, or 6
+  const shuffledLandmarks = shuffleInPlace((countrysideLandmarks ?? []).slice(), rand);
+  const landmarkOffsets = [
+    { x: 0, z: 5.5, yaw: 0 },
+    { x: 4.5, z: 4.5, yaw: 0 },
+    { x: -4.5, z: 4.5, yaw: 0 },
+    { x: 6.5, z: 0, yaw: 0 },
+    { x: -6.5, z: 0, yaw: 0 },
+    { x: 0, z: -6.5, yaw: Math.PI },
+    { x: 5.5, z: -5.5, yaw: Math.PI },
+    { x: -5.5, z: -5.5, yaw: Math.PI },
+  ];
+
+  let placedLandmarkGuns = 0;
+  for (const landmark of shuffledLandmarks) {
+    if (placedLandmarkGuns >= desiredLandmarkGuns) break;
+    const lFrame = localFrame(landmark.center, landmark.forward);
+    const extraObstacles = [...(landmark.props ?? []), ...allBreakables];
+    for (const o of landmarkOffsets) {
+      const pose = placeInTown(landmark.center, lFrame, o.x, o.z, o.yaw, radius);
+      if (!isFoundGunSpotClear(pose.pos, towns, roads, customers, foundCars, hqStart, extraObstacles, radius)) {
+        continue;
+      }
+      const gunId = nextGunId();
+      foundGuns.push({
+        id: `found-gun-${nextId++}`,
+        gunId,
+        initialGunId: gunId,
+        pedestalAsset: FOUND_GUN_PEDESTAL_ASSET,
+        location: 'landmark',
+        landmarkId: landmark.id,
+        pos: pose.pos,
+        forward: pose.forward,
+      });
+      placedLandmarkGuns++;
+      break;
+    }
+  }
+
+  return foundGuns;
+}
+
+function isCountrysidePropClear(pos, propRadius, towns, roads, farmhouses, foundCars, radius) {
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + propRadius + COUNTRYSIDE_ROAD_MARGIN) {
+    return false;
+  }
+  for (let i = 0; i < towns.length; i++) {
+    const t = towns[i];
+    if (greatCircleDistance(pos, t.center, radius) < t.padRadius + propRadius + COUNTRYSIDE_TOWN_MARGIN) {
+      return false;
+    }
+  }
+  for (let i = 0; i < farmhouses.length; i++) {
+    const f = farmhouses[i];
+    if (greatCircleDistance(pos, f.center, radius) < f.padRadius + propRadius + COUNTRYSIDE_FARM_MARGIN) {
+      return false;
+    }
+    if (greatCircleDistance(pos, f.gatePos, radius) < propRadius + 16) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < propRadius + COUNTRYSIDE_FOUND_CAR_MARGIN) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function makeCountrysideProp(id, clusterId, asset, pos, forward, scaleJitter = 1) {
+  const spec = COUNTRYSIDE_PROP_SPECS[asset];
+  const scale = Number((spec.scale * scaleJitter).toFixed(3));
+  const propRadius = Number((spec.radius * scaleJitter).toFixed(3));
+  return {
+    id,
+    clusterId,
+    kind: spec.kind,
+    asset,
+    pos,
+    forward,
+    radius: propRadius,
+    scale,
+    solid: spec.solid,
+  };
+}
+
+/**
+ * Populate Off-road hills and Road shoulders with deterministic, seed-driven
+ * wooded groves, rocky outcrops, and roadside landmarks (ticket #80).
+ */
+function buildCountrysideClusters(towns, roads, farmhouses, foundCars, rand, radius) {
+  const clusters = [];
+  const landmarks = [];
+  const solidProps = [];
+  let nextClusterId = 0;
+  let nextPropId = 0;
+
+  const isClusterClearOfClusters = (center, clusterRadius) => {
+    for (let i = 0; i < clusters.length; i++) {
+      const prev = clusters[i];
+      if (greatCircleDistance(center, prev.center, radius) < prev.radius + clusterRadius + COUNTRYSIDE_CLUSTER_LANE_GAP) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // 1. Roadside landmarks along inter-Town Roads (2-3 per Road).
+  const landmarkTemplates = [
+    (r) => [
+      { asset: r() < 0.5 ? 'billboard' : 'billboardLow', lx: 0, lz: 0, yaw: 0 },
+      { asset: 'lightPostLarge', lx: 6.2, lz: 1.5, yaw: 0 },
+      { asset: 'bench', lx: -5.2, lz: 2.2, yaw: 0 },
+    ],
+    (r) => [
+      { asset: r() < 0.5 ? 'tent' : 'tentClosed', lx: 0, lz: 0, yaw: 0 },
+      { asset: 'lightPostModern', lx: 6.2, lz: 1.5, yaw: 0 },
+      { asset: 'bench-short', lx: -5.2, lz: 2.5, yaw: 0 },
+    ],
+    () => [
+      { asset: 'pitsOffice', lx: 0, lz: 0, yaw: 0 },
+      { asset: 'lightPostLarge', lx: 6.8, lz: 1.8, yaw: 0 },
+      { asset: 'bench', lx: -5.8, lz: 2.5, yaw: 0 },
+    ],
+  ];
+
+  for (const road of roads) {
+    const dir = tangentDirection(road.startPos, road.endPos);
+    if (!dir) continue;
+    const slotFracs = road.length >= 1650
+      ? [0.22 + rand() * 0.08, 0.46 + rand() * 0.08, 0.72 + rand() * 0.08]
+      : [0.28 + rand() * 0.1, 0.62 + rand() * 0.1];
+
+    for (const frac of slotFracs) {
+      const distAlong = road.length * frac;
+      const along = advanceOnSphere(
+        road.startPos,
+        { x: dir.x * distAlong, y: dir.y * distAlong, z: dir.z * distAlong },
+        [dir],
+        radius,
+      );
+      const rFrame = localFrame(along.pos, along.vectors[0]);
+      const sideSign = rand() < 0.5 ? 1 : -1;
+      const shoulderDist = ROAD_WIDTH * 0.5 + 11.5 + rand() * 4.5; // 17.5 - 22 m from centerline
+      const faceRoad = {
+        x: -rFrame.right.x * sideSign,
+        y: -rFrame.right.y * sideSign,
+        z: -rFrame.right.z * sideSign,
+      };
+      const anchor = advanceOnSphere(
+        along.pos,
+        {
+          x: rFrame.right.x * shoulderDist * sideSign,
+          y: rFrame.right.y * shoulderDist * sideSign,
+          z: rFrame.right.z * shoulderDist * sideSign,
+        },
+        [faceRoad],
+        radius,
+      );
+
+      const clusterRadius = 10;
+      if (!isClusterClearOfClusters(anchor.pos, clusterRadius)) continue;
+
+      const anchorFrame = localFrame(anchor.pos, anchor.vectors[0]);
+      const templateFn = landmarkTemplates[Math.floor(rand() * landmarkTemplates.length)];
+      const layoutItems = templateFn(rand);
+      const clusterId = `countryside-landmark-${nextClusterId}`;
+      const props = [];
+
+      for (let k = 0; k < layoutItems.length; k++) {
+        const item = layoutItems[k];
+        const spec = COUNTRYSIDE_PROP_SPECS[item.asset];
+        const pose = placeInTown(anchor.pos, anchorFrame, item.lx, item.lz, item.yaw, radius);
+        if (!isCountrysidePropClear(pose.pos, spec.radius, towns, roads, farmhouses, foundCars, radius)) {
+          if (k === 0) {
+            props.length = 0;
+            break;
+          }
+          continue;
+        }
+        props.push(makeCountrysideProp(`cs-prop-${nextPropId++}`, clusterId, item.asset, pose.pos, pose.forward, 1));
+      }
+
+      if (props.length < 2) continue;
+
+      const cluster = {
+        id: clusterId,
+        kind: 'landmark',
+        roadId: road.id,
+        center: anchor.pos,
+        forward: anchor.vectors[0],
+        radius: clusterRadius,
+        props,
+      };
+      nextClusterId++;
+      clusters.push(cluster);
+      landmarks.push(cluster);
+      for (const p of props) {
+        if (p.solid) solidProps.push(p);
+      }
+    }
+  }
+
+  // 2. Off-road wooded groves and rocky outcrops distributed across the sphere.
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const spinAngle = rand() * Math.PI * 2;
+  const tiltAxis = normalize({ x: rand() - 0.5, y: rand() - 0.5, z: rand() - 0.5 });
+  const tiltAngle = rand() * Math.PI * 2;
+  const north = { x: 0, y: 1, z: 0 };
+
+  const grovePalettes = [
+    ['tree-large', 'tree-small', 'tree', 'tree-pine'],
+    ['tree-pine', 'tree', 'treeSmall'],
+    ['treeLarge', 'treeSmall', 'tree-pine'],
+  ];
+
+  for (let i = 0; i < COUNTRYSIDE_OFFROAD_CANDIDATES; i++) {
+    const y = 1 - (2 * i + 1) / COUNTRYSIDE_OFFROAD_CANDIDATES;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = golden * i;
+    let pt = normalize({ x: Math.cos(theta) * r, y, z: Math.sin(theta) * r });
+    pt = rotateAroundAxis(pt, north, spinAngle);
+    pt = normalize(rotateAroundAxis(pt, tiltAxis, tiltAngle));
+
+    const baseFrame = localFrame(pt);
+    const jAngle = rand() * Math.PI * 2;
+    const jDist = rand() * 55;
+    const center = moveOnSphere(
+      pt,
+      {
+        x: (baseFrame.forward.x * Math.cos(jAngle) + baseFrame.right.x * Math.sin(jAngle)) * jDist,
+        y: (baseFrame.forward.y * Math.cos(jAngle) + baseFrame.right.y * Math.sin(jAngle)) * jDist,
+        z: (baseFrame.forward.z * Math.cos(jAngle) + baseFrame.right.z * Math.sin(jAngle)) * jDist,
+      },
+      radius,
+    );
+
+    const isGrove = rand() < 0.65;
+    const clusterKind = isGrove ? 'grove' : 'rock-outcrop';
+    const clusterRadius = isGrove ? (15 + rand() * 7) : (10 + rand() * 5);
+
+    if (!isClusterClearOfClusters(center, clusterRadius)) continue;
+    // Quick center-level broadphase against Roads and Towns before generating props.
+    if (minDistToRoads(center, roads, radius) < ROAD_WIDTH * 0.5 + clusterRadius + COUNTRYSIDE_ROAD_MARGIN) continue;
+    let nearTown = false;
+    for (let tIdx = 0; tIdx < towns.length; tIdx++) {
+      if (greatCircleDistance(center, towns[tIdx].center, radius) < towns[tIdx].padRadius + clusterRadius + COUNTRYSIDE_TOWN_MARGIN) {
+        nearTown = true;
+        break;
+      }
+    }
+    if (nearTown) continue;
+
+    const cFrame = localFrame(center, rotateInTangentPlane(baseFrame.forward, baseFrame.up, rand() * Math.PI * 2));
+    const desiredCount = isGrove ? (5 + Math.floor(rand() * 5)) : (4 + Math.floor(rand() * 4));
+    const minIntraSpacing = isGrove ? 5.5 : 4.0;
+    const palette = isGrove
+      ? grovePalettes[Math.floor(rand() * grovePalettes.length)]
+      : COUNTRYSIDE_PROP_ASSETS.rocks;
+    const clusterId = `countryside-${clusterKind}-${nextClusterId}`;
+    const props = [];
+
+    for (let attempt = 0; attempt < desiredCount * 4 && props.length < desiredCount; attempt++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = Math.sqrt(rand()) * (clusterRadius - 2);
+      const lx = Math.cos(ang) * dist;
+      const lz = Math.sin(ang) * dist;
+      const asset = palette[Math.floor(rand() * palette.length)];
+      const spec = COUNTRYSIDE_PROP_SPECS[asset];
+      const scaleJitter = isGrove ? (0.9 + rand() * 0.25) : (0.85 + rand() * 0.35);
+      const propRadius = spec.radius * scaleJitter;
+      const pose = placeInTown(center, cFrame, lx, lz, rand() * Math.PI * 2, radius);
+
+      if (!isCountrysidePropClear(pose.pos, propRadius, towns, roads, farmhouses, foundCars, radius)) {
+        continue;
+      }
+      let overlapsSibling = false;
+      for (let s = 0; s < props.length; s++) {
+        if (greatCircleDistance(pose.pos, props[s].pos, radius) < Math.max(minIntraSpacing, propRadius + props[s].radius + 1.2)) {
+          overlapsSibling = true;
+          break;
+        }
+      }
+      if (overlapsSibling) continue;
+
+      props.push(makeCountrysideProp(`cs-prop-${nextPropId++}`, clusterId, asset, pose.pos, pose.forward, scaleJitter));
+    }
+
+    if (props.length < 3) continue;
+
+    const cluster = {
+      id: clusterId,
+      kind: clusterKind,
+      center,
+      forward: cFrame.forward,
+      radius: Number(clusterRadius.toFixed(2)),
+      props,
+    };
+    nextClusterId++;
+    clusters.push(cluster);
+    for (const p of props) {
+      if (p.solid) solidProps.push(p);
+    }
+  }
+
+  return { clusters, landmarks, solidProps };
+}
+
+function isBreakablePropClear(pos, propRadius, clusterProps, placedBreakables, towns, roads, farmhouses, foundCars, radius) {
+  // Keep breakables off paved Road lanes (can sit closer to the shoulder than solid buildings).
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + propRadius + 1.5) {
+    return false;
+  }
+  for (let i = 0; i < towns.length; i++) {
+    const t = towns[i];
+    if (greatCircleDistance(pos, t.center, radius) < t.padRadius + propRadius + 8) {
+      return false;
+    }
+  }
+  for (let i = 0; i < farmhouses.length; i++) {
+    const f = farmhouses[i];
+    if (greatCircleDistance(pos, f.center, radius) < f.padRadius + propRadius + 8) {
+      return false;
+    }
+    if (greatCircleDistance(pos, f.gatePos, radius) < propRadius + 12) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < propRadius + 8) {
+      return false;
+    }
+  }
+  // Keep clear of solid cluster props so smashing a breakable does not snag a solid collider.
+  for (let i = 0; i < clusterProps.length; i++) {
+    const sp = clusterProps[i];
+    if (greatCircleDistance(pos, sp.pos, radius) < propRadius + (sp.radius ?? 1) + 2.4) {
+      return false;
+    }
+  }
+  for (let i = 0; i < placedBreakables.length; i++) {
+    const prev = placedBreakables[i];
+    if (greatCircleDistance(pos, prev.pos, radius) < propRadius + prev.radius + 1.1) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function makeBreakableProp(id, clusterId, asset, pos, forward) {
+  const spec = BREAKABLE_PROP_SPECS[asset];
+  return {
+    id,
+    clusterId,
+    kind: spec.kind,
+    asset,
+    pos,
+    forward,
+    radius: spec.radius,
+    scale: spec.scale,
+    solid: false,
+    breakable: true,
+    tint: spec.tint,
+  };
+}
+
+/**
+ * Populate roadside landmarks and countryside clusters with deterministic small
+ * breakable props (cones, crates, light barriers) distinct from solidProps (ticket #82).
+ */
+function buildBreakableProps(clusters, towns, roads, farmhouses, foundCars, rand, radius) {
+  const allBreakables = [];
+  let nextId = 0;
+
+  const pickAsset = (list) => list[Math.floor(rand() * list.length)];
+
+  // Candidate offset templates around roadside landmarks (facing the Road along +z).
+  const landmarkBreakableLayouts = [
+    (r) => [
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.cones), lx: -3.2, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.cones), lx: 3.2, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: 6.4, lz: -2.4, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: 0, lz: 5.6, yaw: 0 },
+    ],
+    (r) => [
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: -2.6, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: 2.6, lz: 5.2, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: -6.2, lz: -2.2, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: 6.0, lz: -2.8, yaw: r() * Math.PI },
+    ],
+    (r) => [
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: -3.0, lz: 5.0, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.crates), lx: 0.4, lz: 5.4, yaw: r() * Math.PI },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.cones), lx: 3.6, lz: 5.0, yaw: 0 },
+      { asset: pickAsset(BREAKABLE_PROP_ASSETS.barriers), lx: -6.8, lz: 2.0, yaw: Math.PI / 2 },
+    ],
+  ];
+
+  const offroadPool = [
+    ...BREAKABLE_PROP_ASSETS.crates,
+    ...BREAKABLE_PROP_ASSETS.crates,
+    ...BREAKABLE_PROP_ASSETS.cones,
+    ...BREAKABLE_PROP_ASSETS.barriers,
+  ];
+
+  for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
+    const cluster = clusters[cIdx];
+    const clusterBreakables = [];
+    const frame = localFrame(cluster.center, cluster.forward);
+
+    if (cluster.kind === 'landmark') {
+      const templateFn = landmarkBreakableLayouts[Math.floor(rand() * landmarkBreakableLayouts.length)];
+      const slots = templateFn(rand);
+      for (let s = 0; s < slots.length; s++) {
+        const slot = slots[s];
+        const spec = BREAKABLE_PROP_SPECS[slot.asset];
+        const pose = placeInTown(cluster.center, frame, slot.lx, slot.lz, slot.yaw, radius);
+        if (!isBreakablePropClear(pose.pos, spec.radius, cluster.props, clusterBreakables, towns, roads, farmhouses, foundCars, radius)) {
+          continue;
+        }
+        const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, slot.asset, pose.pos, pose.forward);
+        clusterBreakables.push(prop);
+        allBreakables.push(prop);
+      }
+    } else if (rand() < 0.55) {
+      // Scatter 1-3 breakable props near the edge of Off-road groves and rock outcrops.
+      const desired = 1 + Math.floor(rand() * 3);
+      for (let attempt = 0; attempt < desired * 5 && clusterBreakables.length < desired; attempt++) {
+        const ang = rand() * Math.PI * 2;
+        const dist = cluster.radius + 1.5 + rand() * 3.5;
+        const lx = Math.cos(ang) * dist;
+        const lz = Math.sin(ang) * dist;
+        const asset = pickAsset(offroadPool);
+        const spec = BREAKABLE_PROP_SPECS[asset];
+        const pose = placeInTown(cluster.center, frame, lx, lz, rand() * Math.PI * 2, radius);
+        if (!isBreakablePropClear(pose.pos, spec.radius, cluster.props, clusterBreakables, towns, roads, farmhouses, foundCars, radius)) {
+          continue;
+        }
+        const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, asset, pose.pos, pose.forward);
+        clusterBreakables.push(prop);
+        allBreakables.push(prop);
+      }
+    }
+
+    cluster.breakables = clusterBreakables;
+  }
+
+  return allBreakables;
 }
 
 /**

@@ -3,6 +3,8 @@
 // into the same TouchInputState; action and jump buttons set one-shot flags.
 // Pointer identity keeps multi-touch safe next to the aim stick.
 
+import { bindVisibilityHideReset } from './input.js';
+
 /**
  * @typedef {{
  *   moveX: number,
@@ -32,6 +34,24 @@ export function createTouchState() {
     action: false,
     jump: false,
   };
+}
+
+/**
+ * Clear transient Touch movement, handbrake, aim, and button state.
+ * @param {TouchInputState} state
+ * @returns {TouchInputState}
+ */
+export function resetTouchState(state) {
+  state.moveX = 0;
+  state.moveZ = 0;
+  state.handbrake = false;
+  state.aimVecX = 0;
+  state.aimVecY = 0;
+  state.aimActive = false;
+  state.fireTouch = false;
+  state.action = false;
+  state.jump = false;
+  return state;
 }
 
 /**
@@ -86,7 +106,8 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
     state.moveZ = -dy || 0;
   };
 
-  const clear = () => {
+  const reset = () => {
+    pointerId = null;
     state.moveX = 0;
     state.moveZ = 0;
   };
@@ -96,6 +117,9 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
     e.preventDefault();
     if (e.pointerType === 'mouse') e.stopPropagation?.();
     pointerId = e.pointerId ?? 'down';
+    if (e.pointerId != null && typeof stickEl.setPointerCapture === 'function') {
+      try { stickEl.setPointerCapture(e.pointerId); } catch {}
+    }
     setFromPoint(e.clientX, e.clientY);
     opts.onActivity?.();
   };
@@ -104,21 +128,28 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   };
   const up = (e) => {
     if (pointerId === null || (e.pointerId ?? pointerId) === pointerId) {
-      pointerId = null;
-      clear();
+      reset();
     }
   };
 
   stickEl.addEventListener('pointerdown', down);
+  stickEl.addEventListener('lostpointercapture', up);
   target.addEventListener('pointermove', move);
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
+  target.addEventListener('blur', reset);
+  const unbindVisibility = bindVisibilityHideReset(target, reset, opts.document);
   return {
+    reset,
     dispose() {
       stickEl.removeEventListener('pointerdown', down);
+      stickEl.removeEventListener('lostpointercapture', up);
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
+      target.removeEventListener('blur', reset);
+      unbindVisibility();
+      reset();
     },
   };
 }
@@ -128,9 +159,9 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
  * Tracks its own pointerId so it stays multi-touch safe next to the sticks.
  * @param {TouchInputState} state
  * @param {HTMLElement} buttonEl
- * @param {{ addEventListener?: Function, removeEventListener?: Function }} [target]
- * @param {{ onActivity?: Function, onChange?: Function }} [opts]
- * @returns {{ dispose: Function }}
+ * @param {{ addEventListener?: Function, removeEventListener?: Function, document?: any }} [target]
+ * @param {{ onActivity?: Function, onChange?: Function, document?: any }} [opts]
+ * @returns {{ reset: Function, dispose: Function }}
  */
 export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opts = {}) {
   let pointerId = null;
@@ -149,6 +180,9 @@ export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opt
     if (e.pointerType === 'mouse') e.stopPropagation?.();
     if (pointerId !== null) return;
     pointerId = e.pointerId ?? 'down';
+    if (e.pointerId != null && typeof buttonEl.setPointerCapture === 'function') {
+      try { buttonEl.setPointerCapture(e.pointerId); } catch {}
+    }
     state.handbrake = true;
     opts.onActivity?.();
     opts.onChange?.(true);
@@ -160,15 +194,20 @@ export function handbrakeButtonBackend(state, buttonEl, target = globalThis, opt
   };
 
   buttonEl.addEventListener('pointerdown', down);
+  buttonEl.addEventListener('lostpointercapture', up);
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
   target.addEventListener('blur', release);
+  const unbindVisibility = bindVisibilityHideReset(target, release, opts.document);
   return {
+    reset: release,
     dispose() {
       buttonEl.removeEventListener('pointerdown', down);
+      buttonEl.removeEventListener('lostpointercapture', up);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
       target.removeEventListener('blur', release);
+      unbindVisibility();
       release();
     },
   };

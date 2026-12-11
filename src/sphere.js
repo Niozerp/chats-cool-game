@@ -186,6 +186,23 @@ export function greatCircleDistance(a, b, radius = PLANET_RADIUS) {
 }
 
 /**
+ * Fast squared-chord broadphase distance check between two unit positions on a
+ * sphere of `radius`. Conservative for small arcs (`chord <= arc`).
+ * @param {{ x: number, y: number, z: number }} a
+ * @param {{ x: number, y: number, z: number }} b
+ * @param {number} distMeters
+ * @param {number} [radius]
+ * @returns {boolean}
+ */
+export function withinChordDistance(a, b, distMeters, radius = PLANET_RADIUS) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  const maxChord = distMeters / radius;
+  return dx * dx + dy * dy + dz * dz <= maxChord * maxChord;
+}
+
+/**
  * Unit tangent direction at `from` pointing along the shortest great circle toward `to`.
  * Returns null when `from` and `to` are coincident or antipodal.
  * @param {{ x: number, y: number, z: number }} from

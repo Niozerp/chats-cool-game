@@ -225,10 +225,10 @@ describe('Every Perk changes the behavior it names (one test per Perk)', () => {
     const gunLong = createGunState();
     const longShots = tryFireVolleyOnSphere(gunLong, NORTH, FORWARD, getPerkModifiers(progWithPerk('shotRange', 2)));
 
-    expect(longShots[0].ttl).toBeGreaterThan(baseShots[0].ttl);
-    // After base TTL expires, the buffed shot is still alive.
-    stepProjectilesOnSphere(baseShots, 2.1, PLANET_RADIUS);
-    stepProjectilesOnSphere(longShots, 2.1, PLANET_RADIUS);
+    expect(longShots[0].remainingRange).toBeGreaterThan(baseShots[0].remainingRange);
+    // After base 60 m range expires (1.0 s * 70 m/s = 70 m), the buffed 90 m shot is still alive.
+    stepProjectilesOnSphere(baseShots, 1.0, PLANET_RADIUS);
+    stepProjectilesOnSphere(longShots, 1.0, PLANET_RADIUS);
     expect(baseShots).toHaveLength(0);
     expect(longShots).toHaveLength(1);
   });

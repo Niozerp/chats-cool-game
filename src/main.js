@@ -8,16 +8,18 @@ import {
   cameraOffsetFor,
   createInputSelector,
   activeBackend as resolveActiveBackend,
-  recordInput,
-  setControlsSetting,
+  recordInputAndResetInactive,
+  setControlsSettingAndResetInactive,
+  syncInputForMenuTransition,
   loadControlsSetting,
   saveControlsSetting,
 } from './input.js';
 import { resolveGunAimOnSphere } from './aim.js';
-import { createTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
+import { createTouchState, resetTouchState, touchBackend, handbrakeButtonBackend, touchToCommands } from './touchControls.js';
 import { aimStickBackend } from './aimStick.js';
 import {
   createDesktopState,
+  resetDesktopState,
   desktopBackend,
   stepDesktopState,
   desktopToCommands,
@@ -36,6 +38,7 @@ import {
 import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats, CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from './carModels.js';
 import {
   TOWN_BUILDING_ASSETS,
+  COUNTRYSIDE_PROP_ASSETS,
   TOWN_PAD_RADIUS,
   isOnRoad,
   distanceToRoadSegment,
@@ -77,9 +80,12 @@ import {
 } from './zombies.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
+  carVelocityOnSphere,
   createGunState,
   stepGun,
   tryFireVolleyOnSphere,
+  resetGunBurst,
+  stepGunBurstOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
 } from './gun.js';
@@ -89,6 +95,12 @@ import {
   resolveCarObstacleCollision,
   formatHealthHud,
 } from './survival.js';
+import {
+  ALL_BREAKABLE_ASSETS,
+  createBreakablesState,
+  isBreakableBroken,
+  resolveCarBreakableCollisions,
+} from './breakables.js';
 import {
   COIN_ASSET,
   COIN_MAX_COUNT,
@@ -106,9 +118,11 @@ import {
   formatLevelHud,
 } from './progression.js';
 import {
-  GUN_TIERS,
+  GUN_CATALOG,
   createShopState,
   getEquippedGun,
+  getGunById,
+  resolveGunId,
   getGearModifiers,
   applyCarGear,
   getShopOffers,
@@ -116,6 +130,14 @@ import {
   findStoppedShop,
   formatGunHud,
 } from './shop.js';
+import {
+  FOUND_GUN_PEDESTAL_ASSET,
+  createFoundGunsState,
+  findNearbyFoundGun,
+  swapFoundGun,
+  formatFoundGunPrompt,
+  resolveFoundGunAction,
+} from './foundGuns.js';
 import {
   getGarageOffers,
   buyGarageCar,
@@ -225,6 +247,7 @@ const shopCashEl = document.getElementById('shop-cash');
 const shopChoicesEl = document.getElementById('shop-choices');
 const shopCloseEl = document.getElementById('shop-close');
 const foundCarPromptEl = document.getElementById('found-car-prompt');
+const foundGunPromptEl = document.getElementById('found-gun-prompt');
 const gunNameEl = document.getElementById('gun-name');
 const runOverEl = document.getElementById('run-over-screen');
 const runOverListEl = document.getElementById('run-over-list');
@@ -322,7 +345,13 @@ function renderSpendStarsScreen() {
   }
 }
 
+let lastMenuScreen = menu.screen;
+let inputResetters = { desktop: () => {}, touch: () => {} };
+
 function renderMenu() {
+  const prevScreen = lastMenuScreen;
+  lastMenuScreen = menu.screen;
+  syncInputForMenuTransition(prevScreen, menu.screen, inputResetters, { document });
   document.body.dataset.screen = menu.screen;
   titleEl.hidden = menu.screen !== 'title';
   if (resumeRunBtn) resumeRunBtn.hidden = menu.screen !== 'title' || !hasCheckpoint();
@@ -408,6 +437,7 @@ function persistRunCheckpoint() {
     delivery: deliveryState,
     progression,
     shop: shopState,
+    foundGuns: foundGunsState,
   });
   return saveCheckpoint(snapshot);
 }
@@ -908,11 +938,11 @@ function syncBackendUi() {
   }
 }
 function onInputActivity(kind) {
-  recordInput(inputSelector, kind);
+  recordInputAndResetInactive(inputSelector, kind, inputResetters);
   syncBackendUi();
 }
 function applyControlsSetting(mode) {
-  setControlsSetting(inputSelector, mode);
+  setControlsSettingAndResetInactive(inputSelector, mode, inputResetters);
   saveControlsSetting(inputSelector.setting);
   syncBackendUi();
 }
@@ -932,24 +962,42 @@ addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') onInputActivity('touch');
 });
 
-desktopBackend(desktopState, renderer.domElement, globalThis, {
+const desktopHandle = desktopBackend(desktopState, renderer.domElement, globalThis, {
+  document,
   onActivity: () => onInputActivity('desktop'),
 });
+let touchStickHandle = null;
 const stickEl = document.getElementById('stick');
 if (stickEl) {
-  touchBackend(touchState, stickEl, globalThis, {
+  touchStickHandle = touchBackend(touchState, stickEl, globalThis, {
+    document,
     acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
   });
 }
+let handbrakeHandle = null;
 const driftEl = document.getElementById('drift');
 if (driftEl) {
-  handbrakeButtonBackend(touchState, driftEl, globalThis, {
+  handbrakeHandle = handbrakeButtonBackend(touchState, driftEl, globalThis, {
+    document,
     acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
     onChange: (active) => driftEl.classList.toggle('active', active),
   });
 }
+let aimStickHandle = null;
+inputResetters = {
+  desktop: () => {
+    desktopHandle?.reset?.();
+    resetDesktopState(desktopState);
+  },
+  touch: () => {
+    touchStickHandle?.reset?.();
+    handbrakeHandle?.reset?.();
+    aimStickHandle?.reset?.();
+    resetTouchState(touchState);
+  },
+};
 
 const aimRaycaster = new THREE.Raycaster();
 const aimNdc = new THREE.Vector2();
@@ -1034,7 +1082,8 @@ const aimZoneEl = document.getElementById('aim-zone');
 const aimBaseEl = document.getElementById('aim-base');
 const aimKnobEl = document.getElementById('aim-knob');
 if (aimZoneEl) {
-  aimStickBackend(touchState, aimZoneEl, globalThis, {
+  aimStickHandle = aimStickBackend(touchState, aimZoneEl, globalThis, {
+    document,
     acceptPointer: acceptTouchPointer,
     onActivity: () => onInputActivity('touch'),
     onPlace(x, y) {
@@ -1352,8 +1401,14 @@ scene.add(worldFeaturesGroup);
 const streamedRoads = new Map(); // roadId -> THREE.Mesh
 const streamedTowns = new Map(); // townId -> { group, instancedCount }
 const streamedFarmhouses = new Map(); // customerId -> { group, instancedCount }
-const townPropTemplates = new Map(); // assetName -> { geometry, material, scale }
-const ALL_TOWN_PROP_ASSETS = [
+const activeCountrysideIds = new Set(); // clusterId currently in streamed countryside batch
+let streamedCountrysideEntry = null; // { group, instancedCount } | null
+let streamedBreakablesEntry = null; // { group, instancedCount } | null
+const breakableInstanceSlots = new Map(); // propId -> Array<{ mesh, index }>
+const ZERO_SCALE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+let breakablesState = null;
+const townPropTemplates = new Map(); // assetName -> { geometry, material, parts, scale }
+const ALL_TOWN_PROP_ASSETS = [...new Set([
   ...TOWN_BUILDING_ASSETS.houses,
   ...TOWN_BUILDING_ASSETS.farmhouses,
   TOWN_BUILDING_ASSETS.restaurant,
@@ -1364,7 +1419,11 @@ const ALL_TOWN_PROP_ASSETS = [
   TOWN_BUILDING_ASSETS.fence,
   TOWN_BUILDING_ASSETS.path,
   ...TOWN_BUILDING_ASSETS.customers,
-];
+  ...COUNTRYSIDE_PROP_ASSETS.groves,
+  ...COUNTRYSIDE_PROP_ASSETS.rocks,
+  ...COUNTRYSIDE_PROP_ASSETS.landmarks,
+  ...ALL_BREAKABLE_ASSETS,
+])];
 let townTemplatesLoaded = 0;
 let townTemplatesDirty = false;
 
@@ -1402,9 +1461,30 @@ function clearWorldFeatures() {
     disposeFeatureEntry(entry);
   }
   streamedFarmhouses.clear();
+  if (streamedCountrysideEntry) {
+    disposeFeatureEntry(streamedCountrysideEntry);
+    streamedCountrysideEntry = null;
+  }
+  if (streamedBreakablesEntry) {
+    disposeFeatureEntry(streamedBreakablesEntry);
+    streamedBreakablesEntry = null;
+  }
+  breakableInstanceSlots.clear();
+  activeCountrysideIds.clear();
 }
 
-function addInstancedPropsToGroup(group, propItems) {
+function hideBreakableProp(propId) {
+  const slots = breakableInstanceSlots.get(propId);
+  if (!slots) return;
+  for (let i = 0; i < slots.length; i++) {
+    const { mesh, index } = slots[i];
+    mesh.setMatrixAt(index, ZERO_SCALE_MATRIX);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  breakableInstanceSlots.delete(propId);
+}
+
+function addInstancedPropsToGroup(group, propItems, slotMap = null, { castShadow = true } = {}) {
   const byAsset = new Map();
   for (const p of propItems) {
     let list = byAsset.get(p.asset);
@@ -1420,20 +1500,35 @@ function addInstancedPropsToGroup(group, propItems) {
   for (const [assetName, items] of byAsset) {
     const tpl = townPropTemplates.get(assetName);
     if (!tpl) continue;
-    const imesh = new THREE.InstancedMesh(tpl.geometry, tpl.material, items.length);
-    imesh.castShadow = true;
-    imesh.receiveShadow = true;
+    const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+    const matrices = new Array(items.length);
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       orientOnTerrain(dummy, item.pos, item.forward, 0, false);
-      dummy.scale.setScalar(tpl.scale);
+      dummy.scale.setScalar(tpl.scale * (item.scale ?? 1));
       dummy.updateMatrix();
-      imesh.setMatrixAt(i, dummy.matrix);
+      matrices[i] = dummy.matrix.clone();
     }
-    imesh.instanceMatrix.needsUpdate = true;
-    imesh.computeBoundingSphere();
-    group.add(imesh);
-    instancedCount++;
+    for (const part of parts) {
+      const imesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+      imesh.castShadow = castShadow;
+      imesh.receiveShadow = true;
+      for (let i = 0; i < matrices.length; i++) {
+        imesh.setMatrixAt(i, matrices[i]);
+        if (slotMap && items[i].id) {
+          let slots = slotMap.get(items[i].id);
+          if (!slots) {
+            slots = [];
+            slotMap.set(items[i].id, slots);
+          }
+          slots.push({ mesh: imesh, index: i });
+        }
+      }
+      imesh.instanceMatrix.needsUpdate = true;
+      imesh.computeBoundingSphere();
+      group.add(imesh);
+      instancedCount++;
+    }
   }
   return instancedCount;
 }
@@ -1527,6 +1622,16 @@ function syncWorldFeatures(focusPos) {
     streamedTowns.clear();
     for (const entry of streamedFarmhouses.values()) disposeFeatureEntry(entry);
     streamedFarmhouses.clear();
+    if (streamedCountrysideEntry) {
+      disposeFeatureEntry(streamedCountrysideEntry);
+      streamedCountrysideEntry = null;
+    }
+    if (streamedBreakablesEntry) {
+      disposeFeatureEntry(streamedBreakablesEntry);
+      streamedBreakablesEntry = null;
+    }
+    breakableInstanceSlots.clear();
+    activeCountrysideIds.clear();
     townTemplatesDirty = false;
   }
   const townLoad = CHUNK_LOAD_RADIUS + TOWN_PAD_RADIUS;
@@ -1575,6 +1680,63 @@ function syncWorldFeatures(focusPos) {
       streamedRoads.delete(road.id);
     }
   }
+
+  // Batch all currently-streamed countryside clusters into shared InstancedMeshes
+  // per asset/material part so Mobile-first draw calls stay lean (ticket #80).
+  const countrysideClusters = planet.layout.countrysideClusters ?? [];
+  if (countrysideClusters.length > 0 && townTemplatesLoaded > 0) {
+    let countrysideChanged = false;
+    for (const cluster of countrysideClusters) {
+      const dist = greatCircleDistance(focusPos, cluster.center, planet.radius);
+      const isActive = activeCountrysideIds.has(cluster.id);
+      if (!isActive && dist <= CHUNK_LOAD_RADIUS + cluster.radius) {
+        activeCountrysideIds.add(cluster.id);
+        countrysideChanged = true;
+      } else if (isActive && dist > CHUNK_DROP_RADIUS + cluster.radius) {
+        activeCountrysideIds.delete(cluster.id);
+        countrysideChanged = true;
+      }
+    }
+    if (countrysideChanged || (!streamedCountrysideEntry && activeCountrysideIds.size > 0)) {
+      if (streamedCountrysideEntry) {
+        disposeFeatureEntry(streamedCountrysideEntry);
+        streamedCountrysideEntry = null;
+      }
+      if (streamedBreakablesEntry) {
+        disposeFeatureEntry(streamedBreakablesEntry);
+        streamedBreakablesEntry = null;
+      }
+      breakableInstanceSlots.clear();
+      if (activeCountrysideIds.size > 0) {
+        const group = new THREE.Group();
+        const visibleProps = [];
+        const visibleBreakables = [];
+        for (const cluster of countrysideClusters) {
+          if (activeCountrysideIds.has(cluster.id)) {
+            visibleProps.push(...cluster.props);
+            if (cluster.breakables) {
+              for (const bp of cluster.breakables) {
+                if (!isBreakableBroken(breakablesState, bp.id)) {
+                  visibleBreakables.push(bp);
+                }
+              }
+            }
+          }
+        }
+        const instancedCount = addInstancedPropsToGroup(group, visibleProps);
+        worldFeaturesGroup.add(group);
+        streamedCountrysideEntry = { group, instancedCount };
+        if (visibleBreakables.length > 0) {
+          const bGroup = new THREE.Group();
+          const bCount = addInstancedPropsToGroup(bGroup, visibleBreakables, breakableInstanceSlots, {
+            castShadow: false,
+          });
+          worldFeaturesGroup.add(bGroup);
+          streamedBreakablesEntry = { group: bGroup, instancedCount: bCount };
+        }
+      }
+    }
+  }
 }
 
 function extractMergedTemplate(root, scale) {
@@ -1583,27 +1745,59 @@ function extractMergedTemplate(root, scale) {
     if (o.isMesh) meshes.push(o);
   });
   if (meshes.length === 0) return null;
-  const material = meshes[0].material;
-  // Only merge sub-meshes that share the primary material (e.g. blocky-characters
-  // single-atlas rigs); otherwise keep the primary mesh to avoid dropping materials.
-  const sameMatMeshes = meshes.filter((m) => m.material === material);
-  const toMerge = sameMatMeshes.length === meshes.length ? sameMatMeshes : [meshes[0]];
-  const geos = toMerge.map((o) => {
-    o.updateWorldMatrix(true, false);
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    g.applyMatrix4(o.matrixWorld);
-    for (const attr of Object.keys(g.attributes)) {
-      if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
-        g.deleteAttribute(attr);
+
+  // Group sub-meshes by material so multi-material GLBs (e.g. racing-kit trees,
+  // billboards, tents, light posts) retain all materials without dropping parts.
+  const byMaterial = new Map();
+  for (const m of meshes) {
+    let list = byMaterial.get(m.material);
+    if (!list) {
+      list = [];
+      byMaterial.set(m.material, list);
+    }
+    list.push(m);
+  }
+
+  const parts = [];
+  for (const [material, groupMeshes] of byMaterial) {
+    const geos = groupMeshes.map((o) => {
+      o.updateWorldMatrix(true, false);
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+          g.deleteAttribute(attr);
+        }
+      }
+      return g;
+    });
+
+    if (geos.length === 1) {
+      parts.push({ geometry: geos[0], material });
+      continue;
+    }
+
+    // Only merge geometries that share the exact same attribute keys.
+    const firstKey = Object.keys(geos[0].attributes).sort().join(',');
+    const allCompatible = geos.every((g) => Object.keys(g.attributes).sort().join(',') === firstKey);
+    const merged = allCompatible ? mergeGeometries(geos, false) : null;
+    if (merged) {
+      for (const g of geos) g.dispose();
+      parts.push({ geometry: merged, material });
+    } else {
+      for (const g of geos) {
+        parts.push({ geometry: g, material });
       }
     }
-    return g;
-  });
-  const geometry = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-  if (geos.length > 1) {
-    for (const g of geos) g.dispose();
   }
-  return { geometry, material, scale };
+
+  if (parts.length === 0) return null;
+  return {
+    geometry: parts[0].geometry,
+    material: parts[0].material,
+    parts,
+    scale,
+  };
 }
 
 for (const name of ALL_TOWN_PROP_ASSETS) {
@@ -1968,7 +2162,119 @@ function renderPerkModal() {
 }
 
 let shopState = createShopState();
+let foundGunsState = [];
+let lastDrivingSwapSpotId = null;
 const blasterPrototypes = new Map();
+let foundGunPedestalProto = null;
+const foundGunMeshes = new Map(); // spotId -> { group, pedestalHolder, blasterHolder, haloRing, gunId, hasPedestal }
+const foundGunHaloGeo = new THREE.RingGeometry(1.05, 1.55, 24);
+foundGunHaloGeo.rotateX(-Math.PI / 2);
+const foundGunHaloMat = new THREE.MeshBasicMaterial({
+  color: 0xfbbf24,
+  transparent: true,
+  opacity: 0.65,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+const foundGunGlowGeo = new THREE.CircleGeometry(1.05, 24);
+foundGunGlowGeo.rotateX(-Math.PI / 2);
+const foundGunGlowMat = new THREE.MeshBasicMaterial({
+  color: 0xfef08a,
+  transparent: true,
+  opacity: 0.24,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+
+function clearFoundGunMeshes() {
+  for (const entry of foundGunMeshes.values()) {
+    scene.remove(entry.group);
+  }
+  foundGunMeshes.clear();
+}
+
+function refreshFoundGunVisual(entry, spot) {
+  if (!entry || !spot) return;
+  if (foundGunPedestalProto && !entry.hasPedestal) {
+    while (entry.pedestalHolder.children.length > 0) {
+      entry.pedestalHolder.remove(entry.pedestalHolder.children[0]);
+    }
+    const crateClone = foundGunPedestalProto.scene.clone(true);
+    crateClone.scale.setScalar(foundGunPedestalProto.scale * 1.35);
+    repairMaterials(crateClone);
+    entry.pedestalHolder.add(crateClone);
+    entry.hasPedestal = true;
+  }
+  const gunDef = getGunById(resolveGunId(spot.gunId));
+  const proto = gunDef ? blasterPrototypes.get(gunDef.asset) : null;
+  if (proto && (entry.gunId !== spot.gunId || entry.blasterHolder.children.length === 0)) {
+    while (entry.blasterHolder.children.length > 0) {
+      entry.blasterHolder.remove(entry.blasterHolder.children[0]);
+    }
+    const blasterClone = proto.scene.clone(true);
+    blasterClone.scale.setScalar(proto.scale * 1.8);
+    repairMaterials(blasterClone);
+    entry.blasterHolder.add(blasterClone);
+    entry.gunId = spot.gunId;
+  }
+}
+
+function createFoundGunEntry(spot) {
+  const group = new THREE.Group();
+  const haloRing = new THREE.Mesh(foundGunHaloGeo, foundGunHaloMat);
+  haloRing.position.y = 0.14;
+  group.add(haloRing);
+  const glowDisc = new THREE.Mesh(foundGunGlowGeo, foundGunGlowMat);
+  glowDisc.position.y = 0.12;
+  group.add(glowDisc);
+
+  const pedestalHolder = new THREE.Group();
+  group.add(pedestalHolder);
+
+  const blasterHolder = new THREE.Group();
+  blasterHolder.position.y = 1.55;
+  group.add(blasterHolder);
+
+  orientOnTerrain(group, spot.pos, spot.forward, 0, false);
+  scene.add(group);
+  const entry = {
+    group,
+    pedestalHolder,
+    blasterHolder,
+    haloRing,
+    gunId: null,
+    hasPedestal: false,
+  };
+  refreshFoundGunVisual(entry, spot);
+  return entry;
+}
+
+function syncFoundGunMeshes(focusPos, timeSec = 0) {
+  if (!Array.isArray(foundGunsState) || foundGunsState.length === 0) return;
+  for (let i = 0; i < foundGunsState.length; i++) {
+    const spot = foundGunsState[i];
+    const dist = greatCircleDistance(focusPos, spot.pos, planet.radius);
+    let entry = foundGunMeshes.get(spot.id);
+    if (!entry && dist <= CHUNK_LOAD_RADIUS) {
+      entry = createFoundGunEntry(spot);
+      foundGunMeshes.set(spot.id, entry);
+    } else if (entry && dist > CHUNK_DROP_RADIUS) {
+      scene.remove(entry.group);
+      foundGunMeshes.delete(spot.id);
+      continue;
+    }
+    if (entry) {
+      if (!entry.hasPedestal || entry.gunId !== spot.gunId || entry.blasterHolder.children.length === 0) {
+        refreshFoundGunVisual(entry, spot);
+      }
+      const phase = timeSec * 2.2 + i * 0.9;
+      entry.blasterHolder.rotation.y = phase;
+      entry.blasterHolder.position.y = 1.55 + Math.sin(timeSec * 3.0 + i) * 0.14;
+      const pulse = 1 + Math.sin(timeSec * 3.5 + i) * 0.08;
+      entry.haloRing.scale.set(pulse, 1, pulse);
+    }
+  }
+}
 
 function syncEquippedBlasterModel() {
   const gunDef = getEquippedGun(shopState);
@@ -2012,7 +2318,7 @@ function getActiveShopOffers() {
   const kind = shopState?.activeShop?.kind ?? 'gun-shop';
   if (kind === 'garage') return getGarageOffers(activeCar, cash);
   if (kind === 'mechanic') return getMechanicOffers(activeCar, cash);
-  return getShopOffers(shopState, cash);
+  return getShopOffers(shopState, cash, { seed: planet?.seed ?? shopState?.seed ?? 0 });
 }
 
 function renderShopModal() {
@@ -2116,9 +2422,12 @@ function purchaseShopOffer(offerKey) {
     updateHud();
     return { bought: true, kind: 'repair', ...result };
   }
-  const result = buyShopOffer(shopState, deliveryState, offerKey);
+  const result = buyShopOffer(shopState, deliveryState, offerKey, {
+    seed: planet?.seed ?? shopState?.seed ?? 0,
+  });
   if (!result.bought) return result;
   if (result.kind === 'gun') {
+    resetGunBurst(gun);
     syncEquippedBlasterModel();
   } else if (result.kind === 'gear' && result.id === 'armor') {
     applyImmediatePerkEffects();
@@ -2203,7 +2512,8 @@ function applyPlanet(checkpoint = null) {
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
   progression = createProgressionState(planet.seed, { perkOfferCount: passiveMods.perkOfferCount });
-  shopState = createShopState();
+  breakablesState = createBreakablesState(planet.layout?.breakableProps ?? [], planet.seed);
+  shopState = createShopState(planet.seed);
   if (checkpoint?.progression) {
     progression.level = checkpoint.progression.level;
     progression.xp = checkpoint.progression.xp;
@@ -2213,16 +2523,20 @@ function applyPlanet(checkpoint = null) {
     progression.perks = { ...(checkpoint.progression.perks ?? {}) };
   }
   if (checkpoint?.shop) {
-    shopState.gunIndex = checkpoint.shop.gunIndex;
+    shopState.gunId = resolveGunId(checkpoint.shop);
     shopState.gear = { ...shopState.gear, ...(checkpoint.shop.gear ?? {}) };
   }
+  resetGunBurst(gun);
+  lastDrivingSwapSpotId = null;
   syncEquippedBlasterModel();
   for (const mesh of shotMeshes.values()) scene.remove(mesh);
   shotMeshes.clear();
   shots.length = 0;
   clearTerrainChunks();
   clearWorldFeatures();
+  clearFoundGunMeshes();
   clearCarMeshes();
+  foundGunsState = createFoundGunsState(planet.layout?.foundGuns ?? [], checkpoint?.foundGunOverrides ?? null);
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   if (checkpoint) {
     zombieSwarm.runTime = checkpoint.runTime;
@@ -2252,6 +2566,7 @@ function applyPlanet(checkpoint = null) {
   updateBeaconVisibility(anchorPos, INITIAL_CAMERA_ALTITUDE);
   syncTerrainChunks(anchorPos, true);
   syncWorldFeatures(anchorPos);
+  syncFoundGunMeshes(anchorPos, performance.now() / 1000);
   syncCarMeshes(anchorPos);
   updateZombieMesh();
   updateCoinMesh();
@@ -2313,6 +2628,7 @@ loadScaled('blaster-a', (gltf, scale) => {
   muzzleFlash.visible = false;
   blasterPivot.add(muzzleFlash);
   if (playerObj) playerObj.add(blasterPivot);
+  syncEquippedBlasterModel();
 }, 'failed to load blaster-a:');
 
 // Car-mounted blaster (ticket #32): a Blaster Kit model at the car's nose,
@@ -2335,16 +2651,31 @@ loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
   syncEquippedBlasterModel();
 }, 'failed to load blaster-l:');
 
-// Preload all four Gun tier Kenney blaster models (ticket #52) so buying an
-// upgrade swaps both the held blaster and the Car-mounted blaster immediately.
-for (const gunTier of GUN_TIERS) {
-  loadScaled(gunTier.asset, (gltf, scale) => {
-    blasterPrototypes.set(gunTier.asset, { scene: gltf.scene, scale });
-    if (getEquippedGun(shopState).asset === gunTier.asset) {
+// Preload all 10 Gun catalog Kenney blaster models (tickets #52, #81, #83) so buying
+// or swapping a Gun updates held, Car-mounted, and Found Gun blasters immediately.
+for (const gunDef of GUN_CATALOG) {
+  loadScaled(gunDef.asset, (gltf, scale) => {
+    blasterPrototypes.set(gunDef.asset, { scene: gltf.scene, scale });
+    if (getEquippedGun(shopState).asset === gunDef.asset) {
       syncEquippedBlasterModel();
     }
-  }, `failed to load ${gunTier.asset}:`);
+    for (const spot of foundGunsState) {
+      if (spot.gunId === gunDef.id) {
+        const entry = foundGunMeshes.get(spot.id);
+        if (entry) refreshFoundGunVisual(entry, spot);
+      }
+    }
+  }, `failed to load ${gunDef.asset}:`);
 }
+
+// Preload the Kenney crate pedestal for Found Guns (ticket #83).
+loadScaled(FOUND_GUN_PEDESTAL_ASSET, (gltf, scale) => {
+  foundGunPedestalProto = { scene: gltf.scene, scale };
+  for (const spot of foundGunsState) {
+    const entry = foundGunMeshes.get(spot.id);
+    if (entry) refreshFoundGunVisual(entry, spot);
+  }
+}, `failed to load ${FOUND_GUN_PEDESTAL_ASSET}:`);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -2382,6 +2713,20 @@ function frame(now) {
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, effectiveCarStats, planet.radius, planet.terrain, { onRoad });
       resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
       resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
+      const breakRes = resolveCarBreakableCollisions(activeCar, breakablesState, {
+        planetRadius: planet.radius,
+        progression,
+        dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
+        valueMultiplier: passiveMods.coinValueMultiplier,
+      });
+      if (breakRes.broken.length > 0) {
+        sfx.smash();
+        for (const hit of breakRes.broken) {
+          hideBreakableProp(hit.prop.id);
+          const bpt = terrainSurfacePoint(planet.terrain, hit.prop.pos, 0.55);
+          particles.spawnPop(bpt.x, bpt.y, bpt.z, hit.prop.pos, hit.tint, 8);
+        }
+      }
       runDistanceDriven += greatCircleDistance(prevCarPos, activeCar.pos, planet.radius);
     } else {
       stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius, {
@@ -2403,25 +2748,39 @@ function frame(now) {
     }
     const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
     carGunYawOffset = driving ? aim.turretYawOffset : 0;
-    if (aim.fire) {
-      const fired = tryFireVolleyOnSphere(gun, muzzlePos, aim.dir, {
-        ...perkMods,
-        cooldown: equippedGun.cooldown,
-        projectiles: equippedGun.projectiles,
-        spreadRad: equippedGun.spreadRad,
-        piercing: equippedGun.piercing,
-        extraPiercing: perkMods.piercing,
-        rangeMultiplier: equippedGun.rangeMultiplier,
-        damage: equippedGun.damage,
-      });
-      if (fired.length > 0) {
-        shots.push(...fired);
-        sfx.shoot();
-        // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
-        if (!driving) {
-          muzzleTimer = MUZZLE_TIME;
-          recoilT = 1;
-        }
+    const fireOpts = {
+      ...perkMods,
+      cooldown: equippedGun.cooldown,
+      burstCount: equippedGun.burstCount,
+      burstInterval: equippedGun.burstInterval,
+      projectiles: equippedGun.projectiles,
+      spreadRad: equippedGun.spreadRad,
+      lateralOffset: equippedGun.lateralOffset,
+      jitterRad: equippedGun.jitterRad,
+      piercing: equippedGun.piercing,
+      extraPiercing: perkMods.piercing,
+      speed: equippedGun.speed,
+      range: equippedGun.range,
+      rangeMultiplier: equippedGun.rangeMultiplier,
+      damage: equippedGun.damage,
+      splashRadius: equippedGun.splashRadius,
+      splashDamage: equippedGun.splashDamage,
+      carVelocity: driving ? carVelocityOnSphere(activeCar) : null,
+      originPos: body.pos,
+      planetRadius: planet.radius,
+    };
+    const burstFired = stepGunBurstOnSphere(gun, muzzlePos, aim.dir, fireOpts);
+    const triggerFired = aim.fire ? tryFireVolleyOnSphere(gun, muzzlePos, aim.dir, fireOpts) : [];
+    const fired = burstFired.length > 0 || triggerFired.length > 0
+      ? [...burstFired, ...triggerFired]
+      : [];
+    if (fired.length > 0) {
+      shots.push(...fired);
+      sfx.shoot();
+      // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
+      if (!driving) {
+        muzzleTimer = MUZZLE_TIME;
+        recoilT = 1;
       }
     }
     const emitZombieHitFeedback = (pos, altitude) => {
@@ -2444,16 +2803,40 @@ function frame(now) {
 
     stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
-      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets);
+      const { hits, hitDetails, remaining, splashHits, explosions } = detectHitsOnSphere(
+        shots,
+        liveTargets,
+        undefined,
+        planet.radius,
+      );
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
+        const damageMult = GUN_BASE_DAMAGE * perkMods.gunDamageMultiplier * passiveMods.gunDamageMultiplier;
+        const directEntries = hitDetails.map((hd) => ({
+          target: hd.target,
+          damage: (hd.damage ?? equippedGun.damage) * damageMult,
+        }));
         const { killed } = applyGunHitsToZombies(
           zombieSwarm,
-          hits,
-          GUN_BASE_DAMAGE * equippedGun.damage * perkMods.gunDamageMultiplier * passiveMods.gunDamageMultiplier,
+          directEntries,
+          equippedGun.damage * damageMult,
         );
         for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
+        if (splashHits.length > 0) {
+          const splashEntries = splashHits.map((sh) => ({
+            target: sh.target,
+            damage: (sh.damage ?? equippedGun.splashDamage ?? equippedGun.damage) * damageMult,
+          }));
+          const splashRes = applyGunHitsToZombies(zombieSwarm, splashEntries);
+          killed.push(...splashRes.killed);
+          for (const sh of splashHits) emitZombieHitFeedback(sh.target.pos, MUZZLE_HEIGHT);
+        }
+        for (const exp of explosions) {
+          const ept = terrainSurfacePoint(planet.terrain, exp.pos, 0.8);
+          particles.spawnPop(ept.x, ept.y, ept.z, exp.pos, 0xf97316, 10);
+          sfx.smash();
+        }
         handleKilledZombies(killed);
         if (menu.screen !== 'playing') {
           acc = 0;
@@ -2485,6 +2868,7 @@ function frame(now) {
       travelForward,
       horizonDist: scene.fog.far,
       customers: planet.layout?.customers,
+      layout: planet.layout,
       radius: planet.radius,
     });
     for (const z of zombieEvents.rammed) emitZombieHitFeedback(z.pos, 0.9);
@@ -2539,19 +2923,51 @@ function frame(now) {
       break;
     }
 
-    // Enter/exit (one-shot action edge): exiting parks the active Car in place;
-    // entering picks the nearest Car (Starter or Found Car) within ENTER_RADIUS.
+    // Action button (one-shot edge): Found Gun swap takes precedence when On foot
+    // or on the first press while stopped beside a Found Gun in a Car (ticket #83);
+    // a second press at that same spot while still in the Car exits the Car instead.
     if (cmd.action) {
       backend.clearAction();
-      if (driving) {
+      const nearbyFoundGun = findNearbyFoundGun(
+        foundGunsState,
+        { driving, player, car: activeCar },
+        { planetRadius: planet.radius },
+      );
+      const nearEnterableCar = !driving
+        ? findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius)
+        : null;
+      const decision = resolveFoundGunAction({
+        driving,
+        nearbyFoundGun,
+        shopState,
+        nearEnterableCar: Boolean(nearEnterableCar),
+        lastDrivingSwapSpotId,
+        backend: activeBackend,
+      });
+      lastDrivingSwapSpotId = decision.nextLastDrivingSwapSpotId;
+      if (decision.action === 'swap' && nearbyFoundGun) {
+        const swapRes = swapFoundGun(foundGunsState, shopState, nearbyFoundGun.spot.id);
+        if (swapRes.swapped) {
+          resetGunBurst(gun);
+          if (driving) lastDrivingSwapSpotId = nearbyFoundGun.spot.id;
+          syncEquippedBlasterModel();
+          const entry = foundGunMeshes.get(nearbyFoundGun.spot.id);
+          if (entry) refreshFoundGunVisual(entry, nearbyFoundGun.spot);
+          sfx.pickup();
+          const pt = terrainSurfacePoint(planet.terrain, nearbyFoundGun.spot.pos, 1.3);
+          particles.spawnSparkle(pt.x, pt.y, pt.z, nearbyFoundGun.spot.pos, 0xfbbf24, 8);
+          updateHud();
+        }
+      } else if (decision.action === 'exit') {
         exitCarOnSphere(player, activeCar, planet.radius);
         resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
         driving = false;
-      } else {
-        const nearby = findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius);
-        if (nearby && tryEnterCarOnSphere(player, nearby, planet.radius)) {
-          activeCar = nearby;
+        lastDrivingSwapSpotId = null;
+      } else if (decision.action === 'enter' && nearEnterableCar) {
+        if (tryEnterCarOnSphere(player, nearEnterableCar, planet.radius)) {
+          activeCar = nearEnterableCar;
           driving = true;
+          lastDrivingSwapSpotId = null;
         }
       }
     }
@@ -2603,15 +3019,41 @@ function frame(now) {
 
   const frameCmd = backend.commands();
 
-  // Contextual enter/exit button: visible on Touch when it can do something.
+  const nearbyFoundGun = menu.screen === 'playing'
+    ? findNearbyFoundGun(foundGunsState, { driving, player, car: activeCar }, { planetRadius: planet.radius })
+    : null;
+  const nearEnterableCar = Boolean(findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius));
+  const actionDecision = resolveFoundGunAction({
+    driving,
+    nearbyFoundGun,
+    shopState,
+    nearEnterableCar,
+    lastDrivingSwapSpotId,
+    backend: activeBackend,
+  });
+  if (menu.screen === 'playing') {
+    lastDrivingSwapSpotId = actionDecision.nextLastDrivingSwapSpotId;
+  }
+  const foundGunPrompt = actionDecision.prompt;
+
+  // Contextual Action button: visible on Touch when it can swap a Found Gun or enter/exit a Car.
   actionEl.style.display =
-    backend.showActionButton && (driving || Boolean(findNearestEnterableCar(player, cars, ENTER_RADIUS, planet.radius)))
+    backend.showActionButton && actionDecision.action !== 'none'
       ? 'block'
       : 'none';
-  actionEl.textContent = driving ? 'Exit' : 'Enter';
+  actionEl.textContent = actionDecision.label || (driving ? 'Exit' : 'Enter');
+
+  if (foundGunPromptEl) {
+    if (foundGunPrompt) {
+      foundGunPromptEl.hidden = false;
+      foundGunPromptEl.textContent = foundGunPrompt.text;
+    } else {
+      foundGunPromptEl.hidden = true;
+    }
+  }
 
   if (foundCarPromptEl) {
-    const nearbyPrompt = !driving && menu.screen === 'playing'
+    const nearbyPrompt = !foundGunPrompt && !driving && menu.screen === 'playing'
       ? formatNearbyCarPrompt(player, cars, { planetRadius: planet.radius })
       : null;
     if (nearbyPrompt) {
@@ -2731,9 +3173,10 @@ function frame(now) {
   scene.fog.far = horizonDist;
   updateBeaconVisibility(focus.pos, camAltitude);
 
-  // Stream terrain chunks, Towns, Roads, and Cars ahead of the active body.
+  // Stream terrain chunks, Towns, Roads, Found Guns, and Cars ahead of the active body.
   syncTerrainChunks(focus.pos, false);
   syncWorldFeatures(focus.pos);
+  syncFoundGunMeshes(focus.pos, now / 1000);
   syncCarMeshes(focus.pos);
 
   backend.preFrame();
@@ -2867,10 +3310,15 @@ window.__game = {
   get equippedGun() { return getEquippedGun(shopState); },
   get gear() { return shopState ? { ...shopState.gear } : {}; },
   get gearModifiers() { return getGearModifiers(shopState); },
-  get shopOffers() { return getShopOffers(shopState, deliveryState?.cash ?? 0); },
+  get shopOffers() { return getShopOffers(shopState, deliveryState?.cash ?? 0, { seed: planet?.seed ?? shopState?.seed ?? 0 }); },
   get garageOffers() { return getGarageOffers(activeCar, deliveryState?.cash ?? 0); },
   get repairCost() { return getRepairCost(activeCar); },
   get nearbyCarPrompt() { return formatNearbyCarPrompt(player, cars, { planetRadius: planet.radius }); },
+  get foundGuns() { return foundGunsState; },
+  get nearbyFoundGunPrompt() {
+    const nearby = findNearbyFoundGun(foundGunsState, { driving, player, car: activeCar }, { planetRadius: planet.radius });
+    return formatFoundGunPrompt(nearby, shopState, { backend: activeBackend });
+  },
   buyShopOffer: (offerKey) => purchaseShopOffer(offerKey),
   openShop: (shop = { key: 'debug:gun-shop', kind: 'gun-shop' }) => openGunShop(shop),
   closeShop: () => closeGunShop(),
@@ -2899,10 +3347,15 @@ window.__game = {
   get compass() { return latestCompass; },
   get beaconVisible() { return beaconGroup.visible; },
   get hqRestaurant() { return planet.layout?.towns?.[0]?.restaurant ?? null; },
+  get breakableProps() { return planet.layout?.breakableProps ?? []; },
+  get breakableCount() { return breakablesState ? breakablesState.props.length - breakablesState.brokenCount : 0; },
+  get brokenBreakableCount() { return breakablesState?.brokenCount ?? 0; },
   get instancedPropMeshes() {
     let n = 0;
     for (const entry of streamedTowns.values()) n += entry.instancedCount;
     for (const entry of streamedFarmhouses.values()) n += entry.instancedCount;
+    if (streamedCountrysideEntry) n += streamedCountrysideEntry.instancedCount;
+    if (streamedBreakablesEntry) n += streamedBreakablesEntry.instancedCount;
     return n;
   },
   sampleHeight: (pos) => sampleTerrainHeight(planet.terrain, pos),

@@ -211,22 +211,26 @@ describe('Targeting rules and movement speed', () => {
 
   it('moves Walker, Runner, and Brute at their specified speeds', () => {
     const target = moveOnSphere(origin, { x: 0, y: 0, z: 50 }, PLANET_RADIUS);
+    const farCarPos = moveOnSphere(origin, { x: 0, y: 0, z: -30 }, PLANET_RADIUS);
+    const wStart = moveOnSphere(origin, { x: -10, y: 0, z: 0 }, PLANET_RADIUS);
+    const rStart = origin;
+    const bStart = moveOnSphere(origin, { x: 10, y: 0, z: 0 }, PLANET_RADIUS);
     const swarm = createZombieSwarm(3);
-    const w = spawnZombie(swarm, 'walker', origin);
-    const r = spawnZombie(swarm, 'runner', origin);
-    const b = spawnZombie(swarm, 'brute', origin);
+    const w = spawnZombie(swarm, 'walker', wStart);
+    const r = spawnZombie(swarm, 'runner', rStart);
+    const b = spawnZombie(swarm, 'brute', bStart);
 
     stepZombies(swarm, 1.0, {
       driving: false,
-      car: { pos: origin, forward, vf: 0, vl: 0 },
+      car: { pos: farCarPos, forward, vf: 0, vl: 0 },
       playerPos: target,
       travelForward: forward,
       horizonDist: 100,
     });
 
-    expect(greatCircleDistance(origin, w.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.walker.speed, 1);
-    expect(greatCircleDistance(origin, r.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.runner.speed, 1);
-    expect(greatCircleDistance(origin, b.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.brute.speed, 1);
+    expect(greatCircleDistance(wStart, w.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.walker.speed, 1);
+    expect(greatCircleDistance(rStart, r.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.runner.speed, 1);
+    expect(greatCircleDistance(bStart, b.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.brute.speed, 1);
   });
 });
 
@@ -358,5 +362,61 @@ describe('Ramming, Gun kills, nearest-target rule, and Radar', () => {
     expect(aheadBlip.ny).toBeLessThan(-0.4);
     expect(rightBlip.nx).toBeGreaterThan(0.25);
     expect(rightBlip.ny).toBeCloseTo(0, 1);
+  });
+
+  it('prevents double-killing a Zombie hit by both direct shot and splash blast in the same tick and respects per-shot damage', () => {
+    const swarm = createZombieSwarm(99);
+    const z1 = spawnZombie(swarm, 'walker', moveOnSphere(origin, { x: 0, y: 0, z: 10 }, PLANET_RADIUS));
+    const z2 = spawnZombie(swarm, 'walker', moveOnSphere(origin, { x: 2, y: 0, z: 10 }, PLANET_RADIUS));
+    const z3 = spawnZombie(swarm, 'brute', moveOnSphere(origin, { x: -2, y: 0, z: 10 }, PLANET_RADIUS));
+
+    // Two Splash Launcher shots arriving in the same tick:
+    // shot A hits z1 directly (and splashes z2); shot B hits z2 directly (and splashes z1).
+    const shotA = {
+      pos: z1.pos,
+      prevPos: moveOnSphere(z1.pos, { x: 0, y: 0, z: -2 }, PLANET_RADIUS),
+      damage: 2.5,
+      splashRadius: 5.5,
+      splashDamage: 2.0,
+    };
+    const shotB = {
+      pos: z2.pos,
+      prevPos: moveOnSphere(z2.pos, { x: 0, y: 0, z: -2 }, PLANET_RADIUS),
+      damage: 2.5,
+      splashRadius: 5.5,
+      splashDamage: 2.0,
+    };
+    // A weak Dart shot in flight (damage 1) hitting the Brute in the same tick
+    const dartShot = {
+      pos: z3.pos,
+      prevPos: moveOnSphere(z3.pos, { x: 0, y: 0, z: -2 }, PLANET_RADIUS),
+      damage: 1,
+      splashRadius: 0,
+    };
+
+    const { hits, hitDetails, splashHits } = detectHitsOnSphere(
+      [shotA, shotB, dartShot],
+      swarm.zombies,
+      1.0,
+      PLANET_RADIUS,
+    );
+    expect(hits.length).toBe(3);
+    expect(hitDetails.length).toBe(3);
+    expect(splashHits.some((sh) => sh.target.id === z1.id)).toBe(true);
+    expect(splashHits.some((sh) => sh.target.id === z2.id)).toBe(true);
+
+    // Apply direct hits with per-shot damage, then splash hits in the same tick.
+    const directRes = applyGunHitsToZombies(swarm, hitDetails);
+    const splashRes = applyGunHitsToZombies(swarm, splashHits);
+    const totalKilled = [...directRes.killed, ...splashRes.killed];
+
+    // z1 and z2 each die at most once (never double-killed by splash after direct kill).
+    expect(totalKilled.filter((z) => z.id === z1.id).length).toBe(1);
+    expect(totalKilled.filter((z) => z.id === z2.id).length).toBe(1);
+    expect(swarm.killedCount).toBe(2);
+
+    // Brute took dartShot's 1 damage (not Splash Launcher's 2.5) + splash damage from z1/z2.
+    // Brute started at 12 HP: 12 - 1 (dart) - 2 (z1 splash) - 2 (z2 splash) = 7 HP.
+    expect(z3.health).toBe(7);
   });
 });

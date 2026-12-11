@@ -78,7 +78,7 @@ describe('checkpoint save and load', () => {
         perks: { gunDamage: 1 },
       },
       shop: {
-        gunIndex: 1,
+        gunId: 'repeater',
         gear: { engine: 1, tires: 0, armor: 0, cateringBag: 0 },
       },
     });
@@ -99,7 +99,7 @@ describe('checkpoint save and load', () => {
     expect(loaded.delivery.stars).toBe(3);
     expect(loaded.delivery.sequence).toBe(2);
     expect(loaded.progression.level).toBe(2);
-    expect(loaded.shop.gunIndex).toBe(1);
+    expect(loaded.shop.gunId).toBe('repeater');
 
     clearCheckpoint(storage);
     expect(hasCheckpoint(storage)).toBe(false);

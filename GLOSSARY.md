@@ -79,8 +79,12 @@ One unit of the player's health. The player loses a Heart to a **Zombie** touch 
 _Avoid_: HP, life, health point
 
 **Gun**:
-The player's weapon. The player carries the **Gun** On foot and mounts it on whatever **Car** is being driven. There is one **Gun** at a time, and the four Guns are Dart, Repeater, Scatter, and Heavy.
+The player's weapon. The player carries one **Gun** at a time **On foot** and mounts it on whatever **Car** is being driven. **Guns** can be bought at a gun **Shop** or picked up as a **Found Gun**.
 _Avoid_: weapon
+
+**Found Gun**:
+A **Gun** left sitting on the **Planet** that the player may pick up for free, swapping it for their current **Gun**.
+_Avoid_: weapon pickup, loot drop
 
 **Handbrake**:
 The control that starts a **Drift** by cutting the **Car**'s grip while it is held.

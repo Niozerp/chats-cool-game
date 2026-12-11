@@ -120,4 +120,98 @@ export function saveControlsSetting(mode, storage = globalThis.localStorage) {
   }
 }
 
+function transitionAndResetInactive(selector, nextFn, resetters) {
+  const prev = activeBackend(selector);
+  const next = nextFn();
+  if (next !== prev) {
+    resetters?.[prev]?.();
+    return { active: next, switched: true, cleared: prev };
+  }
+  return { active: next, switched: false, cleared: null };
+}
+
+/**
+ * Record real input activity and, if the active Input backend changed, reset
+ * stale state on the newly inactive backend without disturbing the active one
+ * (ticket #79).
+ * @param {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }} selector
+ * @param {'touch' | 'desktop'} kind
+ * @param {{ desktop?: Function, touch?: Function }} [resetters]
+ * @returns {{ active: 'touch' | 'desktop', switched: boolean, cleared: 'touch' | 'desktop' | null }}
+ */
+export function recordInputAndResetInactive(selector, kind, resetters = {}) {
+  return transitionAndResetInactive(selector, () => recordInput(selector, kind), resetters);
+}
+
+/**
+ * Update the Controls setting and, if the active Input backend changed, reset
+ * stale state on the newly inactive backend (ticket #79).
+ * @param {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }} selector
+ * @param {string} mode
+ * @param {{ desktop?: Function, touch?: Function }} [resetters]
+ * @returns {{ active: 'touch' | 'desktop', switched: boolean, cleared: 'touch' | 'desktop' | null }}
+ */
+export function setControlsSettingAndResetInactive(selector, mode, resetters = {}) {
+  return transitionAndResetInactive(selector, () => setControlsSetting(selector, mode), resetters);
+}
+
+/**
+ * Bind `visibilitychange` listeners on `doc` (and `target` if distinct) so
+ * `onReset` fires whenever the page becomes hidden. Returns an unbind function.
+ * @param {{ addEventListener?: Function, removeEventListener?: Function, document?: any } | null} target
+ * @param {Function} onReset
+ * @param {any} [docOverride]
+ * @returns {() => void}
+ */
+export function bindVisibilityHideReset(target, onReset, docOverride = null) {
+  const doc = docOverride ?? target?.document ?? globalThis.document ?? null;
+  const onVisibilityChange = () => {
+    if (!doc || doc.hidden !== false || doc.visibilityState === 'hidden') {
+      onReset();
+    }
+  };
+  if (doc && typeof doc.addEventListener === 'function') {
+    doc.addEventListener('visibilitychange', onVisibilityChange);
+  }
+  if (target && target !== doc && typeof target.addEventListener === 'function') {
+    target.addEventListener('visibilitychange', onVisibilityChange);
+  }
+  return () => {
+    if (doc && typeof doc.removeEventListener === 'function') {
+      doc.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (target && target !== doc && typeof target.removeEventListener === 'function') {
+      target.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+  };
+}
+
+/**
+ * Reset transient driving/touch inputs whenever the game enters or leaves
+ * active play (e.g., Shop, Perk, or Pause modals) and blur any focused modal
+ * button when returning to play so fresh inputs work immediately (ticket #79).
+ * @param {string} prevScreen
+ * @param {string} nextScreen
+ * @param {{ desktop?: Function, touch?: Function }} [resetters]
+ * @param {{ document?: { activeElement?: { blur?: Function } | null } }} [opts]
+ * @returns {{ reset: boolean, blurred: boolean }}
+ */
+export function syncInputForMenuTransition(prevScreen, nextScreen, resetters = {}, opts = {}) {
+  if (prevScreen === nextScreen) return { reset: false, blurred: false };
+  if (prevScreen !== 'playing' && nextScreen !== 'playing') {
+    return { reset: false, blurred: false };
+  }
+  resetters?.desktop?.();
+  resetters?.touch?.();
+  let blurred = false;
+  if (nextScreen === 'playing') {
+    const activeEl = opts.document?.activeElement;
+    if (activeEl && typeof activeEl.blur === 'function') {
+      activeEl.blur();
+      blurred = true;
+    }
+  }
+  return { reset: true, blurred };
+}
+
 

@@ -4,6 +4,8 @@
 import { PLANET_RADIUS } from './sphere.js';
 import { mulberry32 } from './terrain.js';
 import { CAR_VARIANTS, createCarOnSphere } from './carModel.js';
+import { resolveGunId } from './shop.js';
+import { serializeFoundGunOverrides, sanitizeFoundGunOverrides } from './foundGuns.js';
 import {
   PICKUP_RADIUS,
   DELIVERY_FOODS,
@@ -44,6 +46,8 @@ export function createCheckpointSnapshot({
   delivery,
   progression = null,
   shop = null,
+  foundGuns = null,
+  foundGunOverrides = null,
 }) {
   const cur = delivery?.current ?? null;
   return {
@@ -103,7 +107,7 @@ export function createCheckpointSnapshot({
       : null,
     shop: shop
       ? {
-          gunIndex: Math.max(0, Math.trunc(Number(shop.gunIndex) || 0)),
+          gunId: resolveGunId(shop),
           gear: {
             engine: Math.max(0, Math.trunc(Number(shop.gear?.engine) || 0)),
             tires: Math.max(0, Math.trunc(Number(shop.gear?.tires) || 0)),
@@ -112,6 +116,9 @@ export function createCheckpointSnapshot({
           },
         }
       : null,
+    foundGunOverrides: foundGuns
+      ? serializeFoundGunOverrides(foundGuns)
+      : sanitizeFoundGunOverrides(foundGunOverrides),
   };
 }
 
@@ -143,13 +150,19 @@ export function saveCheckpoint(snapshot, storage = globalThis.localStorage) {
 
 /**
  * Load and validate the saved Run checkpoint, or null when none exists.
+ * Migrates legacy numeric `shop.gunIndex` to string `shop.gunId` (ticket #81).
  */
 export function loadCheckpoint(storage = globalThis.localStorage) {
   try {
     const raw = storage?.getItem?.(CHECKPOINT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return isValidCheckpoint(parsed) ? parsed : null;
+    if (!isValidCheckpoint(parsed)) return null;
+    if (parsed.shop && typeof parsed.shop === 'object') {
+      parsed.shop.gunId = resolveGunId(parsed.shop);
+    }
+    parsed.foundGunOverrides = sanitizeFoundGunOverrides(parsed.foundGunOverrides);
+    return parsed;
   } catch {
     return null;
   }
