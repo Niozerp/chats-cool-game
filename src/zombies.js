@@ -1,0 +1,432 @@
+// Logic layer: Zombie swarm simulation, endless horizon-biased spawning,
+// targeting, ramming, Gun damage, and Radar projection (ticket #49).
+// Pure, zero three.js or DOM dependencies.
+
+import {
+  PLANET_RADIUS,
+  dot,
+  normalize,
+  localFrame,
+  rotateInTangentPlane,
+  advanceOnSphere,
+  moveOnSphere,
+  greatCircleDistance,
+  tangentDirection,
+} from './sphere.js';
+import { mulberry32 } from './terrain.js';
+
+/** Logical asset name from Kenney's Animated Characters Survivors kit. */
+export const ZOMBIE_ASSET = 'zombie-a';
+/** Maximum live Zombies on the Planet at once (mobile-first budget). */
+export const ZOMBIE_CAP = 150;
+/** Opening Run grace period in seconds before Zombies begin spawning. */
+export const GRACE_PERIOD_SECONDS = 15;
+/** Base horizon spawn waves per second right after the grace period ends. */
+export const SPAWN_RATE_BASE = 0.8;
+/** Additional spawn waves per second added per minute of Run time. */
+export const SPAWN_RATE_PER_MINUTE = 0.7;
+/** Maximum continuous spawn wave rate (waves per second). */
+export const SPAWN_RATE_MAX = 6;
+/** Run seconds required for Zombie health multiplier to double. */
+export const HEALTH_SCALE_DOUBLE_SECONDS = 180;
+/** Minimum meters past the visual horizon where new Zombies appear. */
+export const SPAWN_HORIZON_MARGIN_MIN = 8;
+/** Maximum meters past the visual horizon where new Zombies appear. */
+export const SPAWN_HORIZON_MARGIN_MAX = 28;
+/** Share of horizon spawns biased into the forward travel arc. */
+export const SPAWN_AHEAD_BIAS = 0.75;
+/** Half-angle (radians) of the forward travel spawn cone. */
+export const SPAWN_AHEAD_HALF_ANGLE = Math.PI * 0.4;
+/** Min/max Walkers spawned together when a Walker crowd arrives. */
+export const WALKER_CROWD_MIN = 3;
+export const WALKER_CROWD_MAX = 5;
+/** Distance past the horizon at which straggler Zombies recycle. */
+export const DESPAWN_HORIZON_MARGIN = 110;
+/** Range at which approaching a Customer home triggers its seeded crowd. */
+export const CUSTOMER_SEED_RADIUS = 140;
+/** Min/max Zombies seeded around each Customer's home. */
+export const CUSTOMER_CROWD_MIN = 6;
+export const CUSTOMER_CROWD_MAX = 10;
+/** Minimum Car speed (m/s) to ram-kill a Walker or Runner. */
+export const RAM_MIN_SPEED = 8;
+/** Small fractional Car speed loss per rammed Zombie. */
+export const RAM_SPEED_LOSS = 0.08;
+/** Contact radius (meters) between Car center and a rammed Zombie. */
+export const RAM_HIT_RADIUS = 2.1;
+/** Default Gun damage per projectile hit. */
+export const GUN_BASE_DAMAGE = 1;
+/** Radar detection radius around the active body, in meters. */
+export const RADAR_RANGE = 90;
+
+const SWARM_SEED_SALT = 0x51f15e1d;
+
+/**
+ * The three Zombie types (GLOSSARY.md):
+ * - Walker: slow (~2 m/s), weak, arrives in crowds, rammable.
+ * - Runner: fast (~7 m/s), fragile, rammable.
+ * - Brute: slow (~1.5 m/s), tough, cannot be rammed.
+ */
+export const ZOMBIE_TYPES = {
+  walker: {
+    type: 'walker',
+    speed: 2.0,
+    baseHealth: 2,
+    rammable: true,
+    scale: 1.0,
+    tint: 0x8fd175,
+    radarColor: '#4ade80',
+    radarRadius: 2.8,
+  },
+  runner: {
+    type: 'runner',
+    speed: 7.0,
+    baseHealth: 1,
+    rammable: true,
+    scale: 0.88,
+    tint: 0xff7a59,
+    radarColor: '#fb7185',
+    radarRadius: 2.8,
+  },
+  brute: {
+    type: 'brute',
+    speed: 1.5,
+    baseHealth: 12,
+    rammable: false,
+    scale: 1.55,
+    tint: 0x9b6bff,
+    radarColor: '#c084fc',
+    radarRadius: 4.2,
+  },
+};
+
+function offsetOnSphere(originPos, refForward, angle, dist, radius = PLANET_RADIUS) {
+  const frame = localFrame(originPos, refForward);
+  const dir = rotateInTangentPlane(frame.forward, frame.up, angle);
+  return moveOnSphere(frame.up, { x: dir.x * dist, y: dir.y * dist, z: dir.z * dist }, radius);
+}
+
+/**
+ * Create a freshly seeded Zombie swarm state for a Run.
+ * @param {number} [seed]
+ */
+export function createZombieSwarm(seed = 1) {
+  const normalizedSeed = (Math.trunc(Number(seed)) >>> 0);
+  return {
+    zombies: [],
+    runTime: 0,
+    spawnBudget: 0,
+    killedCount: 0,
+    nextId: 1,
+    seededCustomerIds: new Set(),
+    _rand: mulberry32((normalizedSeed ^ SWARM_SEED_SALT) >>> 0),
+  };
+}
+
+/**
+ * Spawn a single Zombie of `type` at unit sphere `pos`, respecting ZOMBIE_CAP.
+ * Returns the new Zombie or null when at cap.
+ * @param {ReturnType<typeof createZombieSwarm>} swarm
+ * @param {'walker' | 'runner' | 'brute'} type
+ * @param {{ x: number, y: number, z: number }} pos
+ * @param {{ forward?: { x: number, y: number, z: number }, healthScale?: number }} [opts]
+ */
+export function spawnZombie(swarm, type, pos, opts = {}) {
+  if (swarm.zombies.length >= ZOMBIE_CAP) return null;
+  const spec = ZOMBIE_TYPES[type];
+  if (!spec) throw new RangeError(`Unknown Zombie type: ${type}`);
+  const healthScale = opts.healthScale ?? 1;
+  const maxHealth = Math.max(1, Math.ceil(spec.baseHealth * healthScale));
+  const frame = localFrame(normalize(pos), opts.forward ?? null);
+  const zombie = {
+    id: swarm.nextId++,
+    type: spec.type,
+    pos: frame.up,
+    forward: frame.forward,
+    speed: spec.speed,
+    health: maxHealth,
+    maxHealth,
+    rammable: spec.rammable,
+    scale: spec.scale,
+    tint: spec.tint,
+    shamblePhase: swarm._rand() * Math.PI * 2,
+  };
+  swarm.zombies.push(zombie);
+  return zombie;
+}
+
+/**
+ * Continuous Zombie spawn rate (waves per second) at `runTime` seconds into a Run.
+ * Zero during the 15 s grace period; scales smoothly upward thereafter.
+ * @param {number} runTime seconds
+ */
+export function spawnRateForTime(runTime) {
+  if (runTime < GRACE_PERIOD_SECONDS) return 0;
+  const activeMinutes = (runTime - GRACE_PERIOD_SECONDS) / 60;
+  return Math.min(SPAWN_RATE_MAX, SPAWN_RATE_BASE + activeMinutes * SPAWN_RATE_PER_MINUTE);
+}
+
+/**
+ * Zombie health multiplier at `runTime` seconds into a Run.
+ * @param {number} runTime seconds
+ */
+export function healthScaleForTime(runTime) {
+  if (runTime <= 0) return 1;
+  return Math.pow(2, runTime / HEALTH_SCALE_DOUBLE_SECONDS);
+}
+
+function pickZombieType(rand, runTime) {
+  const minutes = Math.max(0, (runTime - GRACE_PERIOD_SECONDS) / 60);
+  const bruteChance = Math.min(0.14, 0.04 + minutes * 0.02);
+  const runnerChance = Math.min(0.32, 0.16 + minutes * 0.03);
+  const r = rand();
+  if (r < bruteChance) return 'brute';
+  if (r < bruteChance + runnerChance) return 'runner';
+  return 'walker';
+}
+
+function pickHorizonSpawnPos(originPos, travelForward, horizonDist, rand, radius = PLANET_RADIUS) {
+  const biasedAhead = rand() < SPAWN_AHEAD_BIAS;
+  const angle = biasedAhead
+    ? (rand() * 2 - 1) * SPAWN_AHEAD_HALF_ANGLE
+    : (rand() * 2 - 1) * Math.PI;
+  const dist = horizonDist + SPAWN_HORIZON_MARGIN_MIN + rand() * (SPAWN_HORIZON_MARGIN_MAX - SPAWN_HORIZON_MARGIN_MIN);
+  return offsetOnSphere(originPos, travelForward, angle, dist, radius);
+}
+
+function makeRoomForCrowd(swarm, needed, anchorPos, radius) {
+  const overflow = swarm.zombies.length + needed - ZOMBIE_CAP;
+  if (overflow <= 0) return;
+  const ranked = swarm.zombies
+    .map((z, idx) => ({ idx, dist: greatCircleDistance(anchorPos, z.pos, radius) }))
+    .sort((a, b) => b.dist - a.dist)
+    .slice(0, overflow)
+    .map((entry) => entry.idx)
+    .sort((a, b) => b - a);
+  for (const idx of ranked) {
+    swarm.zombies.splice(idx, 1);
+  }
+}
+
+/**
+ * Seed a crowd of Zombies around a Customer's home once per Customer.
+ * Recycles farthest Zombies if near ZOMBIE_CAP so every Customer gets a crowd.
+ * @param {ReturnType<typeof createZombieSwarm>} swarm
+ * @param {{ id: string, gatePos: { x: number, y: number, z: number }, doorPos?: { x: number, y: number, z: number } }} customer
+ * @param {{ radius?: number }} [opts]
+ */
+export function seedCustomerCrowd(swarm, customer, opts = {}) {
+  if (!customer || swarm.seededCustomerIds.has(customer.id)) return [];
+  const radius = opts.radius ?? PLANET_RADIUS;
+  const anchor = customer.gatePos ?? customer.doorPos;
+  if (!anchor) return [];
+  const count = CUSTOMER_CROWD_MIN + Math.floor(swarm._rand() * (CUSTOMER_CROWD_MAX - CUSTOMER_CROWD_MIN + 1));
+  makeRoomForCrowd(swarm, count, anchor, radius);
+  swarm.seededCustomerIds.add(customer.id);
+  const healthScale = healthScaleForTime(swarm.runTime);
+  const spawned = [];
+  for (let i = 0; i < count; i++) {
+    if (swarm.zombies.length >= ZOMBIE_CAP) break;
+    const angle = swarm._rand() * Math.PI * 2;
+    const dist = 4 + swarm._rand() * 14;
+    const pos = offsetOnSphere(anchor, null, angle, dist, radius);
+    const type = i === 0 && swarm._rand() < 0.35 ? 'runner' : 'walker';
+    const z = spawnZombie(swarm, type, pos, { healthScale });
+    if (z) spawned.push(z);
+  }
+  return spawned;
+}
+
+/**
+ * Resolve the active target position for Zombies:
+ * - On foot (`driving === false`): the player (empty Cars are ignored).
+ * - Inside a Car (`driving === true`): the Car.
+ * @param {{ driving: boolean, playerPos: { x: number, y: number, z: number }, carPos: { x: number, y: number, z: number } }} pose
+ */
+export function resolveZombieTarget({ driving, playerPos, carPos }) {
+  return driving ? carPos : playerPos;
+}
+
+/**
+ * Step the Zombie swarm one fixed tick.
+ * @param {ReturnType<typeof createZombieSwarm>} swarm
+ * @param {number} dt seconds
+ * @param {{
+ *   driving: boolean,
+ *   car: { pos: { x: number, y: number, z: number }, forward?: { x: number, y: number, z: number }, vf?: number, vl?: number },
+ *   playerPos: { x: number, y: number, z: number },
+ *   travelForward?: { x: number, y: number, z: number },
+ *   horizonDist?: number,
+ *   customers?: Array<{ id: string, gatePos: { x: number, y: number, z: number }, doorPos?: { x: number, y: number, z: number } }>,
+ *   radius?: number,
+ * }} ctx
+ */
+export function stepZombies(swarm, dt, ctx) {
+  const radius = ctx.radius ?? PLANET_RADIUS;
+  const horizonDist = ctx.horizonDist ?? 110;
+  const targetPos = resolveZombieTarget({
+    driving: ctx.driving,
+    playerPos: ctx.playerPos,
+    carPos: ctx.car?.pos ?? ctx.playerPos,
+  });
+  const focusPos = targetPos;
+  const travelForward = ctx.travelForward ?? ctx.car?.forward ?? localFrame(focusPos).forward;
+
+  swarm.runTime += dt;
+  const spawned = [];
+
+  // Despawn stragglers far behind the horizon so the cap stays active nearby.
+  const despawnDist = horizonDist + DESPAWN_HORIZON_MARGIN;
+  for (let i = swarm.zombies.length - 1; i >= 0; i--) {
+    if (greatCircleDistance(focusPos, swarm.zombies[i].pos, radius) > despawnDist) {
+      swarm.zombies.splice(i, 1);
+    }
+  }
+
+  // Seed nearby Customer homes once the grace period ends.
+  if (swarm.runTime >= GRACE_PERIOD_SECONDS && ctx.customers) {
+    for (const c of ctx.customers) {
+      if (swarm.seededCustomerIds.has(c.id)) continue;
+      if (greatCircleDistance(focusPos, c.gatePos, radius) <= CUSTOMER_SEED_RADIUS) {
+        spawned.push(...seedCustomerCrowd(swarm, c, { radius }));
+      }
+    }
+  }
+
+  // Endless horizon-biased spawning after the grace period.
+  // Walkers arrive in tight crowds; Runners and Brutes arrive individually.
+  const rate = spawnRateForTime(swarm.runTime);
+  if (rate > 0 && swarm.zombies.length < ZOMBIE_CAP) {
+    swarm.spawnBudget += rate * dt;
+    const healthScale = healthScaleForTime(swarm.runTime);
+    while (swarm.spawnBudget >= 1 && swarm.zombies.length < ZOMBIE_CAP) {
+      swarm.spawnBudget -= 1;
+      const anchor = pickHorizonSpawnPos(focusPos, travelForward, horizonDist, swarm._rand, radius);
+      const type = pickZombieType(swarm._rand, swarm.runTime);
+      if (type === 'walker') {
+        const crowdSize = WALKER_CROWD_MIN + Math.floor(swarm._rand() * (WALKER_CROWD_MAX - WALKER_CROWD_MIN + 1));
+        for (let i = 0; i < crowdSize && swarm.zombies.length < ZOMBIE_CAP; i++) {
+          const memberPos = i === 0
+            ? anchor
+            : offsetOnSphere(anchor, null, swarm._rand() * Math.PI * 2, 2 + swarm._rand() * 5, radius);
+          const finalPos = greatCircleDistance(focusPos, memberPos, radius) > horizonDist ? memberPos : anchor;
+          const z = spawnZombie(swarm, 'walker', finalPos, { healthScale });
+          if (z) spawned.push(z);
+        }
+      } else {
+        const z = spawnZombie(swarm, type, anchor, { healthScale });
+        if (z) spawned.push(z);
+      }
+    }
+  } else if (swarm.zombies.length >= ZOMBIE_CAP) {
+    swarm.spawnBudget = Math.min(swarm.spawnBudget, 1);
+  }
+
+  // Converge every live Zombie on the resolved target at its per-type speed.
+  for (const z of swarm.zombies) {
+    const dist = greatCircleDistance(z.pos, targetPos, radius);
+    if (dist > 0.25) {
+      const dir = tangentDirection(z.pos, targetPos);
+      if (dir) {
+        const step = Math.min(dist, z.speed * dt);
+        const moved = advanceOnSphere(
+          z.pos,
+          { x: dir.x * step, y: dir.y * step, z: dir.z * step },
+          [dir],
+          radius,
+        );
+        z.pos = moved.pos;
+        z.forward = moved.vectors[0];
+      }
+    }
+    z.shamblePhase += dt * (4 + z.speed * 1.4);
+  }
+
+  // Ramming: a Car moving above RAM_MIN_SPEED kills rammable Zombies on contact
+  // with a small speed loss, re-checking speed after each hit. Brutes survive.
+  const rammed = [];
+  if (ctx.driving && ctx.car) {
+    for (let i = swarm.zombies.length - 1; i >= 0; i--) {
+      const carSpeed = Math.hypot(ctx.car.vf ?? 0, ctx.car.vl ?? 0);
+      if (carSpeed < RAM_MIN_SPEED) break;
+      const z = swarm.zombies[i];
+      if (!z.rammable) continue;
+      if (greatCircleDistance(ctx.car.pos, z.pos, radius) <= RAM_HIT_RADIUS) {
+        swarm.zombies.splice(i, 1);
+        swarm.killedCount += 1;
+        rammed.push(z);
+        const damp = 1 - RAM_SPEED_LOSS;
+        if (typeof ctx.car.vf === 'number') ctx.car.vf *= damp;
+        if (typeof ctx.car.vl === 'number') ctx.car.vl *= damp;
+      }
+    }
+  }
+
+  return { spawned, rammed };
+}
+
+/**
+ * Apply Gun projectile hits to Zombies, removing any whose health reaches 0.
+ * @param {ReturnType<typeof createZombieSwarm>} swarm
+ * @param {Array<{ id: number, health: number }>} hitZombies
+ * @param {number} [damage]
+ * @returns {{ killed: object[] }}
+ */
+export function applyGunHitsToZombies(swarm, hitZombies, damage = GUN_BASE_DAMAGE) {
+  if (!hitZombies || hitZombies.length === 0) return { killed: [] };
+  const deadIds = new Set();
+  const killed = [];
+  for (const z of hitZombies) {
+    if (deadIds.has(z.id)) continue;
+    z.health -= damage;
+    if (z.health <= 0) {
+      deadIds.add(z.id);
+      killed.push(z);
+    }
+  }
+  if (deadIds.size > 0) {
+    for (let i = swarm.zombies.length - 1; i >= 0; i--) {
+      if (deadIds.has(swarm.zombies[i].id)) {
+        swarm.zombies.splice(i, 1);
+      }
+    }
+    swarm.killedCount += killed.length;
+  }
+  return { killed };
+}
+
+/**
+ * Project nearby Zombies onto normalized Radar ring coordinates in [-1, 1]
+ * relative to `viewForward` (nx > 0 is right, ny < 0 is ahead/top of ring).
+ * Zombies beyond `range` are omitted.
+ * @param {{ x: number, y: number, z: number }} originPos
+ * @param {{ x: number, y: number, z: number }} viewForward
+ * @param {Array<{ id: number, type: string, pos: { x: number, y: number, z: number } }>} zombies
+ * @param {{ range?: number, radius?: number }} [opts]
+ */
+export function computeRadarBlips(originPos, viewForward, zombies, opts = {}) {
+  const range = opts.range ?? RADAR_RANGE;
+  const radius = opts.radius ?? PLANET_RADIUS;
+  if (!zombies || zombies.length === 0 || range <= 0) return [];
+  const frame = localFrame(originPos, viewForward);
+  const blips = [];
+  for (const z of zombies) {
+    const distance = greatCircleDistance(originPos, z.pos, radius);
+    if (distance > range) continue;
+    const frac = distance / range;
+    const dir = tangentDirection(originPos, z.pos);
+    if (!dir) {
+      blips.push({ id: z.id, type: z.type, nx: 0, ny: 0, distance });
+      continue;
+    }
+    const rightDot = dot(dir, frame.right);
+    const forwardDot = dot(dir, frame.forward);
+    blips.push({
+      id: z.id,
+      type: z.type,
+      nx: rightDot * frac,
+      ny: -forwardDot * frac,
+      distance,
+    });
+  }
+  return blips;
+}

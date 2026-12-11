@@ -21,6 +21,7 @@ import {
   greatCircleDistance,
 } from './sphere.js';
 import { sampleTerrainHeight } from './terrain.js';
+import { groundPlayer } from './player.js';
 
 export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
 
@@ -41,6 +42,8 @@ export const DRIFT_EXIT = 0.8; // lateral m/s where grip recovers
 export const DRIFT_MIN_SPEED = 4; // m/s below which a Car cannot start a Drift
 
 export const ENTER_RADIUS = 2.5; // how close on foot to enter the car
+export const OFF_ROAD_SPEED_FACTOR = 0.7; // Off-road top speed as a share of Road top speed (ticket #45)
+export const CAR_BASE_HEALTH = 100; // Starter Car max health (ticket #50)
 const EXIT_DISTANCE = 2; // spawn distance from the car center on exit
 
 // ---- Car stat variants ----
@@ -57,6 +60,7 @@ export const BASE_CAR_STATS = {
   gripNormal: GRIP_NORMAL,
   gripDrift: GRIP_DRIFT,
   steerRate: STEER_RATE,
+  maxHealth: CAR_BASE_HEALTH,
 };
 
 /**
@@ -75,6 +79,7 @@ export const CAR_VARIANTS = {
     gripNormal: GRIP_NORMAL,
     gripDrift: GRIP_DRIFT,
     steerRate: STEER_RATE,
+    maxHealth: 80,
   },
   heavy: {
     archetype: 'heavy',
@@ -85,6 +90,7 @@ export const CAR_VARIANTS = {
     gripNormal: 6.5,
     gripDrift: 2.4,
     steerRate: 2.2,
+    maxHealth: 150,
   },
   drifty: {
     archetype: 'drifty',
@@ -95,6 +101,7 @@ export const CAR_VARIANTS = {
     gripNormal: GRIP_NORMAL,
     gripDrift: 1.1,
     steerRate: 3.0,
+    maxHealth: 90,
   },
 };
 
@@ -171,8 +178,12 @@ function stepLocalCarDynamics(vf, vl, drifting, speed, input, dt, stats) {
   const drag = (ROLL_DRAG + SPEED_DRAG * Math.abs(vf)) * dt;
   vf -= Math.sign(vf) * Math.min(Math.abs(vf), drag);
 
-  // Clamp speed limits.
-  vf = Math.max(-MAX_REVERSE, Math.min(stats.maxSpeed, vf));
+  // Clamp speed limits (smoothly decelerate if already above a lowered Off-road cap).
+  if (vf > stats.maxSpeed) {
+    vf = Math.max(stats.maxSpeed, vf - stats.brake * dt);
+  } else if (vf < -MAX_REVERSE) {
+    vf = -MAX_REVERSE;
+  }
 
   // Grip: lateral velocity decays; less grip while drifting, cut further by Handbrake.
   const handbrake = Boolean(input.handbrake);
@@ -247,14 +258,40 @@ export function exitPosition(car) {
  * @param {{ x: number, y: number, z: number }} [pos]
  * @param {{ x: number, y: number, z: number }} [forward]
  */
-export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }) {
+export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }, stats = BASE_CAR_STATS) {
   const frame = localFrame(pos, forward);
+  const maxHealth = stats?.maxHealth ?? CAR_BASE_HEALTH;
   return {
     pos: frame.up,
     forward: frame.forward,
     vf: 0,
     vl: 0,
     drifting: false,
+    health: maxHealth,
+    maxHealth,
+    wrecked: false,
+  };
+}
+
+/**
+ * Create a Found Car state on the spherical Planet with its archetype and stats (ticket #45).
+ * @param {{ id: string, archetype: string | null, pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number }, health?: number }} spec
+ */
+export function createFoundCarOnSphere(spec) {
+  const stats = (spec.archetype && CAR_VARIANTS[spec.archetype]) || BASE_CAR_STATS;
+  const base = createCarOnSphere(spec.pos, spec.forward, stats);
+  let health = base.maxHealth;
+  if (Number.isFinite(spec.health)) {
+    health = Math.max(1, Math.min(base.maxHealth, spec.health));
+  } else if (Number.isFinite(spec.healthFraction)) {
+    health = Math.max(1, Math.min(base.maxHealth, Math.round(base.maxHealth * spec.healthFraction)));
+  }
+  return {
+    ...base,
+    health,
+    id: spec.id,
+    archetype: stats.archetype,
+    stats,
   };
 }
 
@@ -266,11 +303,22 @@ export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, 
  * @param {number} dt seconds
  * @param {typeof BASE_CAR_STATS} [stats]
  * @param {number} [planetRadius]
+ * @param {object | null} [terrain]
+ * @param {{ onRoad?: boolean }} [opts]
  */
 const HILL_SLOPE_GRAVITY = 4.0; // m/s^2 gentle grade pull so hills feel tactile without stalling
 const HILL_SLOPE_STEP = 1.0; // meters ahead/behind for forward grade check
 
-export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRadius = PLANET_RADIUS, terrain = null) {
+export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRadius = PLANET_RADIUS, terrain = null, opts = {}) {
+  if (car.wrecked) {
+    car.vf = 0;
+    car.vl = 0;
+    car.drifting = false;
+    return car;
+  }
+  const effectiveStats = opts.onRoad === false
+    ? { ...stats, maxSpeed: stats.maxSpeed * OFF_ROAD_SPEED_FACTOR }
+    : stats;
   const speed = Math.hypot(car.vf, car.vl);
   const speedFactor = Math.min(speed / stats.maxSpeed, 1) * Math.sign(car.vf || 0);
 
@@ -283,7 +331,7 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
   let vl = -car.vf * sinH + car.vl * cosH;
   const rotatedForward = rotateInTangentPlane(car.forward, car.pos, dHeading);
 
-  const next = stepLocalCarDynamics(vf, vl, car.drifting, speed, input, dt, stats);
+  const next = stepLocalCarDynamics(vf, vl, car.drifting, speed, input, dt, effectiveStats);
   car.vf = next.vf;
   car.vl = next.vl;
   car.drifting = next.drifting;
@@ -303,7 +351,7 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
       z: frame.up.z - frame.forward.z * eps,
     });
     const grade = (hAhead - hBehind) / (2 * HILL_SLOPE_STEP);
-    car.vf = Math.max(-MAX_REVERSE, Math.min(stats.maxSpeed, car.vf - grade * HILL_SLOPE_GRAVITY * dt));
+    car.vf = Math.max(-MAX_REVERSE, Math.min(effectiveStats.maxSpeed, car.vf - grade * HILL_SLOPE_GRAVITY * dt));
   }
   const disp = {
     x: (frame.forward.x * car.vf - frame.right.x * car.vl) * dt,
@@ -328,6 +376,30 @@ export function nearCarOnSphere(player, car, radius = ENTER_RADIUS, planetRadius
 }
 
 /**
+ * Return the nearest Car within `radius` of the On-foot player on the sphere, or null (ticket #45).
+ * @template {{ pos: { x: number, y: number, z: number } }} T
+ * @param {{ pos: { x: number, y: number, z: number } }} player
+ * @param {T[]} cars
+ * @param {number} [radius]
+ * @param {number} [planetRadius]
+ * @returns {T | null}
+ */
+export function findNearestEnterableCar(player, cars, radius = ENTER_RADIUS, planetRadius = PLANET_RADIUS) {
+  let best = null;
+  let bestDist = radius;
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
+    if (c.wrecked) continue;
+    const d = greatCircleDistance(player.pos, c.pos, planetRadius);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/**
  * Where the player stands on the sphere when exiting the Car: EXIT_DISTANCE
  * meters to the Car's right (matching flat exitPosition at heading 0 -> -x).
  * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number } }} car
@@ -344,4 +416,35 @@ export function exitPositionOnSphere(car, planetRadius = PLANET_RADIUS) {
     },
     planetRadius,
   );
+}
+
+/**
+ * Park the Car in place on the sphere and place the player grounded On foot
+ * beside it (ticket #44).
+ * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number }, y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {number} [planetRadius]
+ */
+export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+  car.vf = 0;
+  car.vl = 0;
+  car.drifting = false;
+  player.pos = exitPositionOnSphere(car, planetRadius);
+  player.forward = localFrame(player.pos, car.forward).forward;
+  groundPlayer(player);
+}
+
+/**
+ * Enter the parked Car if the On-foot player is within ENTER_RADIUS on the
+ * sphere (ticket #44). Returns `true` when entered, `false` otherwise.
+ * @param {{ pos: { x: number, y: number, z: number }, y?: number, vy?: number, airborne?: boolean, pitch?: number }} player
+ * @param {ReturnType<typeof createCarOnSphere>} car
+ * @param {number} [planetRadius]
+ * @returns {boolean}
+ */
+export function tryEnterCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+  if (car.wrecked) return false;
+  if (!nearCarOnSphere(player, car, ENTER_RADIUS, planetRadius)) return false;
+  groundPlayer(player);
+  return true;
 }

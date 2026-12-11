@@ -1511,6 +1511,14 @@
       "scale": 1
     }
   ],
+  "animated-characters-survivors": [
+    {
+      "name": "zombie-a",
+      "path": "assets/animated-characters-survivors/zombie-a.glb",
+      "scale": 1,
+      "referenceSizeMeters": 1.8
+    }
+  ],
   "blaster-kit": [
     {
       "name": "blaster-a",

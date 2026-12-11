@@ -9,11 +9,11 @@ export const PLANET_RADIUS = 1500;
 /** Full great-circle circumference of the Planet, in meters. */
 export const PLANET_CIRCUMFERENCE = 2 * Math.PI * PLANET_RADIUS;
 
-function dot(a, b) {
+export function dot(a, b) {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-function cross(a, b) {
+export function cross(a, b) {
   return {
     x: a.y * b.z - a.z * b.y,
     y: a.z * b.x - a.x * b.z,
