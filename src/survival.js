@@ -79,7 +79,7 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
       player.hitGraceTimer = PLAYER_HIT_GRACE_SECONDS;
       const died = player.hearts <= 0;
       if (died) player.dead = true;
-      return { hit: true, died, refilled: 0 };
+      return { hit: true, died, refilled: 0, attackerType: z.type };
     }
   }
 

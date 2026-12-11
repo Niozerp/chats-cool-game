@@ -3,7 +3,7 @@
 // shell renders whatever this module decides and tests drive it headless.
 
 /**
- * @typedef {{ screen: 'title'|'playing'|'levelUp'|'shop'|'runOver' }} MenuState
+ * @typedef {{ screen: 'title'|'playing'|'paused'|'settings'|'levelUp'|'shop'|'runOver'|'spendStars', returnTo?: 'title'|'paused'|'runOver' }} MenuState
  */
 
 /**
@@ -75,5 +75,79 @@ export function openShop() {
  * @returns {MenuState}
  */
 export function closeShop() {
+  return { screen: 'playing' };
+}
+
+/**
+ * Pause freezes active play and opens the Pause menu (ticket #56).
+ * @param {MenuState} [state]
+ * @returns {MenuState}
+ */
+export function pause(state) {
+  if (state && state.screen !== 'playing') return state;
+  return { screen: 'paused' };
+}
+
+/**
+ * Resume returns from Pause to active play (ticket #56).
+ * @param {MenuState} [state]
+ * @returns {MenuState}
+ */
+export function resume(state) {
+  if (state && state.screen !== 'paused') return state;
+  return { screen: 'playing' };
+}
+
+/**
+ * Abandon Run ends the Run and opens the Run over summary (ticket #56).
+ * @returns {MenuState}
+ */
+export function abandonRun() {
+  return { screen: 'runOver' };
+}
+
+/**
+ * Open Settings from Pause or Title, remembering where to return (ticket #56).
+ * @param {MenuState} [state]
+ * @returns {MenuState}
+ */
+export function openSettings(state) {
+  const returnTo = state?.screen === 'paused' ? 'paused' : 'title';
+  return { screen: 'settings', returnTo };
+}
+
+/**
+ * Close Settings and return to the screen that opened it (ticket #56).
+ * @param {MenuState} [state]
+ * @returns {MenuState}
+ */
+export function closeSettings(state) {
+  return { screen: state?.returnTo === 'paused' ? 'paused' : 'title' };
+}
+
+/**
+ * Opening the Spend Stars screen from the Run over or title screen (ticket #54).
+ * @param {MenuState} [state]
+ * @returns {MenuState & { returnTo: 'runOver' | 'title' }}
+ */
+export function openSpendStars(state) {
+  const returnTo = state?.screen === 'runOver' ? 'runOver' : 'title';
+  return { screen: 'spendStars', returnTo };
+}
+
+/**
+ * Leaving the Spend Stars screen returns to the screen that opened it (ticket #54).
+ * @param {MenuState} [state]
+ * @returns {MenuState}
+ */
+export function closeSpendStars(state) {
+  return { screen: state?.returnTo === 'runOver' ? 'runOver' : 'title' };
+}
+
+/**
+ * Resuming a saved Run checkpoint from the title screen (ticket #55).
+ * @returns {MenuState}
+ */
+export function resumeRun() {
   return { screen: 'playing' };
 }
