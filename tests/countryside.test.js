@@ -46,14 +46,11 @@ describe('Countryside world dressing (ticket #80)', () => {
     // Different Seeds produce distinct countryside placements.
     expect(layoutA.countrysideClusters[0].center).not.toEqual(layoutC.countrysideClusters[0].center);
 
-    const groves = layoutA.countrysideClusters.filter((c) => c.kind === 'grove');
-    const outcrops = layoutA.countrysideClusters.filter((c) => c.kind === 'rock-outcrop');
     const landmarks = layoutA.countrysideClusters.filter((c) => c.kind === 'landmark');
 
-    expect(groves.length).toBeGreaterThanOrEqual(30);
-    expect(outcrops.length).toBeGreaterThanOrEqual(15);
     expect(landmarks.length).toBeGreaterThanOrEqual(12);
     expect(layoutA.countrysideLandmarks).toEqual(landmarks);
+    expect(layoutA.countrysideClusters).toEqual(landmarks);
 
     // Every cluster and prop has unit sphere position and tangent forward vector.
     for (const cluster of layoutA.countrysideClusters) {
@@ -117,7 +114,7 @@ describe('Countryside world dressing (ticket #80)', () => {
       const terrain = createTerrain(seed);
       const layout = generatePlanetLayout(seed, terrain, PLANET_RADIUS);
       const allProps = layout.countrysideClusters.flatMap((c) => c.props);
-      expect(allProps.length).toBeGreaterThan(150);
+      expect(allProps.length).toBeGreaterThan(30);
 
       for (const prop of allProps) {
         // Clear of every inter-Town Road.
@@ -181,18 +178,14 @@ describe('Countryside world dressing (ticket #80)', () => {
     }
   });
 
-  it('registers large countryside props as solid colliders for both the Car and Zombies', () => {
+  it('registers roadside landmark props as solid colliders for both the Car and Zombies', () => {
     const terrain = createTerrain(8042);
     const layout = generatePlanetLayout(8042, terrain, PLANET_RADIUS);
 
-    const treeProp = layout.solidProps.find((p) => p.kind === 'tree');
-    const rockProp = layout.solidProps.find((p) => p.kind === 'rock');
-    const structProp = layout.solidProps.find((p) => p.kind === 'structure');
-    expect(treeProp).toBeDefined();
-    expect(rockProp).toBeDefined();
-    expect(structProp).toBeDefined();
+    const structProps = layout.solidProps.filter((p) => p.kind === 'structure');
+    expect(structProps.length).toBeGreaterThanOrEqual(10);
 
-    for (const prop of [treeProp, rockProp, structProp]) {
+    for (const prop of structProps.slice(0, 3)) {
       expect(prop.solid).toBe(true);
       expect(prop.radius).toBeGreaterThan(0);
 

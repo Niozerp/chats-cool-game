@@ -137,7 +137,6 @@ const COUNTRYSIDE_PROP_SPECS = {
 const COUNTRYSIDE_SEED_SALT = 0x6b43a9d1;
 const BREAKABLES_SEED_SALT = 0x7c29f15b;
 const FOUND_GUN_SEED_SALT = 0x3a91e5c7;
-const COUNTRYSIDE_OFFROAD_CANDIDATES = 136;
 const COUNTRYSIDE_ROAD_MARGIN = 3.5; // meters beyond ROAD_WIDTH/2 + prop.radius
 const COUNTRYSIDE_TOWN_MARGIN = 14; // meters beyond town.padRadius + prop.radius
 const COUNTRYSIDE_FARM_MARGIN = 14; // meters beyond farm.padRadius + prop.radius
@@ -1015,108 +1014,8 @@ function buildCountrysideClusters(towns, roads, farmhouses, foundCars, rand, rad
     }
   }
 
-  // 2. Off-road wooded groves and rocky outcrops distributed across the sphere.
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  const spinAngle = rand() * Math.PI * 2;
-  const tiltAxis = normalize({ x: rand() - 0.5, y: rand() - 0.5, z: rand() - 0.5 });
-  const tiltAngle = rand() * Math.PI * 2;
-  const north = { x: 0, y: 1, z: 0 };
-
-  const grovePalettes = [
-    ['tree-large', 'tree-small', 'tree', 'tree-pine'],
-    ['tree-pine', 'tree', 'treeSmall'],
-    ['treeLarge', 'treeSmall', 'tree-pine'],
-  ];
-
-  for (let i = 0; i < COUNTRYSIDE_OFFROAD_CANDIDATES; i++) {
-    const y = 1 - (2 * i + 1) / COUNTRYSIDE_OFFROAD_CANDIDATES;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = golden * i;
-    let pt = normalize({ x: Math.cos(theta) * r, y, z: Math.sin(theta) * r });
-    pt = rotateAroundAxis(pt, north, spinAngle);
-    pt = normalize(rotateAroundAxis(pt, tiltAxis, tiltAngle));
-
-    const baseFrame = localFrame(pt);
-    const jAngle = rand() * Math.PI * 2;
-    const jDist = rand() * 55;
-    const center = moveOnSphere(
-      pt,
-      {
-        x: (baseFrame.forward.x * Math.cos(jAngle) + baseFrame.right.x * Math.sin(jAngle)) * jDist,
-        y: (baseFrame.forward.y * Math.cos(jAngle) + baseFrame.right.y * Math.sin(jAngle)) * jDist,
-        z: (baseFrame.forward.z * Math.cos(jAngle) + baseFrame.right.z * Math.sin(jAngle)) * jDist,
-      },
-      radius,
-    );
-
-    const isGrove = rand() < 0.65;
-    const clusterKind = isGrove ? 'grove' : 'rock-outcrop';
-    const clusterRadius = isGrove ? (15 + rand() * 7) : (10 + rand() * 5);
-
-    if (!isClusterClearOfClusters(center, clusterRadius)) continue;
-    // Quick center-level broadphase against Roads and Towns before generating props.
-    if (minDistToRoads(center, roads, radius) < ROAD_WIDTH * 0.5 + clusterRadius + COUNTRYSIDE_ROAD_MARGIN) continue;
-    let nearTown = false;
-    for (let tIdx = 0; tIdx < towns.length; tIdx++) {
-      if (greatCircleDistance(center, towns[tIdx].center, radius) < towns[tIdx].padRadius + clusterRadius + COUNTRYSIDE_TOWN_MARGIN) {
-        nearTown = true;
-        break;
-      }
-    }
-    if (nearTown) continue;
-
-    const cFrame = localFrame(center, rotateInTangentPlane(baseFrame.forward, baseFrame.up, rand() * Math.PI * 2));
-    const desiredCount = isGrove ? (5 + Math.floor(rand() * 5)) : (4 + Math.floor(rand() * 4));
-    const minIntraSpacing = isGrove ? 5.5 : 4.0;
-    const palette = isGrove
-      ? grovePalettes[Math.floor(rand() * grovePalettes.length)]
-      : COUNTRYSIDE_PROP_ASSETS.rocks;
-    const clusterId = `countryside-${clusterKind}-${nextClusterId}`;
-    const props = [];
-
-    for (let attempt = 0; attempt < desiredCount * 4 && props.length < desiredCount; attempt++) {
-      const ang = rand() * Math.PI * 2;
-      const dist = Math.sqrt(rand()) * (clusterRadius - 2);
-      const lx = Math.cos(ang) * dist;
-      const lz = Math.sin(ang) * dist;
-      const asset = palette[Math.floor(rand() * palette.length)];
-      const spec = COUNTRYSIDE_PROP_SPECS[asset];
-      const scaleJitter = isGrove ? (0.9 + rand() * 0.25) : (0.85 + rand() * 0.35);
-      const propRadius = spec.radius * scaleJitter;
-      const pose = placeInTown(center, cFrame, lx, lz, rand() * Math.PI * 2, radius);
-
-      if (!isCountrysidePropClear(pose.pos, propRadius, towns, roads, farmhouses, foundCars, radius)) {
-        continue;
-      }
-      let overlapsSibling = false;
-      for (let s = 0; s < props.length; s++) {
-        if (greatCircleDistance(pose.pos, props[s].pos, radius) < Math.max(minIntraSpacing, propRadius + props[s].radius + 1.2)) {
-          overlapsSibling = true;
-          break;
-        }
-      }
-      if (overlapsSibling) continue;
-
-      props.push(makeCountrysideProp(`cs-prop-${nextPropId++}`, clusterId, asset, pose.pos, pose.forward, scaleJitter));
-    }
-
-    if (props.length < 3) continue;
-
-    const cluster = {
-      id: clusterId,
-      kind: clusterKind,
-      center,
-      forward: cFrame.forward,
-      radius: Number(clusterRadius.toFixed(2)),
-      props,
-    };
-    nextClusterId++;
-    clusters.push(cluster);
-    for (const p of props) {
-      if (p.solid) solidProps.push(p);
-    }
-  }
-
+  // Off-road Biome groves, outcrops, and clutter are generated deterministically
+  // per chunk via src/chunkProps.js + src/chunkPropStream.js (ADR-0006, ticket #89).
   return { clusters, landmarks, solidProps };
 }
 
@@ -1210,13 +1109,6 @@ function buildBreakableProps(clusters, towns, roads, farmhouses, foundCars, rand
     ],
   ];
 
-  const offroadPool = [
-    ...BREAKABLE_PROP_ASSETS.crates,
-    ...BREAKABLE_PROP_ASSETS.crates,
-    ...BREAKABLE_PROP_ASSETS.cones,
-    ...BREAKABLE_PROP_ASSETS.barriers,
-  ];
-
   for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
     const cluster = clusters[cIdx];
     const clusterBreakables = [];
@@ -1233,24 +1125,6 @@ function buildBreakableProps(clusters, towns, roads, farmhouses, foundCars, rand
           continue;
         }
         const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, slot.asset, pose.pos, pose.forward);
-        clusterBreakables.push(prop);
-        allBreakables.push(prop);
-      }
-    } else if (rand() < 0.55) {
-      // Scatter 1-3 breakable props near the edge of Off-road groves and rock outcrops.
-      const desired = 1 + Math.floor(rand() * 3);
-      for (let attempt = 0; attempt < desired * 5 && clusterBreakables.length < desired; attempt++) {
-        const ang = rand() * Math.PI * 2;
-        const dist = cluster.radius + 1.5 + rand() * 3.5;
-        const lx = Math.cos(ang) * dist;
-        const lz = Math.sin(ang) * dist;
-        const asset = pickAsset(offroadPool);
-        const spec = BREAKABLE_PROP_SPECS[asset];
-        const pose = placeInTown(cluster.center, frame, lx, lz, rand() * Math.PI * 2, radius);
-        if (!isBreakablePropClear(pose.pos, spec.radius, cluster.props, clusterBreakables, towns, roads, farmhouses, foundCars, radius)) {
-          continue;
-        }
-        const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, asset, pose.pos, pose.forward);
         clusterBreakables.push(prop);
         allBreakables.push(prop);
       }

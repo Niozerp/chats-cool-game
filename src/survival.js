@@ -10,6 +10,7 @@ import {
   tangentDirection,
 } from './sphere.js';
 import { exitCarOnSphere, slideCarVelocityAlongNormal } from './carModel.js';
+import { queryChunkSolidObstacles } from './chunkPropStream.js';
 
 /** Contact radius (meters) for a Zombie hitting the player On foot. */
 export const PLAYER_HIT_RADIUS = 1.1;
@@ -231,7 +232,7 @@ export function querySolidObstacles(
     if (!items) return;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      if (!item || !item.pos || typeof item.radius !== 'number') continue;
+      if (!item || !item.pos || typeof item.radius !== 'number' || item.solid === false) continue;
       const kind = item.kind ?? 'prop';
       if (withinChordDistance(pos, item.pos, maxDist + item.radius, planetRadius)) {
         results.push(item.kind ? item : { pos: item.pos, radius: item.radius, kind });
@@ -259,6 +260,18 @@ export function querySolidObstacles(
     }
 
     pushCustomList(layout.solidProps);
+
+    if (layout.chunkPropStream) {
+      const chunkSolids = queryChunkSolidObstacles(
+        layout.chunkPropStream,
+        pos,
+        maxDist,
+        planetRadius,
+      );
+      for (let i = 0; i < chunkSolids.length; i++) {
+        results.push(chunkSolids[i]);
+      }
+    }
   }
 
   pushCustomList(extraObstacles);
