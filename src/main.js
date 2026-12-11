@@ -63,6 +63,16 @@ import {
   compassScreenPosition,
   isBeaconVisibleOverHorizon,
 } from './navigation.js';
+import {
+  ZOMBIE_ASSET,
+  ZOMBIE_CAP,
+  RADAR_RANGE,
+  createZombieSwarm,
+  spawnZombie,
+  stepZombies,
+  applyGunHitsToZombies,
+  computeRadarBlips,
+} from './zombies.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
@@ -659,34 +669,12 @@ if (aimZoneEl) {
   });
 }
 
-// The always-live gun (ticket #4).
+// The always-live gun (ticket #4) and Zombie swarm (ticket #49).
 const gun = createGunState();
 const shots = [];
 const shotMeshes = new Map(); // projectile -> bolt mesh
-// Placeholder targets on the Planet around the start until Zombies exist.
-let liveTargets = planet.targets;
-const targetGroup = new THREE.Group();
-{
-  const postGeo = new THREE.CylinderGeometry(0.45, 0.55, 1.5, 10);
-  const postMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.85, metalness: 0 });
-  const capGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.22, 10);
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, metalness: 0 });
-  for (const t of planet.targets) {
-    const holder = new THREE.Group();
-    const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(0, 0.75, 0);
-    post.castShadow = false;
-    post.receiveShadow = true;
-    const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.set(0, 1.6, 0);
-    cap.castShadow = false;
-    holder.add(post, cap);
-    const frame = localFrame(t.pos);
-    orientOnTerrain(holder, t.pos, frame.forward, 0, false);
-    targetGroup.add(holder);
-  }
-}
-scene.add(targetGroup);
+let zombieSwarm = createZombieSwarm(planet.seed);
+let liveTargets = zombieSwarm.zombies;
 const reticleEl = document.getElementById('reticle');
 // Blaster bolt (ticket #28): an elongated energy bolt aligned along its
 // travel direction, sized to read as a blaster shot at mobile scale. One
@@ -735,8 +723,56 @@ const starsReadoutEl = document.getElementById('stars-readout');
 const compassHudEl = document.getElementById('compass-hud');
 const compassArrowEl = document.getElementById('compass-arrow');
 const compassDistEl = document.getElementById('compass-dist');
+const radarCanvasEl = document.getElementById('radar-canvas');
+const radarCtx = radarCanvasEl ? radarCanvasEl.getContext('2d') : null;
 let deliveryState = null;
 let latestCompass = null;
+let latestRadarBlips = [];
+
+const RADAR_COLORS = {
+  walker: '#4ade80',
+  runner: '#fb7185',
+  brute: '#c084fc',
+};
+
+function renderRadar(blips) {
+  if (!radarCtx || !radarCanvasEl) return;
+  const w = radarCanvasEl.width;
+  const h = radarCanvasEl.height;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const r = Math.min(cx, cy) - 6;
+  radarCtx.clearRect(0, 0, w, h);
+  // Subtle inner range ring and crosshair.
+  radarCtx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  radarCtx.lineWidth = 1;
+  radarCtx.beginPath();
+  radarCtx.arc(cx, cy, r * 0.5, 0, Math.PI * 2);
+  radarCtx.stroke();
+  radarCtx.beginPath();
+  radarCtx.moveTo(cx - r, cy);
+  radarCtx.lineTo(cx + r, cy);
+  radarCtx.moveTo(cx, cy - r);
+  radarCtx.lineTo(cx, cy + r);
+  radarCtx.stroke();
+  // Blips for nearby Zombies.
+  for (const b of blips) {
+    const bx = cx + b.nx * r;
+    const by = cy + b.ny * r;
+    radarCtx.fillStyle = RADAR_COLORS[b.type] ?? '#f87171';
+    radarCtx.beginPath();
+    radarCtx.arc(bx, by, b.type === 'brute' ? 4.2 : 2.8, 0, Math.PI * 2);
+    radarCtx.fill();
+  }
+  // Center player chevron pointing forward (up).
+  radarCtx.fillStyle = '#ffffff';
+  radarCtx.beginPath();
+  radarCtx.moveTo(cx, cy - 5);
+  radarCtx.lineTo(cx + 4, cy + 4);
+  radarCtx.lineTo(cx - 4, cy + 4);
+  radarCtx.closePath();
+  radarCtx.fill();
+}
 
 function updateHud() {
   const activePos = driving ? activeCar.pos : player.pos;
@@ -787,6 +823,11 @@ function updateHud() {
   } else {
     latestCompass = null;
   }
+  latestRadarBlips = computeRadarBlips(activePos, viewForward, zombieSwarm.zombies, {
+    range: RADAR_RANGE,
+    radius: planet.radius,
+  });
+  renderRadar(latestRadarBlips);
 }
 
 const loader = new GLTFLoader();
@@ -1332,17 +1373,70 @@ function cacheCarModel(name, gltf, scale) {
   syncCarMeshes(driving ? activeCar.pos : player.pos);
 }
 
+// Single InstancedMesh for the entire Zombie swarm (ticket #49): one draw call
+// for all 150 Zombies, no shadows, per-instance scale and tint, cheap shamble.
+let zombieMesh = null;
+let zombieBaseScale = 1;
+const _zDummy = new THREE.Object3D();
+const _zShambleQ = new THREE.Quaternion();
+const _zShambleEuler = new THREE.Euler();
+const _zColor = new THREE.Color();
+
+function updateZombieMesh() {
+  if (!zombieMesh) return;
+  const list = zombieSwarm.zombies;
+  const count = Math.min(list.length, ZOMBIE_CAP);
+  for (let i = 0; i < count; i++) {
+    const z = list[i];
+    const bob = Math.abs(Math.sin(z.shamblePhase)) * 0.14 * z.scale;
+    orientOnTerrain(_zDummy, z.pos, z.forward, bob, false);
+    _zShambleEuler.set(0.12, 0, Math.sin(z.shamblePhase) * 0.14);
+    _zShambleQ.setFromEuler(_zShambleEuler);
+    _zDummy.quaternion.multiply(_zShambleQ);
+    _zDummy.scale.setScalar(z.scale * zombieBaseScale);
+    _zDummy.updateMatrix();
+    zombieMesh.setMatrixAt(i, _zDummy.matrix);
+    zombieMesh.setColorAt(i, _zColor.setHex(z.tint));
+  }
+  zombieMesh.count = count;
+  zombieMesh.instanceMatrix.needsUpdate = true;
+  if (zombieMesh.instanceColor) zombieMesh.instanceColor.needsUpdate = true;
+}
+
+loadScaled(ZOMBIE_ASSET, (gltf, scale) => {
+  repairMaterials(gltf.scene);
+  const tpl = extractMergedTemplate(gltf.scene, scale);
+  if (!tpl) return;
+  zombieBaseScale = tpl.scale;
+  const mat = tpl.material.clone();
+  mat.color.setHex(0xffffff);
+  const imesh = new THREE.InstancedMesh(tpl.geometry, mat, ZOMBIE_CAP);
+  imesh.castShadow = false;
+  imesh.receiveShadow = false;
+  imesh.frustumCulled = false;
+  // Pre-allocate instanceColor buffer for all ZOMBIE_CAP slots.
+  for (let i = 0; i < ZOMBIE_CAP; i++) {
+    imesh.setColorAt(i, _zColor.setHex(0xffffff));
+  }
+  imesh.count = 0;
+  imesh.instanceMatrix.needsUpdate = true;
+  if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
+  scene.add(imesh);
+  zombieMesh = imesh;
+  updateZombieMesh();
+}, `failed to load ${ZOMBIE_ASSET}:`);
+
 // Reset the seeded hilly Planet and build the initial chunk ring (tickets #43, #45).
 function applyPlanet() {
   scene.background = new THREE.Color(PLANET_SKY_COLOR);
-  liveTargets = planet.targets;
+  zombieSwarm = createZombieSwarm(planet.seed);
+  liveTargets = zombieSwarm.zombies;
+  for (const mesh of shotMeshes.values()) scene.remove(mesh);
+  shotMeshes.clear();
+  shots.length = 0;
   clearTerrainChunks();
   clearWorldFeatures();
   clearCarMeshes();
-  for (let i = 0; i < targetGroup.children.length && i < planet.targets.length; i++) {
-    const t = planet.targets[i];
-    orientOnTerrain(targetGroup.children[i], t.pos, localFrame(t.pos).forward, 0, false);
-  }
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   deliveryState = createDeliveryState(planet.layout, planet.seed);
   syncDeliveryMarkers();
@@ -1350,6 +1444,7 @@ function applyPlanet() {
   syncTerrainChunks(planet.carSpawn.pos, true);
   syncWorldFeatures(planet.carSpawn.pos);
   syncCarMeshes(planet.carSpawn.pos);
+  updateZombieMesh();
   updateHud();
 }
 
@@ -1494,11 +1589,35 @@ function frame(now) {
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
+        const { killed } = applyGunHitsToZombies(zombieSwarm, hits);
         for (const hit of hits) {
           const hpt = terrainSurfacePoint(planet.terrain, hit.pos, MUZZLE_HEIGHT);
           particles.spawnSmoke(hpt.x, hpt.y, hpt.z, hit.pos);
           sfx.hit();
         }
+        if (killed.length > 0 && deliveryState) {
+          for (const z of killed) deliveryState.xp += z.xp;
+        }
+      }
+    }
+
+    // Zombie swarm: endless horizon-biased spawning, Customer crowds, pursuit, ramming (ticket #49).
+    const travelForward = driving ? activeCar.forward : player.forward;
+    const zombieEvents = stepZombies(zombieSwarm, FIXED_DT, {
+      driving,
+      car: activeCar,
+      playerPos: player.pos,
+      travelForward,
+      horizonDist: scene.fog.far,
+      customers: planet.layout?.customers,
+      radius: planet.radius,
+    });
+    if (zombieEvents.rammed.length > 0) {
+      for (const z of zombieEvents.rammed) {
+        const zpt = terrainSurfacePoint(planet.terrain, z.pos, 0.9);
+        particles.spawnSmoke(zpt.x, zpt.y, zpt.z, z.pos);
+        sfx.hit();
+        if (deliveryState) deliveryState.xp += z.xp;
       }
     }
 
@@ -1695,6 +1814,7 @@ function frame(now) {
     orientOnTerrain(mesh, shot.pos, shot.dir, MUZZLE_HEIGHT, false);
   }
 
+  updateZombieMesh();
   updateHud();
 
   updateShadowRig(focus);
@@ -1720,6 +1840,13 @@ window.__game = {
   get controlsSetting() { return inputSelector.setting; },
   setControlsSetting: applyControlsSetting,
   get targets() { return liveTargets; },
+  get zombies() { return zombieSwarm.zombies; },
+  get zombieCount() { return zombieSwarm.zombies.length; },
+  get zombiesKilled() { return zombieSwarm.killedCount; },
+  get runTime() { return zombieSwarm.runTime; },
+  get radarBlips() { return latestRadarBlips; },
+  get zombieMeshCount() { return zombieMesh ? zombieMesh.count : 0; },
+  spawnZombie: (type, pos, opts) => spawnZombie(zombieSwarm, type, pos, opts),
   get carGunYawOffset() { return carGunYawOffset; },
   get viewForward() { return viewForward; },
   get horizonDistance() { return scene.fog.far; },
