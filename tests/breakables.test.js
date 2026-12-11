@@ -223,13 +223,10 @@ describe('Breakable props logic (ticket #82)', () => {
     expect(kinds.has('crate')).toBe(true);
     expect(kinds.has('barrier')).toBe(true);
 
-    // Roadside landmarks and countryside clusters both carry breakables.
+    // Roadside landmarks carry breakables (off-road breakables now stream per chunk via #89).
     const landmarkBreakables = layoutA.countrysideLandmarks.flatMap((c) => c.breakables ?? []);
-    const offroadBreakables = layoutA.countrysideClusters
-      .filter((c) => c.kind !== 'landmark')
-      .flatMap((c) => c.breakables ?? []);
     expect(landmarkBreakables.length).toBeGreaterThanOrEqual(20);
-    expect(offroadBreakables.length).toBeGreaterThanOrEqual(15);
+    expect(layoutA.breakableProps).toEqual(landmarkBreakables);
 
     // Completely distinct from solidProps (IDs and solid flag) and clear of Roads/Towns/Found Cars.
     const solidIds = new Set(layoutA.solidProps.map((p) => p.id));

@@ -7,6 +7,7 @@ import {
   updateChunkRing,
   chunkCenter,
   chunkId,
+  chunkPointAt,
   buildChunkGeometryData,
   TERRAIN_HILL_AMPLITUDE,
   CHUNK_SIZE,
@@ -14,6 +15,7 @@ import {
   CHUNK_LOAD_RADIUS,
   CHUNK_DROP_RADIUS,
 } from '../src/terrain.js';
+import { sampleBiome, sampleBiomeGroundColor } from '../src/biomes.js';
 import { PLANET_RADIUS, localFrame, moveOnSphere, greatCircleDistance, horizonDistance } from '../src/sphere.js';
 
 function sampleSpherePoints(count) {
@@ -196,5 +198,56 @@ describe('Flattened Town pads on terrain (ticket #45)', () => {
     // Outside blendRadius the terrain matches the unflattened height.
     const far = moveOnSphere(center, { x: 200, y: 0, z: 0 }, PLANET_RADIUS);
     expect(sampleTerrainHeight(terrain, far)).toBeCloseTo(sampleTerrainHeight(raw, far), 6);
+  });
+});
+
+describe('Biome vertex coloring on terrain chunks (ticket #88)', () => {
+  it('writes smooth Biome ground vertex colors that match seamlessly across shared chunk edges', () => {
+    const terrain = createTerrain(2026);
+    const segs = 4;
+    const left = buildChunkGeometryData(terrain, chunkId(2, 4, 4), { segments: segs });
+    const right = buildChunkGeometryData(terrain, chunkId(2, 5, 4), { segments: segs });
+    const stride = segs + 1;
+
+    // Shared edge vertex colors match seamlessly between adjacent chunks.
+    for (let r = 0; r <= segs; r++) {
+      const li = (r * stride + segs) * 3;
+      const ri = (r * stride + 0) * 3;
+      expect(left.colors[li]).toBeCloseTo(right.colors[ri], 5);
+      expect(left.colors[li + 1]).toBeCloseTo(right.colors[ri + 1], 5);
+      expect(left.colors[li + 2]).toBeCloseTo(right.colors[ri + 2], 5);
+    }
+
+    // Center vertex color reflects the Biome ground color at chunkCenter, not uniform > 0.78 white.
+    const centerDir = chunkPointAt(chunkId(2, 4, 4), 0.5, 0.5);
+    const centerExpected = chunkCenter(chunkId(2, 4, 4));
+    expect(centerDir.x).toBeCloseTo(centerExpected.x, 6);
+    expect(centerDir.y).toBeCloseTo(centerExpected.y, 6);
+    expect(centerDir.z).toBeCloseTo(centerExpected.z, 6);
+
+    const h = sampleTerrainHeight(terrain, centerDir);
+    const expectedRgb = sampleBiomeGroundColor(terrain.seed, centerDir, h, terrain.amplitude);
+    const midIdx = (2 * stride + 2) * 3;
+    expect(left.colors[midIdx]).toBeCloseTo(expectedRgb.r, 5);
+    expect(left.colors[midIdx + 1]).toBeCloseTo(expectedRgb.g, 5);
+    expect(left.colors[midIdx + 2]).toBeCloseTo(expectedRgb.b, 5);
+
+    // Chunks in different Biomes produce distinct average vertex colors.
+    const colorByBiome = new Map();
+    for (let ix = 0; ix < CHUNKS_PER_FACE && colorByBiome.size < 5; ix++) {
+      for (let iy = 0; iy < CHUNKS_PER_FACE && colorByBiome.size < 5; iy++) {
+        const id = chunkId(0, ix, iy);
+        const b = sampleBiome(terrain.seed, chunkCenter(id)).primary;
+        if (colorByBiome.has(b)) continue;
+        const geo = buildChunkGeometryData(terrain, id, { segments: 2 });
+        const ci = (1 * 3 + 1) * 3;
+        colorByBiome.set(b, [geo.colors[ci], geo.colors[ci + 1], geo.colors[ci + 2]]);
+      }
+    }
+    expect(colorByBiome.size).toBe(5);
+    const pine = colorByBiome.get('pine-forest');
+    const rocky = colorByBiome.get('rocky-highlands');
+    const diff = Math.hypot(pine[0] - rocky[0], pine[1] - rocky[1], pine[2] - rocky[2]);
+    expect(diff).toBeGreaterThan(0.12);
   });
 });

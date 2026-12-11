@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectUsedAssetNames } from '../scripts/standaloneAssets.mjs';
+import { BIOME_ASSETS, DRESSING_ASSETS } from '../src/biomeAssets.js';
 import { BREAKABLE_PROP_ASSETS } from '../src/breakables.js';
 import { CAR_MODELS } from '../src/carModels.js';
 import { FOUND_GUN_PEDESTAL_ASSET } from '../src/foundGuns.js';
@@ -28,7 +29,7 @@ function flattenStrings(value, out = []) {
 }
 
 describe('standalone asset bundling', () => {
-  it('embeds every asset referenced by Guns, Cars, Towns, Countryside, Breakables, and Found Guns', () => {
+  it('embeds every asset referenced by Guns, Cars, Towns, Countryside, Breakables, Found Guns, and Biomes', () => {
     const used = collectUsedAssetNames(join(ROOT, 'src'), MANIFEST);
     const required = new Set([
       ...GUN_CATALOG.map((g) => g.asset),
@@ -36,6 +37,10 @@ describe('standalone asset bundling', () => {
       ...flattenStrings(TOWN_BUILDING_ASSETS),
       ...flattenStrings(COUNTRYSIDE_PROP_ASSETS),
       ...flattenStrings(BREAKABLE_PROP_ASSETS),
+      ...flattenStrings(
+        Object.values(BIOME_ASSETS).map((b) => [b.solid, b.breakables, b.clutter]),
+      ),
+      ...flattenStrings(DRESSING_ASSETS),
       FOUND_GUN_PEDESTAL_ASSET,
     ]);
 

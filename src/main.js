@@ -99,8 +99,16 @@ import {
   ALL_BREAKABLE_ASSETS,
   createBreakablesState,
   isBreakableBroken,
+  countActiveBreakables,
   resolveCarBreakableCollisions,
 } from './breakables.js';
+import { getAllBiomeAssetKeys } from './biomeAssets.js';
+import {
+  createChunkPropStream,
+  syncChunkPropStream,
+  collectActiveChunkProps,
+  clearChunkPropStream,
+} from './chunkPropStream.js';
 import {
   COIN_ASSET,
   COIN_MAX_COUNT,
@@ -572,10 +580,11 @@ addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 addEventListener('keydown', () => sfx.unlock(), { once: true });
 renderMenu();
 
-// The Planet's palette: daytime sky over grass. Fog ends at the geometric
-// horizon (updated each frame from camera altitude and Planet radius).
+// The Planet's palette: daytime sky over neutral triplanar ground detail
+// (multiplied by per-vertex Biome colors from src/terrain.js). Fog ends at
+// the geometric horizon (updated each frame from camera altitude and Planet radius).
 const PLANET_SKY_COLOR = 0x87ceeb;
-const PLANET_GROUND_COLOR = '#7aa35c';
+const PLANET_GROUND_COLOR = '#e8e8e8';
 const INITIAL_CAMERA_ALTITUDE = 8;
 const INITIAL_HORIZON = horizonDistance(INITIAL_CAMERA_ALTITUDE, planet.radius);
 const scene = new THREE.Scene();
@@ -1401,9 +1410,13 @@ scene.add(worldFeaturesGroup);
 const streamedRoads = new Map(); // roadId -> THREE.Mesh
 const streamedTowns = new Map(); // townId -> { group, instancedCount }
 const streamedFarmhouses = new Map(); // customerId -> { group, instancedCount }
-const activeCountrysideIds = new Set(); // clusterId currently in streamed countryside batch
-let streamedCountrysideEntry = null; // { group, instancedCount } | null
-let streamedBreakablesEntry = null; // { group, instancedCount } | null
+const activeCountrysideIds = new Set(); // roadside landmark clusterIds currently in streamed batch
+let streamedCountrysideEntry = null; // { group, instancedCount } | null (solid chunk + landmark props)
+let streamedChunkClutterEntry = null; // { group, instancedCount } | null (non-solid clutter, castShadow=false)
+let streamedBreakablesEntry = null; // { group, instancedCount } | null (unbroken breakables, castShadow=false)
+let chunkPropStream = null;
+let activeChunkBreakables = [];
+let activeRoadBreakables = [];
 const breakableInstanceSlots = new Map(); // propId -> Array<{ mesh, index }>
 const ZERO_SCALE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 let breakablesState = null;
@@ -1423,6 +1436,7 @@ const ALL_TOWN_PROP_ASSETS = [...new Set([
   ...COUNTRYSIDE_PROP_ASSETS.rocks,
   ...COUNTRYSIDE_PROP_ASSETS.landmarks,
   ...ALL_BREAKABLE_ASSETS,
+  ...getAllBiomeAssetKeys(),
 ])];
 let townTemplatesLoaded = 0;
 let townTemplatesDirty = false;
@@ -1465,12 +1479,19 @@ function clearWorldFeatures() {
     disposeFeatureEntry(streamedCountrysideEntry);
     streamedCountrysideEntry = null;
   }
+  if (streamedChunkClutterEntry) {
+    disposeFeatureEntry(streamedChunkClutterEntry);
+    streamedChunkClutterEntry = null;
+  }
   if (streamedBreakablesEntry) {
     disposeFeatureEntry(streamedBreakablesEntry);
     streamedBreakablesEntry = null;
   }
   breakableInstanceSlots.clear();
   activeCountrysideIds.clear();
+  activeChunkBreakables = [];
+  activeRoadBreakables = [];
+  clearChunkPropStream(chunkPropStream);
 }
 
 function hideBreakableProp(propId) {
@@ -1588,12 +1609,20 @@ function buildTownInstancedEntry(town) {
   streetsMesh.castShadow = false;
   group.add(streetsMesh);
 
-  // Group all static Town props (buildings, trees, Yard fences, walkways, Customers) into InstancedMeshes.
-  const allProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
+  // Group all static Town props (buildings, trees, Yard fences, walkways, Customers, dressing) into InstancedMeshes.
+  const solidTownProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
   for (const c of town.customers ?? []) {
-    allProps.push(...c.fences, ...c.paths, c.customer);
+    solidTownProps.push(...c.fences, ...c.paths, c.customer);
   }
-  let instancedCount = addInstancedPropsToGroup(group, allProps);
+  const clutterTownProps = [];
+  for (const p of town.props ?? []) {
+    if (p.solid) solidTownProps.push(p);
+    else clutterTownProps.push(p);
+  }
+  let instancedCount = addInstancedPropsToGroup(group, solidTownProps, null, { castShadow: true });
+  if (clutterTownProps.length > 0) {
+    instancedCount += addInstancedPropsToGroup(group, clutterTownProps, null, { castShadow: false });
+  }
   instancedCount += addDropOffMarkersToGroup(group, town.customers);
 
   worldFeaturesGroup.add(group);
@@ -1602,14 +1631,22 @@ function buildTownInstancedEntry(town) {
 
 function buildFarmhouseInstancedEntry(farm) {
   const group = new THREE.Group();
-  const allProps = [
+  const solidFarmProps = [
     farm.house,
     ...farm.fences,
     ...farm.paths,
     ...(farm.trees ?? []),
     farm.customer,
   ];
-  let instancedCount = addInstancedPropsToGroup(group, allProps);
+  const clutterFarmProps = [];
+  for (const p of farm.props ?? []) {
+    if (p.solid) solidFarmProps.push(p);
+    else clutterFarmProps.push(p);
+  }
+  let instancedCount = addInstancedPropsToGroup(group, solidFarmProps, null, { castShadow: true });
+  if (clutterFarmProps.length > 0) {
+    instancedCount += addInstancedPropsToGroup(group, clutterFarmProps, null, { castShadow: false });
+  }
   instancedCount += addDropOffMarkersToGroup(group, [farm]);
   worldFeaturesGroup.add(group);
   return { group, instancedCount };
@@ -1617,6 +1654,7 @@ function buildFarmhouseInstancedEntry(farm) {
 
 function syncWorldFeatures(focusPos) {
   if (!planet.layout) return;
+  let forceBatchRebuild = false;
   if (townTemplatesDirty) {
     for (const entry of streamedTowns.values()) disposeFeatureEntry(entry);
     streamedTowns.clear();
@@ -1626,6 +1664,10 @@ function syncWorldFeatures(focusPos) {
       disposeFeatureEntry(streamedCountrysideEntry);
       streamedCountrysideEntry = null;
     }
+    if (streamedChunkClutterEntry) {
+      disposeFeatureEntry(streamedChunkClutterEntry);
+      streamedChunkClutterEntry = null;
+    }
     if (streamedBreakablesEntry) {
       disposeFeatureEntry(streamedBreakablesEntry);
       streamedBreakablesEntry = null;
@@ -1633,6 +1675,7 @@ function syncWorldFeatures(focusPos) {
     breakableInstanceSlots.clear();
     activeCountrysideIds.clear();
     townTemplatesDirty = false;
+    forceBatchRebuild = true;
   }
   const townLoad = CHUNK_LOAD_RADIUS + TOWN_PAD_RADIUS;
   const townDrop = CHUNK_DROP_RADIUS + TOWN_PAD_RADIUS;
@@ -1664,6 +1707,7 @@ function syncWorldFeatures(focusPos) {
     }
   }
 
+  let roadsChanged = false;
   for (const road of planet.layout.roads) {
     const dist = distanceToRoadSegment(focusPos, road.startPos, road.endPos, planet.radius);
     const existing = streamedRoads.get(road.id);
@@ -1674,66 +1718,134 @@ function syncWorldFeatures(focusPos) {
       mesh.castShadow = false;
       worldFeaturesGroup.add(mesh);
       streamedRoads.set(road.id, mesh);
+      roadsChanged = true;
     } else if (existing && dist > CHUNK_DROP_RADIUS) {
       worldFeaturesGroup.remove(existing);
       existing.geometry.dispose();
       streamedRoads.delete(road.id);
+      roadsChanged = true;
     }
   }
 
-  // Batch all currently-streamed countryside clusters into shared InstancedMeshes
-  // per asset/material part so Mobile-first draw calls stay lean (ticket #80).
-  const countrysideClusters = planet.layout.countrysideClusters ?? [];
-  if (countrysideClusters.length > 0 && townTemplatesLoaded > 0) {
-    let countrysideChanged = false;
-    for (const cluster of countrysideClusters) {
-      const dist = greatCircleDistance(focusPos, cluster.center, planet.radius);
-      const isActive = activeCountrysideIds.has(cluster.id);
-      if (!isActive && dist <= CHUNK_LOAD_RADIUS + cluster.radius) {
-        activeCountrysideIds.add(cluster.id);
-        countrysideChanged = true;
-      } else if (isActive && dist > CHUNK_DROP_RADIUS + cluster.radius) {
-        activeCountrysideIds.delete(cluster.id);
-        countrysideChanged = true;
-      }
+  // Batch all currently-streamed Biome chunk props, roadside landmarks, and
+  // Road-shoulder dressing into shared InstancedMeshes per (assetName, materialPart)
+  // across all active chunks so Mobile-first draw calls stay lean (ADR-0006, tickets #89, #90).
+  const chunkSync = chunkPropStream
+    ? syncChunkPropStream(chunkPropStream, activeChunkIds)
+    : { changed: false };
+  const countrysideLandmarks = planet.layout.countrysideLandmarks ?? [];
+  let landmarksChanged = false;
+  for (const cluster of countrysideLandmarks) {
+    const dist = greatCircleDistance(focusPos, cluster.center, planet.radius);
+    const isActive = activeCountrysideIds.has(cluster.id);
+    if (!isActive && dist <= CHUNK_LOAD_RADIUS + cluster.radius) {
+      activeCountrysideIds.add(cluster.id);
+      landmarksChanged = true;
+    } else if (isActive && dist > CHUNK_DROP_RADIUS + cluster.radius) {
+      activeCountrysideIds.delete(cluster.id);
+      landmarksChanged = true;
     }
-    if (countrysideChanged || (!streamedCountrysideEntry && activeCountrysideIds.size > 0)) {
-      if (streamedCountrysideEntry) {
-        disposeFeatureEntry(streamedCountrysideEntry);
-        streamedCountrysideEntry = null;
-      }
-      if (streamedBreakablesEntry) {
-        disposeFeatureEntry(streamedBreakablesEntry);
-        streamedBreakablesEntry = null;
-      }
-      breakableInstanceSlots.clear();
-      if (activeCountrysideIds.size > 0) {
-        const group = new THREE.Group();
-        const visibleProps = [];
-        const visibleBreakables = [];
-        for (const cluster of countrysideClusters) {
-          if (activeCountrysideIds.has(cluster.id)) {
-            visibleProps.push(...cluster.props);
-            if (cluster.breakables) {
-              for (const bp of cluster.breakables) {
-                if (!isBreakableBroken(breakablesState, bp.id)) {
-                  visibleBreakables.push(bp);
-                }
-              }
+  }
+
+  const hasAnyActive = activeCountrysideIds.size > 0 || activeChunkIds.size > 0 || streamedRoads.size > 0;
+  const needsBatchRebuild =
+    forceBatchRebuild ||
+    chunkSync.changed ||
+    landmarksChanged ||
+    roadsChanged ||
+    (!streamedCountrysideEntry && !streamedChunkClutterEntry && hasAnyActive);
+
+  if (townTemplatesLoaded > 0 && needsBatchRebuild) {
+    if (streamedCountrysideEntry) {
+      disposeFeatureEntry(streamedCountrysideEntry);
+      streamedCountrysideEntry = null;
+    }
+    if (streamedChunkClutterEntry) {
+      disposeFeatureEntry(streamedChunkClutterEntry);
+      streamedChunkClutterEntry = null;
+    }
+    if (streamedBreakablesEntry) {
+      disposeFeatureEntry(streamedBreakablesEntry);
+      streamedBreakablesEntry = null;
+    }
+    breakableInstanceSlots.clear();
+    activeChunkBreakables = [];
+    activeRoadBreakables = [];
+
+    if (hasAnyActive) {
+      const visibleSolids = [];
+      const visibleClutter = [];
+      const visibleBreakables = [];
+      for (const cluster of countrysideLandmarks) {
+        if (!activeCountrysideIds.has(cluster.id)) continue;
+        visibleSolids.push(...cluster.props);
+        if (cluster.breakables) {
+          for (const bp of cluster.breakables) {
+            if (!isBreakableBroken(breakablesState, bp.id)) {
+              visibleBreakables.push(bp);
             }
           }
         }
-        const instancedCount = addInstancedPropsToGroup(group, visibleProps);
-        worldFeaturesGroup.add(group);
-        streamedCountrysideEntry = { group, instancedCount };
-        if (visibleBreakables.length > 0) {
-          const bGroup = new THREE.Group();
-          const bCount = addInstancedPropsToGroup(bGroup, visibleBreakables, breakableInstanceSlots, {
-            castShadow: false,
-          });
-          worldFeaturesGroup.add(bGroup);
-          streamedBreakablesEntry = { group: bGroup, instancedCount: bCount };
+      }
+
+      for (const road of planet.layout.roads) {
+        if (!streamedRoads.has(road.id)) continue;
+        if (road.shoulderSolids) {
+          for (let i = 0; i < road.shoulderSolids.length; i++) {
+            visibleSolids.push(road.shoulderSolids[i]);
+          }
         }
+        if (road.shoulderClutter) {
+          for (let i = 0; i < road.shoulderClutter.length; i++) {
+            visibleClutter.push(road.shoulderClutter[i]);
+          }
+        }
+        if (road.shoulderBreakables) {
+          for (let i = 0; i < road.shoulderBreakables.length; i++) {
+            const bp = road.shoulderBreakables[i];
+            if (!isBreakableBroken(breakablesState, bp.id)) {
+              visibleBreakables.push(bp);
+              activeRoadBreakables.push(bp);
+            }
+          }
+        }
+      }
+
+      const chunkCollected = collectActiveChunkProps(chunkPropStream, breakablesState);
+      for (let i = 0; i < chunkCollected.solidProps.length; i++) {
+        visibleSolids.push(chunkCollected.solidProps[i]);
+      }
+      for (let i = 0; i < chunkCollected.clutterProps.length; i++) {
+        visibleClutter.push(chunkCollected.clutterProps[i]);
+      }
+      for (let i = 0; i < chunkCollected.breakableProps.length; i++) {
+        visibleBreakables.push(chunkCollected.breakableProps[i]);
+      }
+      activeChunkBreakables = chunkCollected.breakableProps;
+
+      if (visibleSolids.length > 0) {
+        const sGroup = new THREE.Group();
+        const sCount = addInstancedPropsToGroup(sGroup, visibleSolids, null, {
+          castShadow: true,
+        });
+        worldFeaturesGroup.add(sGroup);
+        streamedCountrysideEntry = { group: sGroup, instancedCount: sCount };
+      }
+      if (visibleClutter.length > 0) {
+        const cGroup = new THREE.Group();
+        const cCount = addInstancedPropsToGroup(cGroup, visibleClutter, null, {
+          castShadow: false,
+        });
+        worldFeaturesGroup.add(cGroup);
+        streamedChunkClutterEntry = { group: cGroup, instancedCount: cCount };
+      }
+      if (visibleBreakables.length > 0) {
+        const bGroup = new THREE.Group();
+        const bCount = addInstancedPropsToGroup(bGroup, visibleBreakables, breakableInstanceSlots, {
+          castShadow: false,
+        });
+        worldFeaturesGroup.add(bGroup);
+        streamedBreakablesEntry = { group: bGroup, instancedCount: bCount };
       }
     }
   }
@@ -2536,6 +2648,15 @@ function applyPlanet(checkpoint = null) {
   clearWorldFeatures();
   clearFoundGunMeshes();
   clearCarMeshes();
+  chunkPropStream = createChunkPropStream({
+    seed: planet.seed,
+    layout: planet.layout,
+    terrain: planet.terrain,
+    radius: planet.radius,
+  });
+  if (planet.layout) {
+    planet.layout.chunkPropStream = chunkPropStream;
+  }
   foundGunsState = createFoundGunsState(planet.layout?.foundGuns ?? [], checkpoint?.foundGunOverrides ?? null);
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   if (checkpoint) {
@@ -2716,6 +2837,8 @@ function frame(now) {
       const breakRes = resolveCarBreakableCollisions(activeCar, breakablesState, {
         planetRadius: planet.radius,
         progression,
+        chunkPropStream,
+        extraProps: activeRoadBreakables,
         dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
         valueMultiplier: passiveMods.coinValueMultiplier,
       });
@@ -3347,14 +3470,16 @@ window.__game = {
   get compass() { return latestCompass; },
   get beaconVisible() { return beaconGroup.visible; },
   get hqRestaurant() { return planet.layout?.towns?.[0]?.restaurant ?? null; },
-  get breakableProps() { return planet.layout?.breakableProps ?? []; },
-  get breakableCount() { return breakablesState ? breakablesState.props.length - breakablesState.brokenCount : 0; },
+  get breakableProps() { return [...(planet.layout?.breakableProps ?? []), ...activeChunkBreakables, ...activeRoadBreakables]; },
+  get breakableCount() { return countActiveBreakables(breakablesState, [...activeChunkBreakables, ...activeRoadBreakables]); },
   get brokenBreakableCount() { return breakablesState?.brokenCount ?? 0; },
+  get chunkPropStream() { return chunkPropStream; },
   get instancedPropMeshes() {
     let n = 0;
     for (const entry of streamedTowns.values()) n += entry.instancedCount;
     for (const entry of streamedFarmhouses.values()) n += entry.instancedCount;
     if (streamedCountrysideEntry) n += streamedCountrysideEntry.instancedCount;
+    if (streamedChunkClutterEntry) n += streamedChunkClutterEntry.instancedCount;
     if (streamedBreakablesEntry) n += streamedBreakablesEntry.instancedCount;
     return n;
   },

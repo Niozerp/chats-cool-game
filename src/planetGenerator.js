@@ -25,6 +25,7 @@ import {
 } from './breakables.js';
 import { GUN_CATALOG, DEFAULT_GUN_ID } from './shop.js';
 import { FOUND_GUN_PEDESTAL_ASSET } from './foundGuns.js';
+import { sampleBiome } from './biomes.js';
 
 export const TOWN_COUNT = 10;
 export const TOWN_MIN_SPACING = 1100; // meters great-circle
@@ -42,6 +43,8 @@ export const TOWN_ROAD_RADIUS = 22; // meters paved central plaza radius (matche
 export const TOWN_STREET_HALF_LEN = TOWN_PAD_RADIUS * 0.95; // meters cross-street reach from center
 export const ROAD_SURFACE_OFFSET = 0.14; // meters above terrain to avoid z-fighting
 export const ROAD_BUILDING_CLEARANCE = ROAD_WIDTH * 0.5 + 8; // meters from road centerline to building center
+export const ROAD_SHOULDER_MIN_SPACING = 25; // meters minimum spacing along inter-Town Road shoulders
+export const ROAD_SHOULDER_MAX_SPACING = 40; // meters maximum spacing along inter-Town Road shoulders
 export const RESTAURANT_PICKUP_OFFSET = 10; // meters in front of Restaurant entrance
 export const RESTAURANT_PICKUP_RADIUS = 7.5; // meters drive-through pickup zone radius
 
@@ -137,7 +140,8 @@ const COUNTRYSIDE_PROP_SPECS = {
 const COUNTRYSIDE_SEED_SALT = 0x6b43a9d1;
 const BREAKABLES_SEED_SALT = 0x7c29f15b;
 const FOUND_GUN_SEED_SALT = 0x3a91e5c7;
-const COUNTRYSIDE_OFFROAD_CANDIDATES = 136;
+const ROAD_SHOULDER_SEED_SALT = 0x91e4c2a3;
+const TOWN_DRESSING_SEED_SALT = 0x5c81a4f7;
 const COUNTRYSIDE_ROAD_MARGIN = 3.5; // meters beyond ROAD_WIDTH/2 + prop.radius
 const COUNTRYSIDE_TOWN_MARGIN = 14; // meters beyond town.padRadius + prop.radius
 const COUNTRYSIDE_FARM_MARGIN = 14; // meters beyond farm.padRadius + prop.radius
@@ -675,6 +679,39 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     radius,
   );
 
+  // Dense inter-Town Road-shoulder dressing every 25 to 40 m (ticket #90).
+  // Uses its own salted PRNG stream after Found Guns so all earlier streams stay deterministic.
+  const roadShoulderRand = mulberry32((normalizedSeed ^ ROAD_SHOULDER_SEED_SALT) >>> 0);
+  const roadShoulderProps = buildRoadShoulderDressing(
+    normalizedSeed,
+    towns,
+    roads,
+    farmhouses,
+    foundCars,
+    foundGuns,
+    countrysideLandmarks,
+    breakableProps,
+    roadShoulderRand,
+    radius,
+  );
+
+  // Expanded Town, Restaurant, and Farmhouse dressing (ticket #90).
+  // Uses its own salted PRNG stream after Found Guns so all earlier streams stay deterministic.
+  const townDressingRand = mulberry32((normalizedSeed ^ TOWN_DRESSING_SEED_SALT) >>> 0);
+  buildTownAndFarmhouseDressing(
+    towns,
+    farmhouses,
+    roads,
+    foundCars,
+    foundGuns,
+    hqStart,
+    countrysideLandmarks,
+    breakableProps,
+    roadShoulderProps,
+    townDressingRand,
+    radius,
+  );
+
   return {
     seed: normalizedSeed,
     radius,
@@ -690,6 +727,7 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     countrysideLandmarks,
     solidProps,
     breakableProps,
+    roadShoulderProps,
   };
 }
 
@@ -1015,109 +1053,693 @@ function buildCountrysideClusters(towns, roads, farmhouses, foundCars, rand, rad
     }
   }
 
-  // 2. Off-road wooded groves and rocky outcrops distributed across the sphere.
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  const spinAngle = rand() * Math.PI * 2;
-  const tiltAxis = normalize({ x: rand() - 0.5, y: rand() - 0.5, z: rand() - 0.5 });
-  const tiltAngle = rand() * Math.PI * 2;
-  const north = { x: 0, y: 1, z: 0 };
+  // Off-road Biome groves, outcrops, and clutter are generated deterministically
+  // per chunk via src/chunkProps.js + src/chunkPropStream.js (ADR-0006, ticket #89).
+  return { clusters, landmarks, solidProps };
+}
 
-  const grovePalettes = [
-    ['tree-large', 'tree-small', 'tree', 'tree-pine'],
-    ['tree-pine', 'tree', 'treeSmall'],
-    ['treeLarge', 'treeSmall', 'tree-pine'],
+// Curated Biome-keyed Road-shoulder dressing tables (ticket #90).
+// Every asset key is a literal quoted string from BIOME_ASSETS / DRESSING_ASSETS / BREAKABLE_PROP_ASSETS.
+const ROAD_SHOULDER_BIOME_PROPS = {
+  'pine-forest': [
+    'lightPostLarge',
+    'tree_pineDefaultA',
+    'tree_pineSmallA',
+    'fence_simple',
+    'sign',
+    'plant_bushSmall',
+    'item-cone',
+    'barrel',
+  ],
+  'rocky-highlands': [
+    'lightPostLarge',
+    'sign',
+    'pylon',
+    'barrierWhite',
+    'rock_smallA',
+    'item-cone',
+    'billboardLow',
+    'plant_bushSmall',
+  ],
+  'managed-farmland': [
+    'fence_simple',
+    'sign',
+    'lightPostModern',
+    'tree_oak',
+    'barrel',
+    'crate-small',
+    'plant_bushSmall',
+    'barrierWhite',
+  ],
+  'suburban-outskirts': [
+    'lightPostModern',
+    'sign',
+    'tree-small',
+    'fence-low',
+    'planter',
+    'barrierWhite',
+    'item-cone',
+    'plant_bushSmall',
+  ],
+  'industrial-yard': [
+    'lightPostLarge',
+    'billboard',
+    'billboardLow',
+    'barrierRed',
+    'barrierWhite',
+    'item-cone',
+    'pylon',
+    'rail',
+    'sign',
+  ],
+};
+
+const ROAD_SHOULDER_PROP_SPECS = {
+  'lightPostLarge': { kind: 'structure', radius: 0.6, scale: 0.85, solid: true, breakable: false },
+  'lightPostModern': { kind: 'structure', radius: 0.5, scale: 0.85, solid: true, breakable: false },
+  'billboard': { kind: 'structure', radius: 2.0, scale: 0.72, solid: true, breakable: false },
+  'billboardLow': { kind: 'structure', radius: 1.8, scale: 0.72, solid: true, breakable: false },
+  'sign': { kind: 'structure', radius: 0.55, scale: 1.0, solid: true, breakable: false },
+  'fence_simple': { kind: 'structure', radius: 0.9, scale: 1.0, solid: true, breakable: false },
+  'fence-low': { kind: 'structure', radius: 0.85, scale: 1.0, solid: true, breakable: false },
+  'tree_pineDefaultA': { kind: 'tree', radius: 1.15, scale: 0.95, solid: true, breakable: false },
+  'tree_pineSmallA': { kind: 'tree', radius: 0.95, scale: 1.0, solid: true, breakable: false },
+  'tree_oak': { kind: 'tree', radius: 1.15, scale: 0.95, solid: true, breakable: false },
+  'tree-small': { kind: 'tree', radius: 0.8, scale: 1.0, solid: true, breakable: false },
+  'plant_bushSmall': { kind: 'clutter', radius: 0.65, scale: 1.05, solid: false, breakable: false },
+  'pylon': { kind: 'clutter', radius: 0.5, scale: 1.0, solid: false, breakable: false },
+  'rail': { kind: 'clutter', radius: 0.8, scale: 0.95, solid: false, breakable: false },
+  'rock_smallA': { kind: 'clutter', radius: 0.65, scale: 1.0, solid: false, breakable: false },
+  'planter': { kind: 'clutter', radius: 0.8, scale: 1.0, solid: false, breakable: false },
+};
+
+function getRoadShoulderPropSpec(asset) {
+  const brk = BREAKABLE_PROP_SPECS[asset];
+  if (brk) {
+    return {
+      kind: brk.kind,
+      radius: brk.radius,
+      scale: brk.scale,
+      solid: false,
+      breakable: true,
+      tint: brk.tint,
+    };
+  }
+  return ROAD_SHOULDER_PROP_SPECS[asset] ?? ROAD_SHOULDER_PROP_SPECS.sign;
+}
+
+function isRoadShoulderPropClear(
+  pos,
+  propRadius,
+  isSolid,
+  towns,
+  roads,
+  farmhouses,
+  foundCars,
+  foundGuns,
+  landmarkObstacles,
+  placedProps,
+  radius,
+) {
+  const roadMargin = isSolid ? 3.5 : 1.5;
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + propRadius + roadMargin) {
+    return false;
+  }
+  for (let i = 0; i < towns.length; i++) {
+    const t = towns[i];
+    if (greatCircleDistance(pos, t.center, radius) < t.padRadius + propRadius + 6) {
+      return false;
+    }
+  }
+  for (let i = 0; i < farmhouses.length; i++) {
+    const f = farmhouses[i];
+    if (greatCircleDistance(pos, f.center, radius) < f.padRadius + propRadius + 8) {
+      return false;
+    }
+    if (greatCircleDistance(pos, f.gatePos, radius) < propRadius + 14) {
+      return false;
+    }
+    if (f.roadApproachPos && greatCircleDistance(pos, f.roadApproachPos, radius) < propRadius + 8) {
+      return false;
+    }
+    if (overlapsYardFootprint(f, pos, propRadius + 3, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < propRadius + 9) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundGuns.length; i++) {
+    if (greatCircleDistance(pos, foundGuns[i].pos, radius) < propRadius + 7) {
+      return false;
+    }
+  }
+  for (let i = 0; i < landmarkObstacles.length; i++) {
+    const o = landmarkObstacles[i];
+    if (greatCircleDistance(pos, o.pos, radius) < propRadius + (o.radius ?? 1.5) + 3.0) {
+      return false;
+    }
+  }
+  for (let i = 0; i < placedProps.length; i++) {
+    const prev = placedProps[i];
+    const minDist = isSolid && prev.solid
+      ? Math.max(7.0, propRadius + prev.radius + 4.5)
+      : propRadius + prev.radius + 1.5;
+    if (greatCircleDistance(pos, prev.pos, radius) < minDist) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Dress inter-Town Road shoulders every 25 to 40 m with Biome-appropriate
+ * props (light posts, billboards, trees, barriers, fences, cones, mile markers)
+ * while keeping the Road carriageway and all gameplay landmarks strictly clear.
+ */
+function buildRoadShoulderDressing(
+  seed,
+  towns,
+  roads,
+  farmhouses,
+  foundCars,
+  foundGuns,
+  countrysideLandmarks,
+  breakableProps,
+  rand,
+  radius,
+) {
+  const allShoulderProps = [];
+  const landmarkObstacles = [
+    ...(countrysideLandmarks ?? []).flatMap((lm) => lm.props ?? []),
+    ...(breakableProps ?? []),
   ];
 
-  for (let i = 0; i < COUNTRYSIDE_OFFROAD_CANDIDATES; i++) {
-    const y = 1 - (2 * i + 1) / COUNTRYSIDE_OFFROAD_CANDIDATES;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = golden * i;
-    let pt = normalize({ x: Math.cos(theta) * r, y, z: Math.sin(theta) * r });
-    pt = rotateAroundAxis(pt, north, spinAngle);
-    pt = normalize(rotateAroundAxis(pt, tiltAxis, tiltAngle));
+  for (let rIdx = 0; rIdx < roads.length; rIdx++) {
+    const road = roads[rIdx];
+    road.shoulderProps = [];
+    road.shoulderSolids = [];
+    road.shoulderBreakables = [];
+    road.shoulderClutter = [];
 
-    const baseFrame = localFrame(pt);
-    const jAngle = rand() * Math.PI * 2;
-    const jDist = rand() * 55;
-    const center = moveOnSphere(
-      pt,
-      {
-        x: (baseFrame.forward.x * Math.cos(jAngle) + baseFrame.right.x * Math.sin(jAngle)) * jDist,
-        y: (baseFrame.forward.y * Math.cos(jAngle) + baseFrame.right.y * Math.sin(jAngle)) * jDist,
-        z: (baseFrame.forward.z * Math.cos(jAngle) + baseFrame.right.z * Math.sin(jAngle)) * jDist,
-      },
-      radius,
-    );
+    const dir = tangentDirection(road.startPos, road.endPos);
+    if (!dir) continue;
 
-    const isGrove = rand() < 0.65;
-    const clusterKind = isGrove ? 'grove' : 'rock-outcrop';
-    const clusterRadius = isGrove ? (15 + rand() * 7) : (10 + rand() * 5);
+    const startDist = TOWN_PAD_RADIUS + 18;
+    const endDist = road.length - TOWN_PAD_RADIUS - 18;
+    if (endDist <= startDist) continue;
 
-    if (!isClusterClearOfClusters(center, clusterRadius)) continue;
-    // Quick center-level broadphase against Roads and Towns before generating props.
-    if (minDistToRoads(center, roads, radius) < ROAD_WIDTH * 0.5 + clusterRadius + COUNTRYSIDE_ROAD_MARGIN) continue;
-    let nearTown = false;
-    for (let tIdx = 0; tIdx < towns.length; tIdx++) {
-      if (greatCircleDistance(center, towns[tIdx].center, radius) < towns[tIdx].padRadius + clusterRadius + COUNTRYSIDE_TOWN_MARGIN) {
-        nearTown = true;
-        break;
-      }
-    }
-    if (nearTown) continue;
+    let distAlong = startDist + rand() * 8;
+    let stationIdx = 0;
 
-    const cFrame = localFrame(center, rotateInTangentPlane(baseFrame.forward, baseFrame.up, rand() * Math.PI * 2));
-    const desiredCount = isGrove ? (5 + Math.floor(rand() * 5)) : (4 + Math.floor(rand() * 4));
-    const minIntraSpacing = isGrove ? 5.5 : 4.0;
-    const palette = isGrove
-      ? grovePalettes[Math.floor(rand() * grovePalettes.length)]
-      : COUNTRYSIDE_PROP_ASSETS.rocks;
-    const clusterId = `countryside-${clusterKind}-${nextClusterId}`;
-    const props = [];
+    while (distAlong <= endDist) {
+      const along = advanceOnSphere(
+        road.startPos,
+        { x: dir.x * distAlong, y: dir.y * distAlong, z: dir.z * distAlong },
+        [dir],
+        radius,
+      );
+      const rFrame = localFrame(along.pos, along.vectors[0]);
+      const biome = sampleBiome(seed, along.pos).primary;
+      const palette = ROAD_SHOULDER_BIOME_PROPS[biome] ?? ROAD_SHOULDER_BIOME_PROPS['pine-forest'];
+      const primaryAsset = palette[Math.floor(rand() * palette.length)];
+      const fallbackAsset = 'sign';
+      const primarySide = stationIdx % 2 === 0 ? 1 : -1;
 
-    for (let attempt = 0; attempt < desiredCount * 4 && props.length < desiredCount; attempt++) {
-      const ang = rand() * Math.PI * 2;
-      const dist = Math.sqrt(rand()) * (clusterRadius - 2);
-      const lx = Math.cos(ang) * dist;
-      const lz = Math.sin(ang) * dist;
-      const asset = palette[Math.floor(rand() * palette.length)];
-      const spec = COUNTRYSIDE_PROP_SPECS[asset];
-      const scaleJitter = isGrove ? (0.9 + rand() * 0.25) : (0.85 + rand() * 0.35);
-      const propRadius = spec.radius * scaleJitter;
-      const pose = placeInTown(center, cFrame, lx, lz, rand() * Math.PI * 2, radius);
+      const candidateAssets = primaryAsset === fallbackAsset
+        ? [primaryAsset]
+        : [primaryAsset, fallbackAsset];
+      const candidateSides = [primarySide, -primarySide];
 
-      if (!isCountrysidePropClear(pose.pos, propRadius, towns, roads, farmhouses, foundCars, radius)) {
-        continue;
-      }
-      let overlapsSibling = false;
-      for (let s = 0; s < props.length; s++) {
-        if (greatCircleDistance(pose.pos, props[s].pos, radius) < Math.max(minIntraSpacing, propRadius + props[s].radius + 1.2)) {
-          overlapsSibling = true;
-          break;
+      let placed = null;
+      for (let aIdx = 0; aIdx < candidateAssets.length && !placed; aIdx++) {
+        const asset = candidateAssets[aIdx];
+        const spec = getRoadShoulderPropSpec(asset);
+        for (let sIdx = 0; sIdx < candidateSides.length && !placed; sIdx++) {
+          const sideSign = candidateSides[sIdx];
+          const shoulderOffset = spec.solid
+            ? ROAD_WIDTH * 0.5 + spec.radius + 3.8 + rand() * 2.8
+            : ROAD_WIDTH * 0.5 + spec.radius + 1.9 + rand() * 2.0;
+
+          const faceRoad = {
+            x: -rFrame.right.x * sideSign,
+            y: -rFrame.right.y * sideSign,
+            z: -rFrame.right.z * sideSign,
+          };
+          const moved = advanceOnSphere(
+            along.pos,
+            {
+              x: rFrame.right.x * shoulderOffset * sideSign,
+              y: rFrame.right.y * shoulderOffset * sideSign,
+              z: rFrame.right.z * shoulderOffset * sideSign,
+            },
+            [faceRoad],
+            radius,
+          );
+
+          if (
+            !isRoadShoulderPropClear(
+              moved.pos,
+              spec.radius,
+              spec.solid,
+              towns,
+              roads,
+              farmhouses,
+              foundCars,
+              foundGuns,
+              landmarkObstacles,
+              allShoulderProps,
+              radius,
+            )
+          ) {
+            continue;
+          }
+
+          const prop = {
+            id: `road-sh-${road.id}-${road.shoulderProps.length}`,
+            roadId: road.id,
+            distAlong: Number(distAlong.toFixed(2)),
+            biome,
+            kind: spec.kind,
+            asset,
+            pos: moved.pos,
+            forward: moved.vectors[0],
+            radius: spec.radius,
+            scale: spec.scale,
+            solid: spec.solid,
+            breakable: spec.breakable,
+          };
+          if (spec.tint !== undefined) prop.tint = spec.tint;
+          placed = prop;
         }
       }
-      if (overlapsSibling) continue;
 
-      props.push(makeCountrysideProp(`cs-prop-${nextPropId++}`, clusterId, asset, pose.pos, pose.forward, scaleJitter));
-    }
+      if (placed) {
+        road.shoulderProps.push(placed);
+        if (placed.solid) road.shoulderSolids.push(placed);
+        else if (placed.breakable) road.shoulderBreakables.push(placed);
+        else road.shoulderClutter.push(placed);
+        allShoulderProps.push(placed);
+      }
 
-    if (props.length < 3) continue;
-
-    const cluster = {
-      id: clusterId,
-      kind: clusterKind,
-      center,
-      forward: cFrame.forward,
-      radius: Number(clusterRadius.toFixed(2)),
-      props,
-    };
-    nextClusterId++;
-    clusters.push(cluster);
-    for (const p of props) {
-      if (p.solid) solidProps.push(p);
+      const step =
+        ROAD_SHOULDER_MIN_SPACING +
+        rand() * (ROAD_SHOULDER_MAX_SPACING - ROAD_SHOULDER_MIN_SPACING);
+      distAlong += step;
+      stationIdx += 1;
     }
   }
 
-  return { clusters, landmarks, solidProps };
+  return allShoulderProps;
+}
+
+const TOWN_DRESSING_PROP_SPECS = {
+  'tent': { kind: 'structure', radius: 1.5, scale: 0.55, solid: true },
+  'tentClosed': { kind: 'structure', radius: 1.5, scale: 0.55, solid: true },
+  'lightPostModern': { kind: 'structure', radius: 0.5, scale: 0.85, solid: true },
+  'windmill-low': { kind: 'structure', radius: 1.6, scale: 0.85, solid: true },
+  'log_stack': { kind: 'structure', radius: 1.0, scale: 0.95, solid: true },
+  'stump_round': { kind: 'tree', radius: 0.75, scale: 1.0, solid: true },
+  'fence_simple': { kind: 'structure', radius: 0.85, scale: 1.0, solid: true },
+  'fence_planks': { kind: 'structure', radius: 0.85, scale: 1.0, solid: true },
+  'fence-low': { kind: 'clutter', radius: 0.75, scale: 1.0, solid: false },
+  'planter': { kind: 'clutter', radius: 0.75, scale: 1.0, solid: false },
+  'bench': { kind: 'clutter', radius: 0.75, scale: 1.05, solid: false },
+  'bench-short': { kind: 'clutter', radius: 0.65, scale: 1.05, solid: false },
+  'path-stones-short': { kind: 'clutter', radius: 0.7, scale: 1.0, solid: false },
+  'flower_redA': { kind: 'clutter', radius: 0.45, scale: 1.0, solid: false },
+  'flower_yellowA': { kind: 'clutter', radius: 0.45, scale: 1.0, solid: false },
+  'pot_large': { kind: 'clutter', radius: 0.55, scale: 1.0, solid: false },
+  'lantern': { kind: 'clutter', radius: 0.45, scale: 1.0, solid: false },
+  'barrel': { kind: 'clutter', radius: 0.65, scale: 1.0, solid: false },
+  'crate-small': { kind: 'clutter', radius: 0.7, scale: 1.2, solid: false },
+  'item-cone': { kind: 'clutter', radius: 0.5, scale: 0.9, solid: false },
+  'pylon': { kind: 'clutter', radius: 0.5, scale: 1.0, solid: false },
+  'pizza-box': { kind: 'clutter', radius: 0.55, scale: 1.35, solid: false },
+  'burger-cheese': { kind: 'clutter', radius: 0.55, scale: 1.35, solid: false },
+  'fries': { kind: 'clutter', radius: 0.55, scale: 1.35, solid: false },
+  'soda-can': { kind: 'clutter', radius: 0.5, scale: 1.35, solid: false },
+  'cup-coffee': { kind: 'clutter', radius: 0.5, scale: 1.35, solid: false },
+  'donut-sprinkles': { kind: 'clutter', radius: 0.5, scale: 1.35, solid: false },
+  'crop_pumpkin': { kind: 'clutter', radius: 0.55, scale: 1.05, solid: false },
+  'crops_wheatStageB': { kind: 'clutter', radius: 0.65, scale: 1.05, solid: false },
+};
+
+const RESTAURANT_FOOD_ASSETS = [
+  'pizza-box',
+  'burger-cheese',
+  'fries',
+  'soda-can',
+  'cup-coffee',
+  'donut-sprinkles',
+];
+
+const TOWN_BOULEVARD_ASSETS = [
+  'planter',
+  'bench',
+  'bench-short',
+  'fence-low',
+  'path-stones-short',
+  'flower_redA',
+  'flower_yellowA',
+  'pot_large',
+  'lantern',
+];
+
+const SHOP_FLANK_ASSETS = [
+  'barrel',
+  'crate-small',
+  'item-cone',
+  'pylon',
+  'planter',
+  'bench-short',
+  'lantern',
+];
+
+function isTownDressingClear(
+  pos,
+  propRadius,
+  town,
+  townFrame,
+  roads,
+  foundCars,
+  foundGuns,
+  hqStart,
+  placedProps,
+  radius,
+) {
+  const distCenter = greatCircleDistance(pos, town.center, radius);
+  if (distCenter <= TOWN_ROAD_RADIUS + propRadius + 1.5) return false;
+  if (distCenter >= town.padRadius - propRadius - 4) return false;
+
+  const dx = Math.abs(dot(pos, townFrame.right) * radius);
+  const dz = Math.abs(dot(pos, townFrame.forward) * radius);
+  if (dx <= ROAD_WIDTH * 0.5 + propRadius + 1.5 || dz <= ROAD_WIDTH * 0.5 + propRadius + 1.5) {
+    return false;
+  }
+
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + propRadius + 2.5) return false;
+  if (hqStart && greatCircleDistance(pos, hqStart.pos, radius) < propRadius + 7.5) return false;
+
+  if (
+    greatCircleDistance(pos, town.restaurant.pickupPos, radius) <
+    (town.restaurant.pickupRadius ?? RESTAURANT_PICKUP_RADIUS) + propRadius + 2.0
+  ) {
+    return false;
+  }
+  if (greatCircleDistance(pos, town.restaurant.pos, radius) < propRadius + 4.5) return false;
+
+  for (let i = 0; i < town.shops.length; i++) {
+    if (greatCircleDistance(pos, town.shops[i].pos, radius) < propRadius + 4.5) return false;
+  }
+  for (let i = 0; i < town.houses.length; i++) {
+    if (greatCircleDistance(pos, town.houses[i].pos, radius) < propRadius + 4.5) return false;
+  }
+  for (let i = 0; i < town.trees.length; i++) {
+    if (greatCircleDistance(pos, town.trees[i].pos, radius) < propRadius + 2.5) return false;
+  }
+  for (let i = 0; i < town.customers.length; i++) {
+    const cy = town.customers[i];
+    if (overlapsYardFootprint(cy, pos, propRadius + 1.5, radius)) return false;
+    if (greatCircleDistance(pos, cy.gatePos, radius) < propRadius + 7.5) return false;
+    if (cy.roadApproachPos && greatCircleDistance(pos, cy.roadApproachPos, radius) < propRadius + 6.0) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < propRadius + 6.0) return false;
+  }
+  for (let i = 0; i < foundGuns.length; i++) {
+    if (greatCircleDistance(pos, foundGuns[i].pos, radius) < propRadius + 5.0) return false;
+  }
+  for (let i = 0; i < placedProps.length; i++) {
+    const prev = placedProps[i];
+    if (greatCircleDistance(pos, prev.pos, radius) < propRadius + prev.radius + 1.2) return false;
+  }
+  return true;
+}
+
+function isFarmhouseDressingClear(
+  pos,
+  propRadius,
+  farm,
+  roads,
+  foundCars,
+  foundGuns,
+  countrysideLandmarks,
+  breakableProps,
+  roadShoulderProps,
+  placedProps,
+  radius,
+) {
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + propRadius + 3.0) return false;
+  if (overlapsYardFootprint(farm, pos, propRadius + 1.5, radius)) return false;
+  if (greatCircleDistance(pos, farm.gatePos, radius) < propRadius + 9.5) return false;
+  if (farm.roadApproachPos && greatCircleDistance(pos, farm.roadApproachPos, radius) < propRadius + 8.0) {
+    return false;
+  }
+  for (let i = 0; i < (farm.trees ?? []).length; i++) {
+    if (greatCircleDistance(pos, farm.trees[i].pos, radius) < propRadius + 2.5) return false;
+  }
+  for (let i = 0; i < foundCars.length; i++) {
+    if (greatCircleDistance(pos, foundCars[i].pos, radius) < propRadius + 7.5) return false;
+  }
+  for (let i = 0; i < foundGuns.length; i++) {
+    if (greatCircleDistance(pos, foundGuns[i].pos, radius) < propRadius + 5.5) return false;
+  }
+  for (let i = 0; i < (countrysideLandmarks ?? []).length; i++) {
+    const lmProps = countrysideLandmarks[i].props ?? [];
+    for (let j = 0; j < lmProps.length; j++) {
+      const lp = lmProps[j];
+      if (greatCircleDistance(pos, lp.pos, radius) < propRadius + (lp.radius ?? 1.5) + 2.0) {
+        return false;
+      }
+    }
+  }
+  for (let i = 0; i < (breakableProps ?? []).length; i++) {
+    const bp = breakableProps[i];
+    if (greatCircleDistance(pos, bp.pos, radius) < propRadius + (bp.radius ?? 0.85) + 1.5) {
+      return false;
+    }
+  }
+  for (let i = 0; i < (roadShoulderProps ?? []).length; i++) {
+    const sp = roadShoulderProps[i];
+    if (greatCircleDistance(pos, sp.pos, radius) < propRadius + (sp.radius ?? 1.0) + 1.5) {
+      return false;
+    }
+  }
+  for (let i = 0; i < placedProps.length; i++) {
+    const prev = placedProps[i];
+    if (greatCircleDistance(pos, prev.pos, radius) < propRadius + prev.radius + 1.2) return false;
+  }
+  return true;
+}
+
+/**
+ * Populate every Town, Restaurant patio, Shop flank, and Farmhouse exterior
+ * with curated dressing props from city-kit-suburban, food-kit, racing-kit,
+ * toy-car-kit, non-holiday holiday-kit, and nature-kit while strictly keeping
+ * plazas, streets, pickup zones, Yard gates, Found Cars, and Found Guns clear.
+ */
+function buildTownAndFarmhouseDressing(
+  towns,
+  farmhouses,
+  roads,
+  foundCars,
+  foundGuns,
+  hqStart,
+  countrysideLandmarks,
+  breakableProps,
+  roadShoulderProps,
+  rand,
+  radius,
+) {
+  for (let tIdx = 0; tIdx < towns.length; tIdx++) {
+    const town = towns[tIdx];
+    const frame = localFrame(town.center, town.forward);
+    const props = [];
+
+    const tryPlaceTownProp = (x, z, yaw, asset, area) => {
+      const spec = TOWN_DRESSING_PROP_SPECS[asset];
+      if (!spec) return false;
+      const pose = placeInTown(town.center, frame, x, z, yaw, radius);
+      if (
+        !isTownDressingClear(
+          pose.pos,
+          spec.radius,
+          town,
+          frame,
+          roads,
+          foundCars,
+          foundGuns,
+          hqStart,
+          props,
+          radius,
+        )
+      ) {
+        return false;
+      }
+      props.push({
+        id: `${town.id}-prop-${props.length}`,
+        townId: town.id,
+        area,
+        kind: spec.kind,
+        asset,
+        pos: pose.pos,
+        forward: pose.forward,
+        radius: spec.radius,
+        scale: spec.scale,
+        solid: spec.solid,
+      });
+      return true;
+    };
+
+    // 1. Restaurant patio & market stall dressing (behind/beside Restaurant at (22, 22), clear of pickupPos (22, 12)).
+    const restaurantSlots = [
+      { x: 30.5, z: 24, yaw: Math.PI, asset: rand() < 0.5 ? 'tent' : 'tentClosed' },
+      { x: 22, z: 30.5, yaw: Math.PI, asset: 'bench' },
+      { x: 27.5, z: 29.5, yaw: Math.PI, asset: 'barrel' },
+      { x: 16.5, z: 29, yaw: Math.PI, asset: 'planter' },
+      { x: 25.5, z: 31, yaw: rand() * Math.PI * 2, asset: RESTAURANT_FOOD_ASSETS[Math.floor(rand() * RESTAURANT_FOOD_ASSETS.length)] },
+      { x: 30.5, z: 28.5, yaw: rand() * Math.PI * 2, asset: RESTAURANT_FOOD_ASSETS[Math.floor(rand() * RESTAURANT_FOOD_ASSETS.length)] },
+      { x: 19, z: 31, yaw: Math.PI, asset: 'crate-small' },
+      { x: 31, z: 19, yaw: Math.PI / 2, asset: 'lantern' },
+    ];
+    for (let i = 0; i < restaurantSlots.length; i++) {
+      const s = restaurantSlots[i];
+      tryPlaceTownProp(s.x, s.z, s.yaw, s.asset, 'restaurant');
+    }
+
+    // 2. Shop flanks (rear/side accents around gun-shop, garage, mechanic).
+    const shopCenters = [
+      { x: -22, z: 22, sx: -1, sz: 1 },
+      { x: 22, z: -22, sx: 1, sz: -1 },
+      { x: -22, z: -22, sx: -1, sz: -1 },
+    ];
+    for (let i = 0; i < shopCenters.length; i++) {
+      const sc = shopCenters[i];
+      const a1 = SHOP_FLANK_ASSETS[Math.floor(rand() * SHOP_FLANK_ASSETS.length)];
+      const a2 = SHOP_FLANK_ASSETS[Math.floor(rand() * SHOP_FLANK_ASSETS.length)];
+      tryPlaceTownProp(sc.x + sc.sx * 8, sc.z + sc.sz * 2, 0, a1, 'shop');
+      tryPlaceTownProp(sc.x + sc.sx * 2, sc.z + sc.sz * 8, Math.PI / 2, a2, 'shop');
+    }
+
+    // 3. Boulevard streetlights and street-side planters, benches, flowers, and lanterns.
+    const lampOffsets = [
+      { x: 10.2, z: 32, yaw: -Math.PI / 2 },
+      { x: -10.2, z: 32, yaw: Math.PI / 2 },
+      { x: 10.2, z: -32, yaw: -Math.PI / 2 },
+      { x: -10.2, z: -32, yaw: Math.PI / 2 },
+      { x: 32, z: 10.2, yaw: Math.PI },
+      { x: 32, z: -10.2, yaw: 0 },
+      { x: -32, z: 10.2, yaw: Math.PI },
+      { x: -32, z: -10.2, yaw: 0 },
+      { x: 10.2, z: 60, yaw: -Math.PI / 2 },
+      { x: -10.2, z: -60, yaw: Math.PI / 2 },
+      { x: 60, z: -10.2, yaw: 0 },
+      { x: -60, z: 10.2, yaw: Math.PI },
+    ];
+    for (let i = 0; i < lampOffsets.length; i++) {
+      const o = lampOffsets[i];
+      tryPlaceTownProp(o.x, o.z, o.yaw, 'lightPostModern', 'street');
+    }
+
+    const boulevardSlots = [
+      { x: 10.5, z: 40, yaw: -Math.PI / 2 },
+      { x: -10.5, z: 40, yaw: Math.PI / 2 },
+      { x: 10.5, z: -40, yaw: -Math.PI / 2 },
+      { x: -10.5, z: -40, yaw: Math.PI / 2 },
+      { x: 40, z: 10.5, yaw: Math.PI },
+      { x: 40, z: -10.5, yaw: 0 },
+      { x: -40, z: 10.5, yaw: Math.PI },
+      { x: -40, z: -10.5, yaw: 0 },
+      { x: 10.5, z: 54, yaw: -Math.PI / 2 },
+      { x: -10.5, z: 54, yaw: Math.PI / 2 },
+      { x: 10.5, z: -54, yaw: -Math.PI / 2 },
+      { x: -10.5, z: -54, yaw: Math.PI / 2 },
+      { x: 54, z: 10.5, yaw: Math.PI },
+      { x: 54, z: -10.5, yaw: 0 },
+      { x: -54, z: 10.5, yaw: Math.PI },
+      { x: -54, z: -10.5, yaw: 0 },
+      { x: 10.5, z: 76, yaw: -Math.PI / 2 },
+      { x: -10.5, z: -76, yaw: Math.PI / 2 },
+      { x: 76, z: 10.5, yaw: Math.PI },
+      { x: -76, z: -10.5, yaw: 0 },
+    ];
+    for (let i = 0; i < boulevardSlots.length; i++) {
+      const s = boulevardSlots[i];
+      const asset = TOWN_BOULEVARD_ASSETS[Math.floor(rand() * TOWN_BOULEVARD_ASSETS.length)];
+      tryPlaceTownProp(s.x, s.z, s.yaw, asset, 'street');
+    }
+
+    town.props = props;
+  }
+
+  // 4. Farmhouse exterior dressing (outside Yard fence, strictly clear of gate and Road).
+  for (let fIdx = 0; fIdx < farmhouses.length; fIdx++) {
+    const farm = farmhouses[fIdx];
+    const yFrame = localFrame(farm.center, farm.forward);
+    const props = [];
+    const hw = farm.halfWidth ?? 8;
+    const hd = farm.halfDepth ?? 10;
+    const backZ = -(hd + 16);
+
+    const farmSlots = [
+      { lx: -(hw + 6.5), lz: backZ - 2.0, yaw: rand() * Math.PI * 2, asset: rand() < 0.5 ? 'windmill-low' : 'log_stack' },
+      { lx: hw + 6.5, lz: backZ - 2.0, yaw: rand() * Math.PI * 2, asset: 'barrel' },
+      { lx: -4.0, lz: backZ - 2.5, yaw: rand() * Math.PI * 2, asset: 'crops_wheatStageB' },
+      { lx: 3.5, lz: backZ - 2.5, yaw: rand() * Math.PI * 2, asset: 'crop_pumpkin' },
+      { lx: -(hw + 8.5), lz: -2.0, yaw: Math.PI / 2, asset: rand() < 0.5 ? 'fence_simple' : 'fence_planks' },
+      { lx: hw + 8.5, lz: -2.5, yaw: -Math.PI / 2, asset: 'stump_round' },
+      { lx: -(hw + 8.5), lz: -8.5, yaw: 0, asset: 'bench-short' },
+      { lx: hw + 8.5, lz: -8.5, yaw: 0, asset: 'lantern' },
+    ];
+
+    for (let i = 0; i < farmSlots.length; i++) {
+      const s = farmSlots[i];
+      const spec = TOWN_DRESSING_PROP_SPECS[s.asset];
+      if (!spec) continue;
+      const disp = {
+        x: yFrame.right.x * s.lx + yFrame.forward.x * s.lz,
+        y: yFrame.right.y * s.lx + yFrame.forward.y * s.lz,
+        z: yFrame.right.z * s.lx + yFrame.forward.z * s.lz,
+      };
+      const facing = rotateInTangentPlane(yFrame.forward, yFrame.up, s.yaw);
+      const moved = advanceOnSphere(farm.center, disp, [facing], radius);
+      if (
+        !isFarmhouseDressingClear(
+          moved.pos,
+          spec.radius,
+          farm,
+          roads,
+          foundCars,
+          foundGuns,
+          countrysideLandmarks,
+          breakableProps,
+          roadShoulderProps,
+          props,
+          radius,
+        )
+      ) {
+        continue;
+      }
+      props.push({
+        id: `${farm.id}-prop-${props.length}`,
+        farmhouseId: farm.id,
+        kind: spec.kind,
+        asset: s.asset,
+        pos: moved.pos,
+        forward: moved.vectors[0],
+        radius: spec.radius,
+        scale: spec.scale,
+        solid: spec.solid,
+      });
+    }
+
+    farm.props = props;
+  }
 }
 
 function isBreakablePropClear(pos, propRadius, clusterProps, placedBreakables, towns, roads, farmhouses, foundCars, radius) {
@@ -1210,13 +1832,6 @@ function buildBreakableProps(clusters, towns, roads, farmhouses, foundCars, rand
     ],
   ];
 
-  const offroadPool = [
-    ...BREAKABLE_PROP_ASSETS.crates,
-    ...BREAKABLE_PROP_ASSETS.crates,
-    ...BREAKABLE_PROP_ASSETS.cones,
-    ...BREAKABLE_PROP_ASSETS.barriers,
-  ];
-
   for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
     const cluster = clusters[cIdx];
     const clusterBreakables = [];
@@ -1233,24 +1848,6 @@ function buildBreakableProps(clusters, towns, roads, farmhouses, foundCars, rand
           continue;
         }
         const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, slot.asset, pose.pos, pose.forward);
-        clusterBreakables.push(prop);
-        allBreakables.push(prop);
-      }
-    } else if (rand() < 0.55) {
-      // Scatter 1-3 breakable props near the edge of Off-road groves and rock outcrops.
-      const desired = 1 + Math.floor(rand() * 3);
-      for (let attempt = 0; attempt < desired * 5 && clusterBreakables.length < desired; attempt++) {
-        const ang = rand() * Math.PI * 2;
-        const dist = cluster.radius + 1.5 + rand() * 3.5;
-        const lx = Math.cos(ang) * dist;
-        const lz = Math.sin(ang) * dist;
-        const asset = pickAsset(offroadPool);
-        const spec = BREAKABLE_PROP_SPECS[asset];
-        const pose = placeInTown(cluster.center, frame, lx, lz, rand() * Math.PI * 2, radius);
-        if (!isBreakablePropClear(pose.pos, spec.radius, cluster.props, clusterBreakables, towns, roads, farmhouses, foundCars, radius)) {
-          continue;
-        }
-        const prop = makeBreakableProp(`brk-prop-${nextId++}`, cluster.id, asset, pose.pos, pose.forward);
         clusterBreakables.push(prop);
         allBreakables.push(prop);
       }

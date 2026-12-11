@@ -26,7 +26,11 @@ The system that builds a **Planet** from its **Seed**.
 
 **Town**:
 A cluster of houses around a **Restaurant**, with **Shops** and **Found Cars**.
-_Avoid_: city, settlement, biome
+_Avoid_: city, settlement
+
+**Biome**:
+A seeded region on the **Planet** with its own ground palette, prop mix, and obstacle density. Biomes stay within the daytime toy-box look and do not change **Car** physics.
+_Avoid_: zone, climate, terrain type
 
 **HQ**:
 The **Restaurant** where every **Run** starts.

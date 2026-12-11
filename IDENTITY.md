@@ -30,7 +30,7 @@ The loop repeats until the player dies. Every Run generates a new Planet.
 ## World and look
 
 - One spherical Planet per Run (ADR-0004), with no map edges. Driving in any direction returns to the start.
-- Toy-box suburbs and open countryside: Towns of houses around a Restaurant, Roads between Towns, fenced Yards, lone farmhouses, and gentle hills.
+- Toy-box suburbs and populated countryside: Towns of houses around a Restaurant, Roads between Towns, fenced Yards, lone farmhouses, gentle hills, and seeded Biomes (forests, rocky areas, managed small fields, and industrial or roadside pockets) filled with instanced props so the Planet never feels bare.
 - Toy scale: cars feel like toys, buildings like a playset. Slightly exaggerated proportions welcome.
 - Cozy daytime palette with a toy-box infestation. Zombies are blocky toys that pop apart into pieces. Blasters, not realistic guns. No blood.
 
@@ -47,6 +47,8 @@ The loop repeats until the player dies. Every Run generates a new Planet.
 | [Holiday Kit](https://kenney.nl/assets/holiday-kit) (100 assets, v2.0, some animated) | Countryside dressing: cabins as farmhouses, trees, rocks. |
 | [3D Road Tiles](https://kenney.nl/assets/3d-road-tiles) | Modular road tiles for Town streets. |
 | [Animated Characters Survivors](https://kenney.nl/assets/animated-characters-survivors) (8 assets, animated) | The Zombies: Walker, Runner, Brute, told apart by scale and tint. |
+| [Nature Kit](https://kenney.nl/assets/nature-kit) (CC0) | Biome vegetation and terrain dressing: trees, pines, bushes, flowers, grass tufts, logs, stumps, rocks, and boulders. |
+| [City Kit (Industrial)](https://kenney.nl/assets/city-kit-industrial) (CC0) | Industrial Yard and Roadside structures: warehouses, silos, tanks, chimneys, and yard props. |
 
 Formats: GLB preferred for three.js (load with GLTFLoader). FBX/OBJ fallbacks exist but GLB is the pipeline.
 
@@ -83,5 +85,5 @@ Download all kits and store their GLB assets in the repo under `public/assets/<k
 - Music, and audio files of any kind.
 - Day/night cycle, weather, scripted horde events, bosses, and any Zombie type beyond Walker, Runner, and Brute.
 - Shareable or daily-challenge Seeds.
-- Story, NPC dialogue, and biomes (one toy-box look).
+- Story and NPC dialogue.
 - Renaming the game.

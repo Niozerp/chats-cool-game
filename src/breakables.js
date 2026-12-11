@@ -20,6 +20,7 @@ export const BREAKABLE_PROP_ASSETS = {
   cones: ['item-cone'],
   crates: ['crate-small', 'crate-medium'],
   barriers: ['barrierRed', 'barrierWhite'],
+  barrels: ['barrel'],
 };
 
 export const ALL_BREAKABLE_ASSETS = [
@@ -28,6 +29,7 @@ export const ALL_BREAKABLE_ASSETS = [
   'crate-medium',
   'barrierRed',
   'barrierWhite',
+  'barrel',
 ];
 
 export const BREAKABLE_PROP_SPECS = {
@@ -71,6 +73,14 @@ export const BREAKABLE_PROP_SPECS = {
     slowdownFactor: 0.93,
     canDropCoin: false,
   },
+  'barrel': {
+    kind: 'barrel',
+    radius: 0.75,
+    scale: 1.0,
+    tint: 0x92400e,
+    slowdownFactor: 0.93,
+    canDropCoin: false,
+  },
 };
 
 /**
@@ -96,23 +106,51 @@ export function isBreakableBroken(state, propId) {
   return Boolean(state?.brokenIds?.has(propId));
 }
 
-/**
- * Return all currently unbroken props.
- */
-export function getActiveBreakables(state) {
-  if (!state?.props) return [];
-  return state.props.filter((p) => !state.brokenIds.has(p.id));
+function forEachActiveBreakable(state, extraProps, visitor) {
+  if (!state) return;
+  const lists = [state.props, extraProps];
+  for (let l = 0; l < lists.length; l++) {
+    const list = lists[l];
+    if (!Array.isArray(list)) continue;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p && !state.brokenIds.has(p.id)) visitor(p);
+    }
+  }
 }
 
 /**
- * Check Car collisions against unbroken breakable props, shattering hit props
- * with minimal Car slowdown (never stopping or pushing the Car) and keeping
- * them cleared for the rest of the Run.
+ * Return all currently unbroken props (combining `state.props` and optional `extraProps`).
+ */
+export function getActiveBreakables(state, extraProps = null) {
+  const out = [];
+  forEachActiveBreakable(state, extraProps, (p) => out.push(p));
+  return out;
+}
+
+/**
+ * Count currently unbroken props across `state.props` and optional `extraProps`
+ * (e.g. active chunk breakables). Never goes negative even when streamed chunk
+ * breakables are destroyed across the Run.
+ */
+export function countActiveBreakables(state, extraProps = null) {
+  let count = 0;
+  forEachActiveBreakable(state, extraProps, () => {
+    count += 1;
+  });
+  return count;
+}
+
+/**
+ * Check Car collisions against unbroken breakable props (global `state.props`,
+ * optional `opts.extraProps`, and chunk-local `opts.chunkPropStream`), shattering
+ * hit props with minimal Car slowdown (never stopping or pushing the Car) and
+ * keeping them cleared for the rest of the Run.
  */
 export function resolveCarBreakableCollisions(car, state, opts = {}) {
   const broken = [];
   const coinsSpawned = [];
-  if (!car || car.wrecked || !state || !state.props || state.props.length === 0) {
+  if (!car || car.wrecked || !state) {
     return { broken, coinsSpawned };
   }
 
@@ -122,43 +160,66 @@ export function resolveCarBreakableCollisions(car, state, opts = {}) {
   const dropChance = Math.max(0, Math.min(1, baseDropChance * (opts.dropChanceMultiplier ?? 1)));
   const baseCoinValue = opts.coinValue ?? CRATE_COIN_VALUE;
   const coinValue = Math.max(1, Math.round(baseCoinValue * (opts.valueMultiplier ?? 1)));
-  const props = state.props;
 
-  for (let i = 0; i < props.length; i++) {
-    const prop = props[i];
-    if (!prop || state.brokenIds.has(prop.id)) continue;
-
-    const hitDist = BREAKABLE_CAR_HIT_RADIUS + (prop.radius ?? 0.75);
-    if (!withinChordDistance(car.pos, prop.pos, hitDist + 0.25, planetRadius)) continue;
-    if (greatCircleDistance(car.pos, prop.pos, planetRadius) > hitDist) continue;
-
-    state.brokenIds.add(prop.id);
-    state.brokenCount += 1;
-
-    const spec = BREAKABLE_PROP_SPECS[prop.asset];
-    const slowdown = spec?.slowdownFactor ?? 0.93;
-    car.vf = (car.vf ?? 0) * slowdown;
-    car.vl = (car.vl ?? 0) * slowdown;
-
-    let droppedCoin = null;
-    const isCrate = prop.kind === 'crate' || Boolean(spec?.canDropCoin);
-    if (isCrate && state._rand() < dropChance) {
-      const coin = progression ? spawnCoin(progression, prop.pos, coinValue) : null;
-      droppedCoin = {
-        propId: prop.id,
-        pos: { x: prop.pos.x, y: prop.pos.y, z: prop.pos.z },
-        value: coinValue,
-        coin,
-      };
-      state.coinsDropped += 1;
-      coinsSpawned.push(droppedCoin);
+  const candidateLists = [];
+  if (Array.isArray(state.props) && state.props.length > 0) {
+    candidateLists.push(state.props);
+  }
+  if (Array.isArray(opts.extraProps) && opts.extraProps.length > 0) {
+    candidateLists.push(opts.extraProps);
+  }
+  if (opts.chunkPropStream && typeof opts.chunkPropStream.queryBreakables === 'function') {
+    const nearbyChunkBreakables = opts.chunkPropStream.queryBreakables(
+      car.pos,
+      BREAKABLE_CAR_HIT_RADIUS + 2.0,
+      planetRadius,
+    );
+    if (nearbyChunkBreakables.length > 0) {
+      candidateLists.push(nearbyChunkBreakables);
     }
+  }
+  if (candidateLists.length === 0) {
+    return { broken, coinsSpawned };
+  }
 
-    broken.push({
-      prop,
-      tint: prop.tint ?? spec?.tint ?? 0xf97316,
-      droppedCoin,
-    });
+  for (let listIdx = 0; listIdx < candidateLists.length; listIdx++) {
+    const props = candidateLists[listIdx];
+    for (let i = 0; i < props.length; i++) {
+      const prop = props[i];
+      if (!prop || state.brokenIds.has(prop.id)) continue;
+
+      const hitDist = BREAKABLE_CAR_HIT_RADIUS + (prop.radius ?? 0.75);
+      if (!withinChordDistance(car.pos, prop.pos, hitDist + 0.25, planetRadius)) continue;
+      if (greatCircleDistance(car.pos, prop.pos, planetRadius) > hitDist) continue;
+
+      state.brokenIds.add(prop.id);
+      state.brokenCount += 1;
+
+      const spec = BREAKABLE_PROP_SPECS[prop.asset];
+      const slowdown = spec?.slowdownFactor ?? 0.93;
+      car.vf = (car.vf ?? 0) * slowdown;
+      car.vl = (car.vl ?? 0) * slowdown;
+
+      let droppedCoin = null;
+      const isCrate = prop.kind === 'crate' || Boolean(spec?.canDropCoin);
+      if (isCrate && state._rand() < dropChance) {
+        const coin = progression ? spawnCoin(progression, prop.pos, coinValue) : null;
+        droppedCoin = {
+          propId: prop.id,
+          pos: { x: prop.pos.x, y: prop.pos.y, z: prop.pos.z },
+          value: coinValue,
+          coin,
+        };
+        state.coinsDropped += 1;
+        coinsSpawned.push(droppedCoin);
+      }
+
+      broken.push({
+        prop,
+        tint: prop.tint ?? spec?.tint ?? 0xf97316,
+        droppedCoin,
+      });
+    }
   }
 
   return { broken, coinsSpawned };

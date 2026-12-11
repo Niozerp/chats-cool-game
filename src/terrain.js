@@ -2,6 +2,7 @@
 // (ADR-0004, ticket #43). Pure, zero three.js dependencies.
 
 import { PLANET_RADIUS, normalize, localFrame, surfacePoint, greatCircleDistance } from './sphere.js';
+import { sampleBiomeGroundColor } from './biomes.js';
 
 /** Nominal peak amplitude of Planet hills, in meters. */
 export const TERRAIN_HILL_AMPLITUDE = 28;
@@ -248,7 +249,7 @@ const CUBE_FACES = [
   { normal: { x: 0, y: 0, z: -1 }, axisU: { x: -1, y: 0, z: 0 }, axisV: { x: 0, y: 1, z: 0 } },
 ];
 
-function cubeFacePoint(faceIndex, u, v) {
+export function cubeFacePoint(faceIndex, u, v) {
   const f = CUBE_FACES[faceIndex];
   return normalize({
     x: f.normal.x + f.axisU.x * u + f.axisV.x * v,
@@ -266,11 +267,26 @@ export function parseChunkId(id) {
   return { face: Number(parts[0]), ix: Number(parts[1]), iy: Number(parts[2]) };
 }
 
-export function chunkCenter(id, chunksPerFace = CHUNKS_PER_FACE) {
+export function chunkUvBounds(id, chunksPerFace = CHUNKS_PER_FACE) {
   const { face, ix, iy } = typeof id === 'string' ? parseChunkId(id) : id;
-  const u = -1 + ((ix + 0.5) * 2) / chunksPerFace;
-  const v = -1 + ((iy + 0.5) * 2) / chunksPerFace;
-  return cubeFacePoint(face, u, v);
+  return {
+    face,
+    ix,
+    iy,
+    u0: -1 + (ix * 2) / chunksPerFace,
+    u1: -1 + ((ix + 1) * 2) / chunksPerFace,
+    v0: -1 + (iy * 2) / chunksPerFace,
+    v1: -1 + ((iy + 1) * 2) / chunksPerFace,
+  };
+}
+
+export function chunkPointAt(id, tu, tv, chunksPerFace = CHUNKS_PER_FACE) {
+  const { face, u0, u1, v0, v1 } = chunkUvBounds(id, chunksPerFace);
+  return cubeFacePoint(face, u0 + (u1 - u0) * tu, v0 + (v1 - v0) * tv);
+}
+
+export function chunkCenter(id, chunksPerFace = CHUNKS_PER_FACE) {
+  return chunkPointAt(id, 0.5, 0.5, chunksPerFace);
 }
 
 // Precomputed unit centers for the cube-sphere grid so streaming checks are fast dot products.
@@ -370,11 +386,11 @@ export function buildChunkGeometryData(terrain, id, opts = {}) {
       normals[vi + 1] = n.y;
       normals[vi + 2] = n.z;
 
-      // Subtle elevation shading (multiplied with grass map) so crests and valleys read clearly.
-      const t = Math.max(0, Math.min(1, (h / (terrain.amplitude * 1.1)) * 0.5 + 0.5));
-      colors[vi] = 0.80 + t * 0.20;
-      colors[vi + 1] = 0.86 + t * 0.14;
-      colors[vi + 2] = 0.78 + t * 0.12;
+      // Smooth Biome ground palette + subtle elevation shading (ticket #88).
+      const rgb = sampleBiomeGroundColor(terrain.seed, dir, h, terrain.amplitude);
+      colors[vi] = rgb.r;
+      colors[vi + 1] = rgb.g;
+      colors[vi + 2] = rgb.b;
       vi += 3;
     }
   }
