@@ -10,6 +10,26 @@ import { bindVisibilityHideReset } from './input.js';
 export const STEER_RAMP_UP = 6.0;
 /** Steering ramp rate returning toward neutral or reversing direction (1/s). */
 export const STEER_RAMP_RETURN = 8.0;
+/** Driving keys whose default browser actions (button click, page scroll) are suppressed during gameplay. */
+export const PREVENT_DEFAULT_PLAYING_CODES = new Set([
+  'Space',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+]);
+/** Physical key codes that drive throttle, steering, or Handbrake on Desktop. */
+export const DRIVING_KEY_CODES = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Space',
+]);
 
 /**
  * @typedef {{
@@ -134,7 +154,10 @@ export function desktopToCommands(state) {
 export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) {
   const held = new Set();
 
+  const isPlaying = () => (typeof opts.isPlaying === 'function' ? Boolean(opts.isPlaying()) : true);
+
   const applyKeys = () => {
+    if (!isPlaying()) return;
     const left = held.has('KeyA') || held.has('ArrowLeft');
     const right = held.has('KeyD') || held.has('ArrowRight');
     const fwd = held.has('KeyW') || held.has('ArrowUp');
@@ -144,16 +167,44 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
     state.handbrake = held.has('Space');
   };
 
+  const suspend = () => {
+    resetDesktopState(state);
+  };
+
+  const resume = () => {
+    state.action = false;
+    applyKeys();
+  };
+
   const reset = () => {
     held.clear();
     resetDesktopState(state);
   };
 
+  const isShortcutChord = (e) => {
+    if (PREVENT_DEFAULT_PLAYING_CODES.has(e.code)) return false;
+    if (DRIVING_KEY_CODES.has(e.code)) return Boolean(e.ctrlKey || e.metaKey);
+    return Boolean(e.ctrlKey || e.metaKey || e.altKey);
+  };
+
+  const hasHeldDrivingKeys = () => {
+    for (const code of DRIVING_KEY_CODES) {
+      if (held.has(code)) return true;
+    }
+    return false;
+  };
+
   const keyDown = (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isShortcutChord(e)) return;
+    const playing = isPlaying();
+    if (playing && PREVENT_DEFAULT_PLAYING_CODES.has(e.code)) {
+      e.preventDefault?.();
+    }
     held.add(e.code);
-    if (e.code === 'KeyE' && !e.repeat) state.action = true;
-    applyKeys();
+    if (playing) {
+      if (e.code === 'KeyE' && !e.repeat) state.action = true;
+      applyKeys();
+    }
     opts.onActivity?.();
   };
 
@@ -185,6 +236,10 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
 
   return {
     reset,
+    suspend,
+    resume,
+    getHeldKeys: () => Array.from(held),
+    hasHeldDrivingKeys,
     dispose() {
       target.removeEventListener('keydown', keyDown);
       target.removeEventListener('keyup', keyUp);

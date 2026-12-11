@@ -139,7 +139,15 @@ function transitionAndResetInactive(selector, nextFn, resetters) {
  * @param {{ desktop?: Function, touch?: Function }} [resetters]
  * @returns {{ active: 'touch' | 'desktop', switched: boolean, cleared: 'touch' | 'desktop' | null }}
  */
-export function recordInputAndResetInactive(selector, kind, resetters = {}) {
+export function recordInputAndResetInactive(selector, kind, resetters = {}, opts = {}) {
+  if (
+    kind === 'touch' &&
+    opts.intentional === false &&
+    opts.hasActiveDesktopKeys &&
+    activeBackend(selector) === 'desktop'
+  ) {
+    return { active: 'desktop', switched: false, cleared: null };
+  }
   return transitionAndResetInactive(selector, () => recordInput(selector, kind), resetters);
 }
 
@@ -201,7 +209,17 @@ export function syncInputForMenuTransition(prevScreen, nextScreen, resetters = {
   if (prevScreen !== 'playing' && nextScreen !== 'playing') {
     return { reset: false, blurred: false };
   }
-  resetters?.desktop?.();
+  if (nextScreen === 'playing') {
+    if (typeof resetters?.desktopResume === 'function') {
+      resetters.desktopResume();
+    } else {
+      resetters?.desktop?.();
+    }
+  } else if (typeof resetters?.desktopSuspend === 'function') {
+    resetters.desktopSuspend();
+  } else {
+    resetters?.desktop?.();
+  }
   resetters?.touch?.();
   let blurred = false;
   if (nextScreen === 'playing') {
@@ -212,6 +230,23 @@ export function syncInputForMenuTransition(prevScreen, nextScreen, resetters = {
     }
   }
   return { reset: true, blurred };
+}
+
+/**
+ * Attach a click handler to a HUD button that always blurs the button after
+ * click so Space / Enter driving keys never re-trigger the button (ticket #85).
+ * @param {{ addEventListener?: Function, removeEventListener?: Function, blur?: Function } | null} buttonEl
+ * @param {(e: any) => void} handler
+ * @returns {() => void}
+ */
+export function bindHudButtonClick(buttonEl, handler) {
+  if (!buttonEl || typeof buttonEl.addEventListener !== 'function') return () => {};
+  const onClick = (e) => {
+    handler(e);
+    if (typeof buttonEl.blur === 'function') buttonEl.blur();
+  };
+  buttonEl.addEventListener('click', onClick);
+  return () => buttonEl.removeEventListener?.('click', onClick);
 }
 
 

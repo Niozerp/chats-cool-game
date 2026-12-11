@@ -3,6 +3,7 @@
 
 import {
   PLANET_RADIUS,
+  projectTangent,
   localFrame,
   advanceOnSphere,
   greatCircleDistance,
@@ -168,9 +169,11 @@ export function stepCarDamage(car, player, zombies, dt, ctx) {
   return { damage, wrecked: false, ejected: false };
 }
 
-function pushCarFromCircle(car, obstaclePos, minDist, planetRadius) {
+const MAX_OBSTACLE_SEPARATION_PASSES = 3;
+
+function separateCarFromCircle(car, obstaclePos, minDist, planetRadius) {
   const dist = greatCircleDistance(car.pos, obstaclePos, planetRadius);
-  if (dist >= minDist) return false;
+  if (dist >= minDist) return null;
   const push = minDist - dist + 1e-4;
   const inward = tangentDirection(car.pos, obstaclePos);
   const normal = inward
@@ -184,10 +187,7 @@ function pushCarFromCircle(car, obstaclePos, minDist, planetRadius) {
   );
   car.pos = moved.pos;
   car.forward = moved.vectors[0];
-  const outNormal = moved.vectors[1];
-
-  slideCarVelocityAlongNormal(car, outNormal);
-  return true;
+  return moved.vectors[1];
 }
 
 /**
@@ -307,26 +307,64 @@ export function resolveCarObstacleCollision(
   planetRadius = PLANET_RADIUS,
   extraObstacles = null,
 ) {
-  if (!car || (!layout && !extraObstacles)) return { collided: false, kind: null };
+  if (!car || (!layout && !extraObstacles)) {
+    return { collided: false, kind: null, count: 0, passes: 0 };
+  }
   let collided = false;
   let kind = null;
+  let passes = 0;
+  const hitIndices = new Set();
 
   const nearby = querySolidObstacles(
     car.pos,
-    CAR_OBSTACLE_BODY_RADIUS + 0.5,
+    CAR_OBSTACLE_BODY_RADIUS + 1.5,
     layout,
     extraObstacles,
     planetRadius,
   );
-  for (let i = 0; i < nearby.length; i++) {
-    const obs = nearby[i];
-    if (pushCarFromCircle(car, obs.pos, obs.radius + CAR_OBSTACLE_BODY_RADIUS, planetRadius)) {
-      collided = true;
-      kind = obs.kind;
-    }
+  if (nearby.length === 0) {
+    return { collided: false, kind: null, count: 0, passes: 0 };
   }
 
-  return { collided, kind };
+  let sumNx = 0;
+  let sumNy = 0;
+  let sumNz = 0;
+  let lastOutNormal = null;
+
+  for (let pass = 0; pass < MAX_OBSTACLE_SEPARATION_PASSES; pass++) {
+    let passHits = 0;
+    for (let i = 0; i < nearby.length; i++) {
+      const obs = nearby[i];
+      const outNormal = separateCarFromCircle(
+        car,
+        obs.pos,
+        obs.radius + CAR_OBSTACLE_BODY_RADIUS,
+        planetRadius,
+      );
+      if (outNormal) {
+        collided = true;
+        kind = obs.kind;
+        hitIndices.add(i);
+        passHits++;
+        sumNx += outNormal.x;
+        sumNy += outNormal.y;
+        sumNz += outNormal.z;
+        lastOutNormal = outNormal;
+      }
+    }
+    if (passHits === 0) break;
+    passes = pass + 1;
+  }
+
+  if (collided && lastOutNormal) {
+    // Project combined outward normal onto the Car's final tangent plane so a
+    // multi-obstacle wedge slides cleanly out instead of killing velocity twice.
+    const slideNormal =
+      projectTangent({ x: sumNx, y: sumNy, z: sumNz }, car.pos) ?? lastOutNormal;
+    slideCarVelocityAlongNormal(car, slideNormal, { wedge: hitIndices.size >= 2 });
+  }
+
+  return { collided, kind, count: hitIndices.size, passes };
 }
 
 /**

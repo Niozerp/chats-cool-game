@@ -14,6 +14,8 @@
 
 import {
   PLANET_RADIUS,
+  dot,
+  projectTangent,
   localFrame,
   rotateInTangentPlane,
   advanceOnSphere,
@@ -182,7 +184,14 @@ function stepLocalCarDynamics(vf, vl, drifting, speed, input, dt, stats) {
   if (throttle !== 0) {
     if (vf * throttle < 0) {
       // pushing against current motion = braking
-      vf -= Math.sign(vf) * Math.min(Math.abs(vf), stats.brake * dt);
+      const brakeDelta = stats.brake * dt;
+      if (Math.abs(vf) <= brakeDelta) {
+        const remDt = brakeDelta > 0 ? dt * (1 - Math.abs(vf) / brakeDelta) : dt;
+        const a = throttle > 0 ? stats.accel : REVERSE_ACCEL;
+        vf = throttle * a * remDt;
+      } else {
+        vf -= Math.sign(vf) * brakeDelta;
+      }
     } else {
       const a = throttle > 0 ? stats.accel : REVERSE_ACCEL;
       vf += throttle * a * dt;
@@ -456,7 +465,13 @@ export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
  * @param {ReturnType<typeof createCarOnSphere>} car
  * @param {{ x: number, y: number, z: number }} outNormal unit outward tangent normal at `car.pos`
  */
-export function slideCarVelocityAlongNormal(car, outNormal) {
+const WEDGE_DEFLECT_RAD = 0.55;
+const DEAD_ON_DEFLECT_RAD = 0.02;
+const STEEP_PIN_DEFLECT_RAD = 0.012;
+const WEDGE_POP_FACTOR = 0.25;
+const WEDGE_POP_MIN = 1.2;
+
+export function slideCarVelocityAlongNormal(car, outNormal, opts = {}) {
   const carFrame = localFrame(car.pos, car.forward);
   const vx = carFrame.forward.x * car.vf - carFrame.right.x * car.vl;
   const vy = carFrame.forward.y * car.vf - carFrame.right.y * car.vl;
@@ -470,39 +485,57 @@ export function slideCarVelocityAlongNormal(car, outNormal) {
   const tanSpeed = Math.hypot(tx, ty, tz);
   const impactSpeed = -vn;
 
+  let deflectAngle = 0;
   if (impactSpeed > 0.05) {
-    let dirX = 0;
-    let dirY = 0;
-    let dirZ = 0;
-    if (tanSpeed > 1e-3) {
-      dirX = tx / tanSpeed;
-      dirY = ty / tanSpeed;
-      dirZ = tz / tanSpeed;
-    } else {
-      const fDotN =
-        carFrame.forward.x * outNormal.x +
-        carFrame.forward.y * outNormal.y +
-        carFrame.forward.z * outNormal.z;
-      const fx = carFrame.forward.x - outNormal.x * fDotN;
-      const fy = carFrame.forward.y - outNormal.y * fDotN;
-      const fz = carFrame.forward.z - outNormal.z * fDotN;
-      const fLen = Math.hypot(fx, fy, fz);
-      if (fLen > 1e-3) {
-        dirX = fx / fLen;
-        dirY = fy / fLen;
-        dirZ = fz / fLen;
-      }
+    const fDotN = dot(carFrame.forward, outNormal);
+    let steerDir = projectTangent(carFrame.forward, outNormal);
+    let deadOnFallback = false;
+    if (!steerDir || Math.hypot(
+      carFrame.forward.x - outNormal.x * fDotN,
+      carFrame.forward.y - outNormal.y * fDotN,
+      carFrame.forward.z - outNormal.z * fDotN,
+    ) <= 1e-3) {
+      steerDir = projectTangent(carFrame.right, outNormal);
+      deadOnFallback = Boolean(steerDir);
     }
-    if (dirX !== 0 || dirY !== 0 || dirZ !== 0) {
-      const glanceBoost = impactSpeed * 0.35;
-      tx += dirX * glanceBoost;
-      ty += dirY * glanceBoost;
-      tz += dirZ * glanceBoost;
+
+    const dir =
+      tanSpeed > 1e-3
+        ? { x: tx / tanSpeed, y: ty / tanSpeed, z: tz / tanSpeed }
+        : steerDir;
+    if (dir) {
+      const glanceBoost =
+        tanSpeed <= 1e-3 && deadOnFallback
+          ? Math.min(Math.max(impactSpeed * 0.2, 0.6), 1.0)
+          : impactSpeed * 0.35;
+      tx += dir.x * glanceBoost;
+      ty += dir.y * glanceBoost;
+      tz += dir.z * glanceBoost;
+      const steepPin = fDotN < -0.5 && tanSpeed < 0.5;
+      if ((deadOnFallback || opts.wedge || steepPin) && steerDir) {
+        const sign = dot(steerDir, carFrame.right) >= 0 ? -1 : 1;
+        deflectAngle =
+          sign * (opts.wedge ? WEDGE_DEFLECT_RAD : deadOnFallback ? DEAD_ON_DEFLECT_RAD : STEEP_PIN_DEFLECT_RAD);
+      }
+      if (opts.wedge) {
+        // Pop slightly outward from a multi-obstacle V-wedge so velocity is not
+        // killed back into the opposite collider on the next tick.
+        const wedgePop = Math.max(impactSpeed * WEDGE_POP_FACTOR, WEDGE_POP_MIN);
+        tx += outNormal.x * wedgePop;
+        ty += outNormal.y * wedgePop;
+        tz += outNormal.z * wedgePop;
+      }
     }
   }
 
-  car.vf = tx * carFrame.forward.x + ty * carFrame.forward.y + tz * carFrame.forward.z;
-  car.vl = -(tx * carFrame.right.x + ty * carFrame.right.y + tz * carFrame.right.z);
+  if (deflectAngle !== 0) {
+    car.forward = rotateInTangentPlane(carFrame.forward, carFrame.up, deflectAngle);
+  }
+  const finalFrame = deflectAngle !== 0 ? localFrame(car.pos, car.forward) : carFrame;
+  const nextVf = tx * finalFrame.forward.x + ty * finalFrame.forward.y + tz * finalFrame.forward.z;
+  const nextVl = -(tx * finalFrame.right.x + ty * finalFrame.right.y + tz * finalFrame.right.z);
+  car.vf = Math.abs(nextVf) < 1e-12 ? 0 : nextVf;
+  car.vl = Math.abs(nextVl) < 1e-12 ? 0 : nextVl;
 }
 
 /**
