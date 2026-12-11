@@ -211,22 +211,26 @@ describe('Targeting rules and movement speed', () => {
 
   it('moves Walker, Runner, and Brute at their specified speeds', () => {
     const target = moveOnSphere(origin, { x: 0, y: 0, z: 50 }, PLANET_RADIUS);
+    const farCarPos = moveOnSphere(origin, { x: 0, y: 0, z: -30 }, PLANET_RADIUS);
+    const wStart = moveOnSphere(origin, { x: -10, y: 0, z: 0 }, PLANET_RADIUS);
+    const rStart = origin;
+    const bStart = moveOnSphere(origin, { x: 10, y: 0, z: 0 }, PLANET_RADIUS);
     const swarm = createZombieSwarm(3);
-    const w = spawnZombie(swarm, 'walker', origin);
-    const r = spawnZombie(swarm, 'runner', origin);
-    const b = spawnZombie(swarm, 'brute', origin);
+    const w = spawnZombie(swarm, 'walker', wStart);
+    const r = spawnZombie(swarm, 'runner', rStart);
+    const b = spawnZombie(swarm, 'brute', bStart);
 
     stepZombies(swarm, 1.0, {
       driving: false,
-      car: { pos: origin, forward, vf: 0, vl: 0 },
+      car: { pos: farCarPos, forward, vf: 0, vl: 0 },
       playerPos: target,
       travelForward: forward,
       horizonDist: 100,
     });
 
-    expect(greatCircleDistance(origin, w.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.walker.speed, 1);
-    expect(greatCircleDistance(origin, r.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.runner.speed, 1);
-    expect(greatCircleDistance(origin, b.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.brute.speed, 1);
+    expect(greatCircleDistance(wStart, w.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.walker.speed, 1);
+    expect(greatCircleDistance(rStart, r.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.runner.speed, 1);
+    expect(greatCircleDistance(bStart, b.pos, PLANET_RADIUS)).toBeCloseTo(ZOMBIE_TYPES.brute.speed, 1);
   });
 });
 

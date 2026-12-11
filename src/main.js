@@ -2517,6 +2517,7 @@ function frame(now) {
       travelForward,
       horizonDist: scene.fog.far,
       customers: planet.layout?.customers,
+      layout: planet.layout,
       radius: planet.radius,
     });
     for (const z of zombieEvents.rammed) emitZombieHitFeedback(z.pos, 0.9);

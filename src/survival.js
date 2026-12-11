@@ -14,6 +14,10 @@ import { exitCarOnSphere, slideCarVelocityAlongNormal } from './carModel.js';
 export const PLAYER_HIT_RADIUS = 1.1;
 /** Invulnerability grace window (seconds) after losing a Heart On foot. */
 export const PLAYER_HIT_GRACE_SECONDS = 1.0;
+/** Initial outward pushback speed (m/s) applied to attacking Zombies on a Heart hit. */
+export const HEART_HIT_PUSHBACK_SPEED = 12;
+/** Duration (seconds) over which the Heart-hit pushback impulse decays to zero. */
+export const HEART_HIT_PUSHBACK_DURATION = 0.25;
 /** Seconds riding in a Car required to refill one Heart. */
 export const HEART_REFILL_SECONDS = 2.0;
 /** Car speed (m/s) below which Walkers and Runners in contact damage the Car. */
@@ -26,10 +30,16 @@ export const ZOMBIE_CAR_DPS = {
   runner: 8,
   brute: 25,
 };
+/** Car body radius (meters) added to solid obstacle radii for Car collision. */
+export const CAR_OBSTACLE_BODY_RADIUS = 1.8;
+/** Physical radius (meters) of a solid Town building (Restaurant, Shop, non-Customer house). */
+export const BUILDING_RADIUS = 2.8;
+/** Physical radius (meters) of a solid tree trunk (Town + farmhouse). */
+export const TREE_RADIUS = 0.6;
 /** Combined center-to-center stop radius (meters) for a Car hitting a building. */
-export const BUILDING_COLLISION_RADIUS = 4.6;
+export const BUILDING_COLLISION_RADIUS = BUILDING_RADIUS + CAR_OBSTACLE_BODY_RADIUS;
 /** Combined center-to-center stop radius (meters) for a Car hitting a tree. */
-export const TREE_COLLISION_RADIUS = 2.4;
+export const TREE_COLLISION_RADIUS = TREE_RADIUS + CAR_OBSTACLE_BODY_RADIUS;
 
 /**
  * Step the player's Hearts one fixed tick.
@@ -72,15 +82,30 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
     return { hit: false, died: false, refilled: 0 };
   }
 
+  let firstAttacker = null;
   for (let i = 0; i < zombies.length; i++) {
     const z = zombies[i];
     if (greatCircleDistance(player.pos, z.pos, radius) <= PLAYER_HIT_RADIUS) {
-      player.hearts = Math.max(0, player.hearts - 1);
-      player.hitGraceTimer = PLAYER_HIT_GRACE_SECONDS;
-      const died = player.hearts <= 0;
-      if (died) player.dead = true;
-      return { hit: true, died, refilled: 0, attackerType: z.type };
+      if (!firstAttacker) firstAttacker = z;
+      const inward = tangentDirection(z.pos, player.pos);
+      const outDir = inward
+        ? { x: -inward.x, y: -inward.y, z: -inward.z }
+        : localFrame(z.pos, z.forward).forward;
+      z.pushback = {
+        dir: outDir,
+        speed: HEART_HIT_PUSHBACK_SPEED,
+        time: HEART_HIT_PUSHBACK_DURATION,
+        duration: HEART_HIT_PUSHBACK_DURATION,
+      };
     }
+  }
+
+  if (firstAttacker) {
+    player.hearts = Math.max(0, player.hearts - 1);
+    player.hitGraceTimer = PLAYER_HIT_GRACE_SECONDS;
+    const died = player.hearts <= 0;
+    if (died) player.dead = true;
+    return { hit: true, died, refilled: 0, attackerType: firstAttacker.type };
   }
 
   return { hit: false, died: false, refilled: 0 };
@@ -162,48 +187,125 @@ function pushCarFromCircle(car, obstaclePos, minDist, planetRadius) {
   return true;
 }
 
-/**
- * Stop the Car against Town buildings (Restaurant, Shops, non-Customer houses)
- * and trees (Town + farmhouse) without damaging Car health (ticket #50).
- * Customer houses are already enclosed by Yard collision in src/yard.js.
- * @param {ReturnType<import('./carModel.js').createCarOnSphere>} car
- * @param {{ towns?: Array<any>, farmhouses?: Array<any> } | null} layout
- * @param {number} [planetRadius]
- * @returns {{ collided: boolean, kind: 'building' | 'tree' | null }}
- */
-export function resolveCarObstacleCollision(car, layout, planetRadius = PLANET_RADIUS) {
-  if (!car || !layout) return { collided: false, kind: null };
-  let collided = false;
-  let kind = null;
+function withinChordDistance(a, b, distMeters, planetRadius) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  const maxChord = distMeters / planetRadius;
+  return dx * dx + dy * dy + dz * dz <= maxChord * maxChord;
+}
 
-  const checkList = (items, minDist, hitKind, skipFn) => {
+/**
+ * Shared solid-obstacle query for Cars and Zombies (tickets #78, #80).
+ * Returns circular solid colliders `{ pos, radius, kind }` whose outer edge
+ * lies within `maxDist` meters of `pos`.
+ * Reads Town buildings/trees, farmhouse trees, any `layout.solidObstacles` or
+ * `layout.solidProps` array, plus optional `extraObstacles`.
+ * @param {{ x: number, y: number, z: number }} pos
+ * @param {number} maxDist meters
+ * @param {{ towns?: Array<any>, farmhouses?: Array<any>, solidObstacles?: Array<any>, solidProps?: Array<any> } | null} [layout]
+ * @param {Array<{ pos: { x: number, y: number, z: number }, radius: number, kind?: string }> | null} [extraObstacles]
+ * @param {number} [planetRadius]
+ * @returns {Array<{ pos: { x: number, y: number, z: number }, radius: number, kind: string }>}
+ */
+export function querySolidObstacles(
+  pos,
+  maxDist,
+  layout = null,
+  extraObstacles = null,
+  planetRadius = PLANET_RADIUS,
+) {
+  const results = [];
+  if (!pos || (!layout && !extraObstacles)) return results;
+
+  const pushIfNear = (itemPos, itemRadius, kind, rawItem = null) => {
+    if (!itemPos) return;
+    if (withinChordDistance(pos, itemPos, maxDist + itemRadius, planetRadius)) {
+      results.push(rawItem ?? { pos: itemPos, radius: itemRadius, kind });
+    }
+  };
+
+  const pushList = (items, itemRadius, kind, skipFn) => {
     if (!items) return;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (!item || (skipFn && skipFn(item))) continue;
-      if (pushCarFromCircle(car, item.pos, minDist, planetRadius)) {
-        collided = true;
-        kind = hitKind;
+      pushIfNear(item.pos, itemRadius, kind);
+    }
+  };
+
+  const pushCustomList = (items) => {
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item || !item.pos || typeof item.radius !== 'number') continue;
+      const kind = item.kind ?? 'prop';
+      if (withinChordDistance(pos, item.pos, maxDist + item.radius, planetRadius)) {
+        results.push(item.kind ? item : { pos: item.pos, radius: item.radius, kind });
       }
     }
   };
 
-  const towns = layout.towns ?? [];
-  for (let i = 0; i < towns.length; i++) {
-    const town = towns[i];
-    const broad = (town.padRadius ?? 100) + 20;
-    if (greatCircleDistance(car.pos, town.center, planetRadius) > broad) continue;
-    checkList(town.restaurant ? [town.restaurant] : null, BUILDING_COLLISION_RADIUS, 'building');
-    checkList(town.shops, BUILDING_COLLISION_RADIUS, 'building');
-    checkList(town.houses, BUILDING_COLLISION_RADIUS, 'building', (h) => h.isCustomer);
-    checkList(town.trees, TREE_COLLISION_RADIUS, 'tree');
+  if (layout) {
+    const towns = layout.towns ?? [];
+    for (let i = 0; i < towns.length; i++) {
+      const town = towns[i];
+      const broad = maxDist + (town.padRadius ?? 100) + 20;
+      if (!withinChordDistance(pos, town.center, broad, planetRadius)) continue;
+      if (town.restaurant) pushIfNear(town.restaurant.pos, BUILDING_RADIUS, 'building');
+      pushList(town.shops, BUILDING_RADIUS, 'building');
+      pushList(town.houses, BUILDING_RADIUS, 'building', (h) => h.isCustomer);
+      pushList(town.trees, TREE_RADIUS, 'tree');
+    }
+
+    const farmhouses = layout.farmhouses ?? [];
+    for (let i = 0; i < farmhouses.length; i++) {
+      const farm = farmhouses[i];
+      if (!withinChordDistance(pos, farm.center, maxDist + 45, planetRadius)) continue;
+      pushList(farm.trees, TREE_RADIUS, 'tree');
+    }
+
+    pushCustomList(layout.solidObstacles);
+    pushCustomList(layout.solidProps);
   }
 
-  const farmhouses = layout.farmhouses ?? [];
-  for (let i = 0; i < farmhouses.length; i++) {
-    const farm = farmhouses[i];
-    if (greatCircleDistance(car.pos, farm.center, planetRadius) > 45) continue;
-    checkList(farm.trees, TREE_COLLISION_RADIUS, 'tree');
+  pushCustomList(extraObstacles);
+  return results;
+}
+
+/**
+ * Stop the Car against Town buildings (Restaurant, Shops, non-Customer houses),
+ * trees (Town + farmhouse), and countryside solid props without damaging Car health (tickets #50, #78, #80).
+ * Customer houses are already enclosed by Yard collision in src/yard.js.
+ * @param {ReturnType<import('./carModel.js').createCarOnSphere>} car
+ * @param {{ towns?: Array<any>, farmhouses?: Array<any>, solidObstacles?: Array<any>, solidProps?: Array<any> } | null} layout
+ * @param {number} [planetRadius]
+ * @param {Array<{ pos: { x: number, y: number, z: number }, radius: number, kind?: string }> | null} [extraObstacles]
+ * @returns {{ collided: boolean, kind: string | null }}
+ */
+export function resolveCarObstacleCollision(
+  car,
+  layout,
+  planetRadius = PLANET_RADIUS,
+  extraObstacles = null,
+) {
+  if (!car || (!layout && !extraObstacles)) return { collided: false, kind: null };
+  let collided = false;
+  let kind = null;
+
+  const nearby = querySolidObstacles(
+    car.pos,
+    CAR_OBSTACLE_BODY_RADIUS + 0.5,
+    layout,
+    extraObstacles,
+    planetRadius,
+  );
+  for (let i = 0; i < nearby.length; i++) {
+    const obs = nearby[i];
+    if (pushCarFromCircle(car, obs.pos, obs.radius + CAR_OBSTACLE_BODY_RADIUS, planetRadius)) {
+      collided = true;
+      kind = obs.kind;
+    }
   }
 
   return { collided, kind };
