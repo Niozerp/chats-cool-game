@@ -13,6 +13,7 @@ import {
   localFrame,
   rotateInTangentPlane,
   advanceOnSphere,
+  moveOnSphere,
   greatCircleDistance,
 } from './sphere.js';
 
@@ -33,16 +34,27 @@ export const HIT_RADIUS = 1.0; // meters, projectile-to-target center
  * @returns {GunState}
  */
 export function createGunState() {
-  return { ammo: AMMO_MAX, cooldown: 0, reloadTimer: 0 };
+  return {
+    ammo: AMMO_MAX,
+    cooldown: 0,
+    reloadTimer: 0,
+    burstRemaining: 0,
+    burstTimer: 0,
+    burstInterval: 0,
+    shotSeq: 0,
+  };
 }
 
 /**
- * Step the gun one fixed tick: cooldown decay and reload refill.
+ * Step the gun one fixed tick: cooldown decay, burst interval timer, and reload refill.
  * @param {GunState} gun
  * @param {number} dt seconds
  */
 export function stepGun(gun, dt) {
   gun.cooldown = Math.max(0, gun.cooldown - dt);
+  if ((gun.burstTimer ?? 0) > 0) {
+    gun.burstTimer = Math.max(0, gun.burstTimer - dt);
+  }
   if (gun.reloadTimer > 0) {
     gun.reloadTimer = Math.max(0, gun.reloadTimer - dt);
     if (gun.reloadTimer === 0) gun.ammo = AMMO_MAX;
@@ -165,47 +177,51 @@ function inheritedForwardSpeed(carVelocity, shotDir) {
   return proj > 0 ? proj : 0;
 }
 
-/**
- * Attempt to fire one or more spherical projectiles with Perk modifiers
- * (fire rate, extra projectiles, piercing, shot range) (ticket #51).
- * Returns an array of spawned projectiles (empty if gun did not fire).
- * @param {GunState} gun
- * @param {{ x: number, y: number, z: number }} pos unit sphere position
- * @param {{ x: number, y: number, z: number }} dir tangent direction
- * @param {{
- *   cooldownMultiplier?: number,
- *   extraProjectiles?: number,
- *   piercing?: number,
- *   shotRangeMultiplier?: number,
- * }} [opts]
- */
-export function tryFireVolleyOnSphere(gun, pos, dir, opts = {}) {
-  const baseCooldown = opts.cooldown ?? COOLDOWN;
-  const cooldownMultiplier = opts.cooldownMultiplier ?? 1;
-  if (!consumeShot(gun, cooldownMultiplier, baseCooldown)) return [];
+function buildVolleyOnSphere(gun, pos, dir, opts = {}) {
   const frame = localFrame(pos, dir);
   const baseProjectiles = Math.max(1, Math.floor(opts.projectiles ?? 1));
   const count = baseProjectiles + Math.max(0, Math.floor(opts.extraProjectiles ?? 0));
   const spreadRad = opts.spreadRad ?? VOLLEY_SPREAD_RAD;
+  const lateralOffset = Number.isFinite(opts.lateralOffset) && opts.lateralOffset > 0 ? opts.lateralOffset : 0;
+  const jitterRad = Number.isFinite(opts.jitterRad) && opts.jitterRad > 0 ? opts.jitterRad : 0;
+  const planetRadius = Number.isFinite(opts.planetRadius) && opts.planetRadius > 0 ? opts.planetRadius : PLANET_RADIUS;
   const baseRange = Number.isFinite(opts.range) && opts.range > 0
     ? opts.range
     : PROJECTILE_RANGE * Math.max(0.1, opts.rangeMultiplier ?? 1);
   const maxRange = baseRange * Math.max(0.1, opts.shotRangeMultiplier ?? 1);
   const pierceLeft = Math.max(0, Math.floor(opts.piercing ?? 0)) + Math.max(0, Math.floor(opts.extraPiercing ?? 0));
   const damage = opts.damage ?? 1;
+  const splashRadius = Number.isFinite(opts.splashRadius) && opts.splashRadius > 0 ? opts.splashRadius : 0;
+  const splashDamage = Number.isFinite(opts.splashDamage) && opts.splashDamage > 0 ? opts.splashDamage : damage;
   const baseSpeed = Number.isFinite(opts.speed) && opts.speed > 0 ? opts.speed : PROJECTILE_SPEED;
   const carVelocity = opts.carVelocity ?? null;
   const originPos = opts.originPos ? normalize(opts.originPos) : frame.up;
+  const seq = (gun.shotSeq ?? 0) + 1;
+  gun.shotSeq = seq;
+  const jitter = jitterRad > 0 ? Math.sin(seq * 2.399963229728653) * jitterRad : 0;
   const shots = [];
   for (let i = 0; i < count; i++) {
-    const offset = (i - (count - 1) / 2) * spreadRad;
+    const centeredIdx = i - (count - 1) / 2;
+    const offset = centeredIdx * spreadRad + jitter;
+    let shotPos = frame.up;
+    let shotOrigin = originPos;
+    if (lateralOffset > 0 && count >= 2) {
+      const shift = centeredIdx * lateralOffset;
+      const disp = {
+        x: frame.right.x * shift,
+        y: frame.right.y * shift,
+        z: frame.right.z * shift,
+      };
+      shotPos = moveOnSphere(frame.up, disp, planetRadius);
+      shotOrigin = moveOnSphere(originPos, disp, planetRadius);
+    }
     const shotDir = offset === 0
       ? frame.forward
       : rotateInTangentPlane(frame.forward, frame.up, offset);
     const speed = baseSpeed + inheritedForwardSpeed(carVelocity, shotDir);
     shots.push({
-      pos: frame.up,
-      prevPos: originPos,
+      pos: shotPos,
+      prevPos: shotOrigin,
       stepped: false,
       dir: shotDir,
       speed,
@@ -214,9 +230,42 @@ export function tryFireVolleyOnSphere(gun, pos, dir, opts = {}) {
       ttl: maxRange / speed,
       pierceLeft,
       damage,
+      splashRadius,
+      splashDamage,
     });
   }
   return shots;
+}
+
+/**
+ * Attempt to fire one or more spherical projectiles with Perk modifiers
+ * (fire rate, extra projectiles, piercing, shot range) and Gun catalog traits
+ * (burst, twin-shot lateral offset, rotary jitter, splash) (tickets #51, #81).
+ * Returns an array of spawned projectiles (empty if gun did not fire).
+ */
+export function tryFireVolleyOnSphere(gun, pos, dir, opts = {}) {
+  const baseCooldown = opts.cooldown ?? COOLDOWN;
+  const cooldownMultiplier = opts.cooldownMultiplier ?? 1;
+  if (!consumeShot(gun, cooldownMultiplier, baseCooldown)) return [];
+  const burstCount = Math.max(1, Math.floor(opts.burstCount ?? 1));
+  if (burstCount > 1) {
+    const interval = Number.isFinite(opts.burstInterval) && opts.burstInterval > 0 ? opts.burstInterval : 0.06;
+    gun.burstRemaining = burstCount - 1;
+    gun.burstInterval = interval;
+    gun.burstTimer = interval;
+  }
+  return buildVolleyOnSphere(gun, pos, dir, opts);
+}
+
+/**
+ * Emit queued follow-up rounds for a burst-fire Gun once its burst timer
+ * elapses (ticket #81). Returns an array of spawned projectiles (empty if none due).
+ */
+export function stepGunBurstOnSphere(gun, pos, dir, opts = {}) {
+  if (!gun || (gun.burstRemaining ?? 0) <= 0 || (gun.burstTimer ?? 0) > 0) return [];
+  gun.burstRemaining -= 1;
+  gun.burstTimer = gun.burstRemaining > 0 ? (gun.burstInterval || 0.06) : 0;
+  return buildVolleyOnSphere(gun, pos, dir, opts);
 }
 
 /**
@@ -325,11 +374,22 @@ export function pointToGreatCircleSegment(a, b, p, radius = PLANET_RADIUS) {
   return da <= db ? { dist: da, t: 0 } : { dist: db, t: 1 };
 }
 
+function isNonZombieEntity(target) {
+  return Boolean(
+    target?.isPlayer ||
+    target?.isCar ||
+    target?.kind === 'player' ||
+    target?.kind === 'car',
+  );
+}
+
 /**
  * Detect hits between spherical projectiles and targets using swept great-circle
  * segments from each shot's `prevPos` (body/muzzle on its first tick) to `pos`.
  * Prefers the earliest hit along the segment (tie-broken by closest distance).
- * @param {{ pos: { x: number, y: number, z: number }, prevPos?: { x: number, y: number, z: number } }[]} shots
+ * Projectiles with `splashRadius > 0` also emit Zombie-only `splashHits` and
+ * `explosions` around the impact point (never damaging player or Car entities).
+ * @param {{ pos: { x: number, y: number, z: number }, prevPos?: { x: number, y: number, z: number }, splashRadius?: number, splashDamage?: number }[]} shots
  * @param {{ pos: { x: number, y: number, z: number } }[]} targets
  * @param {number} [radius]
  * @param {number} [planetRadius]
@@ -337,12 +397,15 @@ export function pointToGreatCircleSegment(a, b, p, radius = PLANET_RADIUS) {
 export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRadius = PLANET_RADIUS) {
   const hits = [];
   const remaining = [];
+  const splashHits = [];
+  const explosions = [];
   for (const s of shots) {
     const startPos = s.prevPos ?? s.pos;
     let best = null;
     let bestT = Infinity;
     let bestDist = Infinity;
     for (const t of targets) {
+      if (isNonZombieEntity(t)) continue;
       if (s.hitIds && t.id !== undefined && s.hitIds.has(t.id)) continue;
       const { dist, t: segT } = pointToGreatCircleSegment(startPos, s.pos, t.pos, planetRadius);
       if (dist <= radius) {
@@ -355,6 +418,19 @@ export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRa
     }
     if (best) {
       hits.push(best);
+      if ((s.splashRadius ?? 0) > 0) {
+        const center = best.pos;
+        const splashRadius = s.splashRadius;
+        const splashDamage = s.splashDamage ?? s.damage ?? 1;
+        explosions.push({ pos: center, radius: splashRadius });
+        for (const t of targets) {
+          if (t === best || isNonZombieEntity(t)) continue;
+          if (best.id !== undefined && t.id === best.id) continue;
+          if (greatCircleDistance(center, t.pos, planetRadius) <= splashRadius) {
+            splashHits.push({ target: t, damage: splashDamage, center });
+          }
+        }
+      }
       if ((s.pierceLeft ?? 0) > 0) {
         s.pierceLeft -= 1;
         if (!s.hitIds) s.hitIds = new Set();
@@ -365,5 +441,5 @@ export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRa
       remaining.push(s);
     }
   }
-  return { hits, remaining };
+  return { hits, remaining, splashHits, explosions };
 }
