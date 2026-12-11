@@ -83,6 +83,7 @@ import {
   createGunState,
   stepGun,
   tryFireVolleyOnSphere,
+  stepGunBurstOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
 } from './gun.js';
@@ -109,9 +110,10 @@ import {
   formatLevelHud,
 } from './progression.js';
 import {
-  GUN_TIERS,
+  GUN_CATALOG,
   createShopState,
   getEquippedGun,
+  resolveGunId,
   getGearModifiers,
   applyCarGear,
   getShopOffers,
@@ -2040,7 +2042,7 @@ function getActiveShopOffers() {
   const kind = shopState?.activeShop?.kind ?? 'gun-shop';
   if (kind === 'garage') return getGarageOffers(activeCar, cash);
   if (kind === 'mechanic') return getMechanicOffers(activeCar, cash);
-  return getShopOffers(shopState, cash);
+  return getShopOffers(shopState, cash, { seed: planet?.seed ?? shopState?.seed ?? 0 });
 }
 
 function renderShopModal() {
@@ -2144,7 +2146,9 @@ function purchaseShopOffer(offerKey) {
     updateHud();
     return { bought: true, kind: 'repair', ...result };
   }
-  const result = buyShopOffer(shopState, deliveryState, offerKey);
+  const result = buyShopOffer(shopState, deliveryState, offerKey, {
+    seed: planet?.seed ?? shopState?.seed ?? 0,
+  });
   if (!result.bought) return result;
   if (result.kind === 'gun') {
     syncEquippedBlasterModel();
@@ -2231,7 +2235,7 @@ function applyPlanet(checkpoint = null) {
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
   progression = createProgressionState(planet.seed, { perkOfferCount: passiveMods.perkOfferCount });
-  shopState = createShopState();
+  shopState = createShopState(planet.seed);
   if (checkpoint?.progression) {
     progression.level = checkpoint.progression.level;
     progression.xp = checkpoint.progression.xp;
@@ -2241,7 +2245,7 @@ function applyPlanet(checkpoint = null) {
     progression.perks = { ...(checkpoint.progression.perks ?? {}) };
   }
   if (checkpoint?.shop) {
-    shopState.gunIndex = checkpoint.shop.gunIndex;
+    shopState.gunId = resolveGunId(checkpoint.shop);
     shopState.gear = { ...shopState.gear, ...(checkpoint.shop.gear ?? {}) };
   }
   syncEquippedBlasterModel();
@@ -2341,6 +2345,7 @@ loadScaled('blaster-a', (gltf, scale) => {
   muzzleFlash.visible = false;
   blasterPivot.add(muzzleFlash);
   if (playerObj) playerObj.add(blasterPivot);
+  syncEquippedBlasterModel();
 }, 'failed to load blaster-a:');
 
 // Car-mounted blaster (ticket #32): a Blaster Kit model at the car's nose,
@@ -2363,15 +2368,15 @@ loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
   syncEquippedBlasterModel();
 }, 'failed to load blaster-l:');
 
-// Preload all four Gun tier Kenney blaster models (ticket #52) so buying an
-// upgrade swaps both the held blaster and the Car-mounted blaster immediately.
-for (const gunTier of GUN_TIERS) {
-  loadScaled(gunTier.asset, (gltf, scale) => {
-    blasterPrototypes.set(gunTier.asset, { scene: gltf.scene, scale });
-    if (getEquippedGun(shopState).asset === gunTier.asset) {
+// Preload all 10 Gun catalog Kenney blaster models (tickets #52, #81) so buying
+// or swapping a Gun updates both the held blaster and the Car-mounted blaster immediately.
+for (const gunDef of GUN_CATALOG) {
+  loadScaled(gunDef.asset, (gltf, scale) => {
+    blasterPrototypes.set(gunDef.asset, { scene: gltf.scene, scale });
+    if (getEquippedGun(shopState).asset === gunDef.asset) {
       syncEquippedBlasterModel();
     }
-  }, `failed to load ${gunTier.asset}:`);
+  }, `failed to load ${gunDef.asset}:`);
 }
 
 addEventListener('resize', () => {
@@ -2431,29 +2436,39 @@ function frame(now) {
     }
     const muzzlePos = driving ? body.pos : muzzleOriginOnSphere();
     carGunYawOffset = driving ? aim.turretYawOffset : 0;
-    if (aim.fire) {
-      const fired = tryFireVolleyOnSphere(gun, muzzlePos, aim.dir, {
-        ...perkMods,
-        cooldown: equippedGun.cooldown,
-        projectiles: equippedGun.projectiles,
-        spreadRad: equippedGun.spreadRad,
-        piercing: equippedGun.piercing,
-        extraPiercing: perkMods.piercing,
-        speed: equippedGun.speed,
-        range: equippedGun.range,
-        rangeMultiplier: equippedGun.rangeMultiplier,
-        damage: equippedGun.damage,
-        carVelocity: driving ? carVelocityOnSphere(activeCar) : null,
-        originPos: body.pos,
-      });
-      if (fired.length > 0) {
-        shots.push(...fired);
-        sfx.shoot();
-        // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
-        if (!driving) {
-          muzzleTimer = MUZZLE_TIME;
-          recoilT = 1;
-        }
+    const fireOpts = {
+      ...perkMods,
+      cooldown: equippedGun.cooldown,
+      burstCount: equippedGun.burstCount,
+      burstInterval: equippedGun.burstInterval,
+      projectiles: equippedGun.projectiles,
+      spreadRad: equippedGun.spreadRad,
+      lateralOffset: equippedGun.lateralOffset,
+      jitterRad: equippedGun.jitterRad,
+      piercing: equippedGun.piercing,
+      extraPiercing: perkMods.piercing,
+      speed: equippedGun.speed,
+      range: equippedGun.range,
+      rangeMultiplier: equippedGun.rangeMultiplier,
+      damage: equippedGun.damage,
+      splashRadius: equippedGun.splashRadius,
+      splashDamage: equippedGun.splashDamage,
+      carVelocity: driving ? carVelocityOnSphere(activeCar) : null,
+      originPos: body.pos,
+      planetRadius: planet.radius,
+    };
+    const burstFired = stepGunBurstOnSphere(gun, muzzlePos, aim.dir, fireOpts);
+    const triggerFired = aim.fire ? tryFireVolleyOnSphere(gun, muzzlePos, aim.dir, fireOpts) : [];
+    const fired = burstFired.length > 0 || triggerFired.length > 0
+      ? [...burstFired, ...triggerFired]
+      : [];
+    if (fired.length > 0) {
+      shots.push(...fired);
+      sfx.shoot();
+      // Held-blaster cue (ticket #18): flash + recoil on on-foot shots only.
+      if (!driving) {
+        muzzleTimer = MUZZLE_TIME;
+        recoilT = 1;
       }
     }
     const emitZombieHitFeedback = (pos, altitude) => {
@@ -2476,16 +2491,34 @@ function frame(now) {
 
     stepProjectilesOnSphere(shots, FIXED_DT, planet.radius);
     if (shots.length > 0 && liveTargets.length > 0) {
-      const { hits, remaining } = detectHitsOnSphere(shots, liveTargets, undefined, planet.radius);
+      const { hits, remaining, splashHits, explosions } = detectHitsOnSphere(
+        shots,
+        liveTargets,
+        undefined,
+        planet.radius,
+      );
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
+        const damageMult = GUN_BASE_DAMAGE * perkMods.gunDamageMultiplier * passiveMods.gunDamageMultiplier;
         const { killed } = applyGunHitsToZombies(
           zombieSwarm,
           hits,
-          GUN_BASE_DAMAGE * equippedGun.damage * perkMods.gunDamageMultiplier * passiveMods.gunDamageMultiplier,
+          equippedGun.damage * damageMult,
         );
         for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
+        if (splashHits.length > 0) {
+          const splashTargets = splashHits.map((sh) => sh.target);
+          const splashDmg = (splashHits[0].damage ?? equippedGun.splashDamage ?? equippedGun.damage) * damageMult;
+          const splashRes = applyGunHitsToZombies(zombieSwarm, splashTargets, splashDmg);
+          killed.push(...splashRes.killed);
+          for (const sh of splashHits) emitZombieHitFeedback(sh.target.pos, MUZZLE_HEIGHT);
+        }
+        for (const exp of explosions) {
+          const ept = terrainSurfacePoint(planet.terrain, exp.pos, 0.8);
+          particles.spawnPop(ept.x, ept.y, ept.z, exp.pos, 0xf97316, 10);
+          sfx.smash();
+        }
         handleKilledZombies(killed);
         if (menu.screen !== 'playing') {
           acc = 0;
@@ -2900,7 +2933,7 @@ window.__game = {
   get equippedGun() { return getEquippedGun(shopState); },
   get gear() { return shopState ? { ...shopState.gear } : {}; },
   get gearModifiers() { return getGearModifiers(shopState); },
-  get shopOffers() { return getShopOffers(shopState, deliveryState?.cash ?? 0); },
+  get shopOffers() { return getShopOffers(shopState, deliveryState?.cash ?? 0, { seed: planet?.seed ?? shopState?.seed ?? 0 }); },
   get garageOffers() { return getGarageOffers(activeCar, deliveryState?.cash ?? 0); },
   get repairCost() { return getRepairCost(activeCar); },
   get nearbyCarPrompt() { return formatNearbyCarPrompt(player, cars, { planetRadius: planet.radius }); },

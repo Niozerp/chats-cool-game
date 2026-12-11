@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   GUN_TIERS,
+  getGunById,
   GEAR_SLOTS,
   GEAR_PRICES,
   SHOP_ZONE_RADIUS,
   SHOP_STOP_SPEED,
   createShopState,
   getEquippedGun,
-  getNextGunOffer,
   getGearModifiers,
   applyCarGear,
   getShopOffers,
@@ -26,17 +26,23 @@ import { applyCarHealthPerk } from '../src/progression.js';
 import { stepDelivery } from '../src/delivery.js';
 import { PLANET_RADIUS, advanceOnSphere } from '../src/sphere.js';
 
-describe('Guns (ticket #52)', () => {
-  it('defines four Guns in tier order with prices 0, 150, 500, 1500 and Kenney blaster assets', () => {
-    expect(GUN_TIERS.map((g) => g.name)).toEqual(['Dart', 'Repeater', 'Scatter', 'Heavy']);
-    expect(GUN_TIERS.map((g) => g.price)).toEqual([0, 150, 500, 1500]);
+describe('Guns (tickets #52, #81)', () => {
+  it('defines the 10-Gun catalog including Dart, Repeater, Scatter, and Heavy Piercer with Kenney blaster assets', () => {
+    expect(GUN_TIERS).toHaveLength(10);
+    expect(getGunById('dart')?.price).toBe(0);
+    expect(getGunById('repeater')?.price).toBe(150);
+    expect(getGunById('scatter')?.price).toBe(500);
+    expect(getGunById('heavy')?.price).toBe(1500);
     for (const gun of GUN_TIERS) {
       expect(gun.asset).toMatch(/^blaster-[a-r]$/);
     }
   });
 
   it('gives each Gun distinct fire rate, spread, piercing, range, and damage behavior', () => {
-    const [dart, repeater, scatter, heavy] = GUN_TIERS;
+    const dart = getGunById('dart');
+    const repeater = getGunById('repeater');
+    const scatter = getGunById('scatter');
+    const heavy = getGunById('heavy');
     // Repeater fires faster than Dart; Heavy fires slower than Dart
     expect(repeater.cooldown).toBeLessThan(dart.cooldown);
     expect(heavy.cooldown).toBeGreaterThan(dart.cooldown);
@@ -88,43 +94,39 @@ describe('Guns (ticket #52)', () => {
   });
 });
 
-describe('Shop offers, purchasing, and zone detection (ticket #52)', () => {
-  it('offers only the next Gun tier and each Gear slot next tier, and spends Cash', () => {
+describe('Shop offers, purchasing, and zone detection (tickets #52, #81)', () => {
+  it('offers 2-3 seeded Guns alongside the 4 Gear slots, and spends Cash by gunId', () => {
     const shop = createShopState();
     const wallet = { cash: 3000 };
 
-    // Initially Dart is equipped; next Gun offer is Repeater (150), plus 4 Gear slots at 100
+    // Initially Dart is equipped; offers include 2-3 seeded Guns + 4 Gear slots
     expect(getEquippedGun(shop).id).toBe('dart');
     expect(formatGunHud(shop)).toEqual({ id: 'dart', name: 'Dart', label: 'GUN', text: 'Dart' });
     const initialOffers = getShopOffers(shop, wallet.cash);
-    expect(initialOffers.map((o) => o.key)).toEqual([
-      'gun:repeater',
+    const gunOffers = initialOffers.filter((o) => o.kind === 'gun');
+    const gearOffers = initialOffers.filter((o) => o.kind === 'gear');
+    expect(gunOffers.length).toBeGreaterThanOrEqual(2);
+    expect(gunOffers.length).toBeLessThanOrEqual(3);
+    expect(gearOffers.map((o) => o.key)).toEqual([
       'gear:engine',
       'gear:tires',
       'gear:armor',
       'gear:cateringBag',
     ]);
-    expect(initialOffers[0].price).toBe(150);
 
-    // Cannot skip straight to Scatter or Heavy
-    expect(buyShopOffer(shop, wallet, 'gun:scatter')).toEqual({ bought: false, reason: 'unavailable' });
-    expect(wallet.cash).toBe(3000);
-
-    // Buy Repeater (150) -> Scatter (500) -> Heavy (1500)
+    // Buy Repeater (150) -> Scatter (500) -> Heavy Piercer (1500)
     expect(buyShopOffer(shop, wallet, 'gun:repeater')).toMatchObject({ bought: true, id: 'repeater', price: 150 });
     expect(wallet.cash).toBe(2850);
     expect(getEquippedGun(shop).id).toBe('repeater');
     expect(formatGunHud(shop).text).toBe('Repeater');
-    expect(getNextGunOffer(shop).id).toBe('scatter');
 
     expect(buyShopOffer(shop, wallet, 'gun:scatter')).toMatchObject({ bought: true, id: 'scatter', price: 500 });
     expect(wallet.cash).toBe(2350);
     expect(buyShopOffer(shop, wallet, 'gun:heavy')).toMatchObject({ bought: true, id: 'heavy', price: 1500 });
     expect(wallet.cash).toBe(850);
     expect(getEquippedGun(shop).id).toBe('heavy');
-    expect(getNextGunOffer(shop)).toBeNull();
-    // No Gun offer remains once Heavy is owned
-    expect(getShopOffers(shop, wallet.cash).some((o) => o.kind === 'gun')).toBe(false);
+    // Currently equipped Gun is excluded from Shop offers
+    expect(getShopOffers(shop, wallet.cash).some((o) => o.key === 'gun:heavy')).toBe(false);
   });
 
   it('rejects purchases when Cash is insufficient and leaves state unchanged', () => {
@@ -133,7 +135,7 @@ describe('Shop offers, purchasing, and zone detection (ticket #52)', () => {
     expect(buyShopOffer(shop, wallet, 'gun:repeater')).toEqual({ bought: false, reason: 'insufficient-cash' });
     expect(buyShopOffer(shop, wallet, 'gear:engine')).toEqual({ bought: false, reason: 'insufficient-cash' });
     expect(wallet.cash).toBe(99);
-    expect(shop.gunIndex).toBe(0);
+    expect(shop.gunId).toBe('dart');
     expect(shop.gear.engine).toBe(0);
   });
 
