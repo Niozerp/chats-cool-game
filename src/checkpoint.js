@@ -3,6 +3,7 @@
 
 import { PLANET_RADIUS } from './sphere.js';
 import { mulberry32 } from './terrain.js';
+import { CAR_VARIANTS, createCarOnSphere } from './carModel.js';
 import {
   PICKUP_RADIUS,
   DELIVERY_FOODS,
@@ -35,6 +36,8 @@ export function createCheckpointSnapshot({
   seed,
   runTime = 0,
   killedCount = 0,
+  runDistanceDriven = 0,
+  runCashEarned = 0,
   driving = true,
   player,
   car,
@@ -48,6 +51,8 @@ export function createCheckpointSnapshot({
     seed: (Math.trunc(Number(seed)) >>> 0),
     runTime: Math.max(0, Number(runTime) || 0),
     killedCount: Math.max(0, Math.trunc(Number(killedCount) || 0)),
+    runDistanceDriven: Math.max(0, Number(runDistanceDriven) || 0),
+    runCashEarned: Math.max(0, Number(runCashEarned) || 0),
     driving: Boolean(driving),
     player: {
       pos: cloneVec3(player?.pos),
@@ -57,6 +62,7 @@ export function createCheckpointSnapshot({
     },
     car: {
       id: String(car?.id ?? 'starter'),
+      archetype: car?.archetype ?? null,
       pos: cloneVec3(car?.pos),
       forward: cloneVec3(car?.forward),
       health: Number(car?.health ?? 100),
@@ -174,6 +180,39 @@ export function clearCheckpoint(storage = globalThis.localStorage) {
  */
 export function shouldSaveCheckpointForDeliveryEvent(event) {
   return event === 'completed';
+}
+
+/**
+ * Restore the player's active Car from a checkpoint into `cars`.
+ * Matches by `id` first; if not found (e.g. a bought Garage Car) and a known
+ * `archetype` was saved, creates and appends that Car instead of falling back
+ * to `cars[0]` (Starter Car).
+ */
+export function restoreCarFromCheckpoint(checkpoint, cars) {
+  if (!checkpoint?.car || !Array.isArray(cars)) return null;
+  const saved = checkpoint.car;
+  let target = cars.find((c) => c.id === saved.id) ?? null;
+  if (!target && saved.archetype && CAR_VARIANTS[saved.archetype]) {
+    const stats = CAR_VARIANTS[saved.archetype];
+    const base = createCarOnSphere({ ...saved.pos }, { ...saved.forward }, stats);
+    target = {
+      ...base,
+      id: saved.id,
+      archetype: saved.archetype,
+      stats,
+    };
+    cars.push(target);
+  }
+  if (!target) target = cars[0] ?? null;
+  if (!target) return null;
+  target.pos = { ...saved.pos };
+  target.forward = { ...saved.forward };
+  target.health = saved.health;
+  target.maxHealth = saved.maxHealth;
+  target.wrecked = Boolean(saved.wrecked);
+  target.speed = 0;
+  target.steer = 0;
+  return target;
 }
 
 /**

@@ -97,65 +97,84 @@ export function createParticleSystem(scene) {
     });
   }
 
-  // Toy-box Zombie pop-apart pieces on death (no blood): tumbling boxy bits
-  // tinted to the Zombie's non-red toy color and bright toy accents.
-  function spawnPop(x, y, z, up = { x: 0, y: 1, z: 0 }, color = 0x8fd175, count = 8) {
+  function spawnRadialBurst(x, y, z, up, {
+    count,
+    angleJitter,
+    outMin,
+    outRange,
+    upMin,
+    upRange,
+    lift,
+    spin,
+    scaleFor,
+    colorFor,
+    lifeFor,
+    maxLife,
+    gravity,
+  }) {
     const b = tangentBasis(up);
     for (let i = 0; i < count; i++) {
-      const angle = (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-      const outSpd = 3.2 + Math.random() * 3.8;
-      const upSpd = 3.5 + Math.random() * 3.5;
+      const angle = (i / Math.max(1, count)) * Math.PI * 2 + angleJitter();
+      const outSpd = outMin + Math.random() * outRange;
+      const upSpd = upMin + Math.random() * upRange;
       const c = Math.cos(angle) * outSpd;
       const s = Math.sin(angle) * outSpd;
-      const pieceColor = i % 3 === 0
-        ? TOY_POP_ACCENTS[i % TOY_POP_ACCENTS.length]
-        : color;
       pushParticle({
-        x: x + b.nx * 0.25,
-        y: y + b.ny * 0.25,
-        z: z + b.nz * 0.25,
+        x: x + b.nx * lift,
+        y: y + b.ny * lift,
+        z: z + b.nz * lift,
         vx: b.t1x * c + b.t2x * s + b.nx * upSpd,
         vy: b.t1y * c + b.t2y * s + b.ny * upSpd,
         vz: b.t1z * c + b.t2z * s + b.nz * upSpd,
         rx: Math.random() * Math.PI,
         ry: Math.random() * Math.PI,
-        spin: 8.5,
-        scale: 0.85 + Math.random() * 0.55,
-        color: pieceColor,
+        spin,
+        scale: scaleFor(i),
+        color: colorFor(i),
         up: { x: b.nx, y: b.ny, z: b.nz },
-        life: 0.55 + Math.random() * 0.25,
-        maxLife: 0.8,
-        gravity: 16,
+        life: lifeFor(i),
+        maxLife,
+        gravity,
       });
     }
   }
 
+  // Toy-box Zombie pop-apart pieces on death (no blood): tumbling boxy bits
+  // tinted to the Zombie's non-red toy color and bright toy accents.
+  function spawnPop(x, y, z, up = { x: 0, y: 1, z: 0 }, color = 0x8fd175, count = 8) {
+    spawnRadialBurst(x, y, z, up, {
+      count,
+      angleJitter: () => (Math.random() - 0.5) * 0.5,
+      outMin: 3.2,
+      outRange: 3.8,
+      upMin: 3.5,
+      upRange: 3.5,
+      lift: 0.25,
+      spin: 8.5,
+      scaleFor: () => 0.85 + Math.random() * 0.55,
+      colorFor: (i) => (i % 3 === 0 ? TOY_POP_ACCENTS[i % TOY_POP_ACCENTS.length] : color),
+      lifeFor: () => 0.55 + Math.random() * 0.25,
+      maxLife: 0.8,
+      gravity: 16,
+    });
+  }
+
   function spawnSparkle(x, y, z, up = { x: 0, y: 1, z: 0 }, color = 0xfbbf24, count = 6) {
-    const b = tangentBasis(up);
-    for (let i = 0; i < count; i++) {
-      const angle = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.4;
-      const outSpd = 1.6 + Math.random() * 1.8;
-      const upSpd = 2.4 + Math.random() * 2.0;
-      const c = Math.cos(angle) * outSpd;
-      const s = Math.sin(angle) * outSpd;
-      pushParticle({
-        x: x + b.nx * 0.2,
-        y: y + b.ny * 0.2,
-        z: z + b.nz * 0.2,
-        vx: b.t1x * c + b.t2x * s + b.nx * upSpd,
-        vy: b.t1y * c + b.t2y * s + b.ny * upSpd,
-        vz: b.t1z * c + b.t2z * s + b.nz * upSpd,
-        rx: Math.random() * Math.PI,
-        ry: Math.random() * Math.PI,
-        spin: 9.0,
-        scale: 0.65,
-        color,
-        up: { x: b.nx, y: b.ny, z: b.nz },
-        life: 0.38,
-        maxLife: 0.38,
-        gravity: 4,
-      });
-    }
+    spawnRadialBurst(x, y, z, up, {
+      count,
+      angleJitter: () => Math.random() * 0.4,
+      outMin: 1.6,
+      outRange: 1.8,
+      upMin: 2.4,
+      upRange: 2.0,
+      lift: 0.2,
+      spin: 9.0,
+      scaleFor: () => 0.65,
+      colorFor: () => color,
+      lifeFor: () => 0.38,
+      maxLife: 0.38,
+      gravity: 4,
+    });
   }
 
   function spawnConfetti(x, y, z) {

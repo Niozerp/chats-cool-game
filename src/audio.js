@@ -31,6 +31,12 @@ export function createSoundEngine() {
     osc.stop(now + duration);
   }
 
+  function fanfare() {
+    [523, 659, 784, 1046].forEach((f, i) => {
+      setTimeout(() => tone(f, f * 1.02, 0.18, 'triangle', 0.14), i * 100);
+    });
+  }
+
   return {
     isMuted: () => muted,
     setMuted: (val) => { muted = Boolean(val); return muted; },
@@ -72,15 +78,7 @@ export function createSoundEngine() {
       setTimeout(() => tone(554, 659, 0.12, 'triangle', 0.13), 90);
       setTimeout(() => tone(659, 880, 0.2, 'triangle', 0.15), 180);
     },
-    delivery: () => {
-      [523, 659, 784, 1046].forEach((f, i) => {
-        setTimeout(() => tone(f, f * 1.02, 0.18, 'triangle', 0.14), i * 100);
-      });
-    },
-    levelComplete: () => {
-      [523, 659, 784, 1046].forEach((f, i) => {
-        setTimeout(() => tone(f, f * 1.02, 0.18, 'triangle', 0.14), i * 100);
-      });
-    },
+    delivery: fanfare,
+    levelComplete: fanfare,
   };
 }

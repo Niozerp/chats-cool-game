@@ -36,6 +36,9 @@ describe('Passive Upgrades catalog and purchasing', () => {
       'zombieCoinDrops',
       'perkChoice',
     ]);
+    const cashDrops = PASSIVE_UPGRADES.find((u) => u.id === 'zombieCoinDrops');
+    expect(cashDrops.name).toBe('Zombie Cash Drops');
+    expect(cashDrops.description).toBe('+20% Zombie Cash drop rate & value per rank');
   });
 
   it('allows buying only affordable ranks and deducts Stars across all 5 ranks', () => {
@@ -207,6 +210,7 @@ describe('End-of-Run summary and Spend Stars navigation', () => {
     const over = endRun(createMenuState());
     const spend = openSpendStars(over);
     expect(spend.screen).toBe('spendStars');
+    expect(spend.returnTo).toBe('runOver');
     expect(closeSpendStars(spend)).toEqual({ screen: 'runOver' });
     expect(driveAgain(spend)).toEqual({ screen: 'playing' });
   });

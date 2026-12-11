@@ -10,6 +10,7 @@ import {
   hasCheckpoint,
   clearCheckpoint,
   shouldSaveCheckpointForDeliveryEvent,
+  restoreCarFromCheckpoint,
   restoreDeliveryFromCheckpoint,
 } from '../src/checkpoint.js';
 
@@ -32,6 +33,8 @@ describe('checkpoint save and load', () => {
       seed: 123456,
       runTime: 42.5,
       killedCount: 7,
+      runDistanceDriven: 1450,
+      runCashEarned: 320,
       driving: true,
       player: {
         pos: { x: 0, y: 1, z: 0 },
@@ -87,6 +90,8 @@ describe('checkpoint save and load', () => {
     expect(loaded.seed).toBe(123456);
     expect(loaded.runTime).toBe(42.5);
     expect(loaded.killedCount).toBe(7);
+    expect(loaded.runDistanceDriven).toBe(1450);
+    expect(loaded.runCashEarned).toBe(320);
     expect(loaded.driving).toBe(true);
     expect(loaded.player.hearts).toBe(5);
     expect(loaded.car.health).toBe(85);
@@ -223,5 +228,41 @@ describe('title screen Resume Run gating', () => {
 
     clearCheckpoint(storage);
     expect(hasCheckpoint(storage)).toBe(false);
+  });
+
+  it('restores a bought Garage Car by archetype when its id is not in cars', () => {
+    const snap = createCheckpointSnapshot({
+      seed: 42,
+      runTime: 90,
+      runDistanceDriven: 820,
+      runCashEarned: 1950,
+      driving: true,
+      player: { pos: { x: 0, y: 1, z: 0 }, forward: { x: 0, y: 0, z: 1 }, hearts: 5, maxHearts: 5 },
+      car: {
+        id: 'garage-car-heavy-1',
+        archetype: 'heavy',
+        pos: { x: 0, y: 0, z: 1 },
+        forward: { x: 1, y: 0, z: 0 },
+        health: 120,
+        maxHealth: 180,
+        wrecked: false,
+      },
+      delivery: { sequence: 3, completedCount: 2, cash: 450, stars: 4, xp: 100, current: null },
+    });
+    expect(snap.car.archetype).toBe('heavy');
+    expect(snap.runDistanceDriven).toBe(820);
+    expect(snap.runCashEarned).toBe(1950);
+
+    const starter = { id: 'starter', archetype: null, pos: { x: 0, y: 1, z: 0 }, forward: { x: 0, y: 0, z: 1 }, health: 100, maxHealth: 100, wrecked: false };
+    const cars = [starter];
+    const restored = restoreCarFromCheckpoint(snap, cars);
+    expect(restored).not.toBe(starter);
+    expect(restored.id).toBe('garage-car-heavy-1');
+    expect(restored.archetype).toBe('heavy');
+    expect(restored.stats.label).toBe('Heavy Hauler');
+    expect(restored.health).toBe(120);
+    expect(restored.maxHealth).toBe(180);
+    expect(restored.pos).toEqual({ x: 0, y: 0, z: 1 });
+    expect(cars).toHaveLength(2);
   });
 });

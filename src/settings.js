@@ -13,15 +13,7 @@ export const CAMERA_SHAKE_SETTING_KEY = 'blink-camera-shake-setting';
  * Storage keys cleared by Reset progress (Stars, Passive Upgrades, career
  * line, and checkpoint). Settings keys are intentionally excluded.
  */
-export const PROGRESS_STORAGE_KEYS = {
-  meta: 'blink-meta-progress',
-  metaProgression: META_STORAGE_KEY,
-  stars: 'blink-stars',
-  passiveUpgrades: 'blink-passive-upgrades',
-  career: 'blink-career',
-  checkpoint: 'blink-checkpoint',
-  runCheckpoint: CHECKPOINT_STORAGE_KEY,
-};
+export const PROGRESS_STORAGE_KEYS = [META_STORAGE_KEY, CHECKPOINT_STORAGE_KEY];
 
 function readBool(storage, key, fallback) {
   try {
@@ -152,7 +144,7 @@ export function stepCameraShake(shake, dt, enabled) {
  */
 export function resetProgress(storage = globalThis.localStorage, onReset = null) {
   try {
-    for (const key of Object.values(PROGRESS_STORAGE_KEYS)) {
+    for (const key of PROGRESS_STORAGE_KEYS) {
       storage?.removeItem?.(key);
     }
   } catch {

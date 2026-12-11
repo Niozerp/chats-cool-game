@@ -52,8 +52,8 @@ export const PASSIVE_UPGRADES = [
   },
   {
     id: 'zombieCoinDrops',
-    name: 'Zombie Coin Drops',
-    description: '+20% Zombie coin drop rate & value per rank',
+    name: 'Zombie Cash Drops',
+    description: '+20% Zombie Cash drop rate & value per rank',
     maxRank: PASSIVE_UPGRADE_MAX_RANK,
   },
   {

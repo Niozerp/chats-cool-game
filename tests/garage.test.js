@@ -3,6 +3,7 @@ import {
   GARAGE_CARS,
   getGarageOffers,
   buyGarageCar,
+  REPAIR_COST_PER_HEALTH,
   getRepairCost,
   getMechanicOffers,
   repairCar,
@@ -27,9 +28,13 @@ import {
 import { createPlanet } from '../src/planet.js';
 
 describe('Garage stock and Car handling (ticket #53)', () => {
-  it('lists fast, heavy, and drifty Cars at 800, 1500, and 3000 Cash', () => {
+  it('lists fast, heavy, and drifty Cars at 800, 1500, and 3000 Cash using glossary health wording', () => {
     expect(GARAGE_CARS.map((c) => c.archetype)).toEqual(['fast', 'heavy', 'drifty']);
     expect(GARAGE_CARS.map((c) => c.price)).toEqual([800, 1500, 3000]);
+    for (const car of GARAGE_CARS) {
+      expect(car.description).toContain('health');
+      expect(car.description).not.toContain('HP');
+    }
   });
 
   it('marks garage offers affordable by Cash and marks the current Car as owned', () => {
@@ -173,6 +178,7 @@ describe('Garage stock and Car handling (ticket #53)', () => {
 
 describe('Mechanic repair (ticket #53)', () => {
   it('prices repairs at 1 Cash per missing health point', () => {
+    expect(REPAIR_COST_PER_HEALTH).toBe(1);
     const car = createCarOnSphere(undefined, undefined, BASE_CAR_STATS);
     expect(getRepairCost(car)).toBe(0);
 
@@ -194,7 +200,13 @@ describe('Mechanic repair (ticket #53)', () => {
     car.health = 90; // 60 missing HP
 
     expect(getMechanicOffers(car, 59)).toEqual([
-      expect.objectContaining({ key: 'repair:full', price: 60, affordable: false }),
+      expect.objectContaining({
+        key: 'repair:full',
+        price: 60,
+        affordable: false,
+        tierLabel: 'Restore 60 health',
+        description: 'Repair Car to full health (1 Cash / health)',
+      }),
     ]);
     expect(repairCar(car, { cash: 59 })).toMatchObject({
       repaired: false,
@@ -274,6 +286,8 @@ describe('Town garage/mechanic zones and Found Car prompt (ticket #53)', () => {
     });
     expect(prompt.text).toContain('Heavy Hauler');
     expect(prompt.text).toContain('40%');
+    expect(prompt.text).toContain('(90/150 health)');
+    expect(prompt.text).not.toContain('HP');
 
     // Far away -> null
     expect(formatNearbyCarPrompt({ pos: { x: 0, y: -1, z: 0 } }, [found])).toBeNull();

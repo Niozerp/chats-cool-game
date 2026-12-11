@@ -173,6 +173,7 @@ import {
   hasCheckpoint,
   clearCheckpoint,
   shouldSaveCheckpointForDeliveryEvent,
+  restoreCarFromCheckpoint,
   restoreDeliveryFromCheckpoint,
 } from './checkpoint.js';
 import { createPlanet, planetDebugLine } from './planet.js';
@@ -399,6 +400,8 @@ function persistRunCheckpoint() {
     seed: planet.seed,
     runTime: zombieSwarm.runTime,
     killedCount: zombieSwarm.killedCount,
+    runDistanceDriven,
+    runCashEarned,
     driving,
     player,
     car: activeCar,
@@ -2094,8 +2097,9 @@ function purchaseShopOffer(offerKey) {
     const archetype = offerKey.slice(4);
     const mods = getPerkModifiers(progression);
     const gearMods = getGearModifiers(shopState);
+    const passiveMods = getPassiveModifiers(metaState);
     const result = buyGarageCar(archetype, deliveryState, { activeCar, cars }, {
-      carHealthMultiplier: mods.carHealthMultiplier * gearMods.carHealthMultiplier,
+      carHealthMultiplier: mods.carHealthMultiplier * gearMods.carHealthMultiplier * passiveMods.carHealthMultiplier,
     });
     if (!result.bought) return result;
     activeCar = result.car;
@@ -2223,20 +2227,15 @@ function applyPlanet(checkpoint = null) {
   if (checkpoint) {
     zombieSwarm.runTime = checkpoint.runTime;
     zombieSwarm.killedCount = checkpoint.killedCount ?? 0;
+    runDistanceDriven = Math.max(0, Number(checkpoint.runDistanceDriven) || 0);
+    runCashEarned = Math.max(0, Number(checkpoint.runCashEarned) || 0);
     player.pos = { ...checkpoint.player.pos };
     player.forward = { ...checkpoint.player.forward };
     player.maxHearts = checkpoint.player.maxHearts;
     player.hearts = checkpoint.player.hearts;
-    const matchedCar = cars.find((c) => c.id === checkpoint.car.id) ?? cars[0];
+    const matchedCar = restoreCarFromCheckpoint(checkpoint, cars);
     if (matchedCar) {
       activeCar = matchedCar;
-      activeCar.pos = { ...checkpoint.car.pos };
-      activeCar.forward = { ...checkpoint.car.forward };
-      activeCar.health = checkpoint.car.health;
-      activeCar.maxHealth = checkpoint.car.maxHealth;
-      activeCar.wrecked = checkpoint.car.wrecked;
-      activeCar.speed = 0;
-      activeCar.steer = 0;
     }
     driving = Boolean(checkpoint.driving);
     const fwd = driving ? activeCar.forward : player.forward;

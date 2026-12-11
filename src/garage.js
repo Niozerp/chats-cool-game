@@ -15,21 +15,21 @@ export const GARAGE_CARS = [
     name: CAR_VARIANTS.fast.label,
     price: 800,
     stats: CAR_VARIANTS.fast,
-    description: 'High top speed and acceleration (80 HP)',
+    description: 'High top speed and acceleration (80 health)',
   },
   {
     archetype: 'heavy',
     name: CAR_VARIANTS.heavy.label,
     price: 1500,
     stats: CAR_VARIANTS.heavy,
-    description: 'Armored frame with strong brakes (150 HP)',
+    description: 'Armored frame with strong brakes (150 health)',
   },
   {
     archetype: 'drifty',
     name: CAR_VARIANTS.drifty.label,
     price: 3000,
     stats: CAR_VARIANTS.drifty,
-    description: 'Sharp steering and loose drift grip (90 HP)',
+    description: 'Sharp steering and loose drift grip (90 health)',
   },
 ];
 
@@ -113,10 +113,10 @@ export function buyGarageCar(archetype, deliveryState, carContext, opts = {}) {
 }
 
 /** Cash cost per missing Car health point at the mechanic (spec #37, ticket #53). */
-export const REPAIR_COST_PER_HP = 1;
+export const REPAIR_COST_PER_HEALTH = 1;
 
 /**
- * Compute the Cash cost to repair a Car to full health (1 Cash per missing HP).
+ * Compute the Cash cost to repair a Car to full health (1 Cash per missing health point).
  * Returns 0 when the Car is already full, missing, or wrecked.
  * @param {{ health?: number, maxHealth?: number, wrecked?: boolean } | null} car
  */
@@ -125,7 +125,7 @@ export function getRepairCost(car) {
   const max = Math.max(0, car.maxHealth ?? 0);
   const current = Math.max(0, Math.min(max, car.health ?? 0));
   const missing = Math.max(0, Math.ceil(max - current));
-  return missing * REPAIR_COST_PER_HP;
+  return missing * REPAIR_COST_PER_HEALTH;
 }
 
 /**
@@ -141,9 +141,9 @@ export function getMechanicOffers(car, cash = 0) {
       key: 'repair:full',
       kind: 'repair',
       name: 'Full Repair',
-      tierLabel: `Restore ${cost} HP`,
+      tierLabel: `Restore ${cost} health`,
       price: cost,
-      description: 'Repair Car to full health (1 Cash / HP)',
+      description: 'Repair Car to full health (1 Cash / health)',
       affordable: cash >= cost,
     },
   ];
@@ -207,6 +207,6 @@ export function formatNearbyCarPrompt(player, cars, opts = {}) {
     damagePct,
     damageLabel,
     canEnter: dist <= ENTER_RADIUS,
-    text: `${type} · ${damageLabel} (${health}/${maxHealth} HP)`,
+    text: `${type} · ${damageLabel} (${health}/${maxHealth} health)`,
   };
 }

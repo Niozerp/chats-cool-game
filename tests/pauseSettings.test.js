@@ -25,6 +25,8 @@ import {
   resetProgress,
 } from '../src/settings.js';
 import { CONTROLS_SETTING_KEY } from '../src/input.js';
+import { META_STORAGE_KEY } from '../src/metaProgression.js';
+import { CHECKPOINT_STORAGE_KEY } from '../src/checkpoint.js';
 import { createSoundEngine } from '../src/audio.js';
 
 describe('Pause and Settings menu transitions (ticket #56)', () => {
@@ -118,8 +120,8 @@ describe('Reset progress with confirmation (ticket #56)', () => {
       [CONTROLS_SETTING_KEY]: 'desktop',
       [SOUND_SETTING_KEY]: 'false',
       [CAMERA_SHAKE_SETTING_KEY]: 'false',
-      [PROGRESS_STORAGE_KEYS.meta]: JSON.stringify({ stars: 42, upgrades: { speed: 2 } }),
-      [PROGRESS_STORAGE_KEYS.checkpoint]: JSON.stringify({ seed: 123 }),
+      [META_STORAGE_KEY]: JSON.stringify({ stars: 42, upgrades: { speed: 2 } }),
+      [CHECKPOINT_STORAGE_KEY]: JSON.stringify({ seed: 123 }),
     });
 
     const confirm = createResetConfirmation();
@@ -127,14 +129,14 @@ describe('Reset progress with confirmation (ticket #56)', () => {
 
     // Confirming without requesting first is a no-op
     expect(confirmReset(confirm, storage)).toBe(false);
-    expect(storage.has(PROGRESS_STORAGE_KEYS.meta)).toBe(true);
+    expect(storage.has(META_STORAGE_KEY)).toBe(true);
 
     // Requesting then cancelling leaves progress untouched
     requestReset(confirm);
     expect(confirm.pending).toBe(true);
     cancelReset(confirm);
     expect(confirm.pending).toBe(false);
-    expect(storage.has(PROGRESS_STORAGE_KEYS.meta)).toBe(true);
+    expect(storage.has(META_STORAGE_KEY)).toBe(true);
 
     // Requesting then confirming clears progress while preserving Settings
     requestReset(confirm);
@@ -142,28 +144,23 @@ describe('Reset progress with confirmation (ticket #56)', () => {
     expect(confirmReset(confirm, storage, () => { callbackCalled = true; })).toBe(true);
     expect(confirm.pending).toBe(false);
     expect(callbackCalled).toBe(true);
-    expect(storage.has(PROGRESS_STORAGE_KEYS.meta)).toBe(false);
-    expect(storage.has(PROGRESS_STORAGE_KEYS.checkpoint)).toBe(false);
+    expect(storage.has(META_STORAGE_KEY)).toBe(false);
+    expect(storage.has(CHECKPOINT_STORAGE_KEY)).toBe(false);
     expect(storage.getItem(CONTROLS_SETTING_KEY)).toBe('desktop');
     expect(storage.getItem(SOUND_SETTING_KEY)).toBe('false');
     expect(storage.getItem(CAMERA_SHAKE_SETTING_KEY)).toBe('false');
   });
 
-  it('clears all known progress storage keys via resetProgress', () => {
+  it('clears only the canonical progress storage keys via resetProgress', () => {
+    expect(PROGRESS_STORAGE_KEYS).toEqual([META_STORAGE_KEY, CHECKPOINT_STORAGE_KEY]);
     const storage = createMemoryStorage({
-      'blink-meta-progress': '1',
-      'blink-stars': '10',
-      'blink-passive-upgrades': '{}',
-      'blink-career': '{}',
-      'blink-checkpoint': '{}',
+      [META_STORAGE_KEY]: JSON.stringify({ stars: 10 }),
+      [CHECKPOINT_STORAGE_KEY]: JSON.stringify({ seed: 1 }),
       [SOUND_SETTING_KEY]: 'true',
     });
     resetProgress(storage);
-    expect(storage.has('blink-meta-progress')).toBe(false);
-    expect(storage.has('blink-stars')).toBe(false);
-    expect(storage.has('blink-passive-upgrades')).toBe(false);
-    expect(storage.has('blink-career')).toBe(false);
-    expect(storage.has('blink-checkpoint')).toBe(false);
+    expect(storage.has(META_STORAGE_KEY)).toBe(false);
+    expect(storage.has(CHECKPOINT_STORAGE_KEY)).toBe(false);
     expect(storage.getItem(SOUND_SETTING_KEY)).toBe('true');
   });
 });
