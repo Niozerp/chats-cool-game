@@ -287,8 +287,11 @@ export function buyShopOffer(state, deliveryState, offerKey) {
   return { bought: false, reason: 'invalid' };
 }
 
+/** Shop kinds that open when the Car stops in their zone. */
+export const SHOP_KINDS = new Set(['gun-shop', 'garage', 'mechanic']);
+
 /**
- * Check whether the Car is stopped inside a Town gun shop zone.
+ * Check whether the Car is stopped inside a Town Shop zone (gun-shop, garage, or mechanic).
  * Clears `lastClosedShopKey` once the Car leaves that shop's zone so closing
  * the Shop lets the player drive away without immediately reopening it.
  * @param {{ pos: { x: number, y: number, z: number }, vf?: number, vl?: number, wrecked?: boolean }} car
@@ -310,7 +313,7 @@ export function findStoppedShop(car, layout, shopState, planetRadius = PLANET_RA
     const shops = town.shops ?? [];
     for (let j = 0; j < shops.length; j++) {
       const shop = shops[j];
-      if (!shop || shop.kind !== 'gun-shop') continue;
+      if (!shop || !SHOP_KINDS.has(shop.kind)) continue;
       const shopKey = `${town.id ?? i}:${shop.kind}:${j}`;
       const dist = greatCircleDistance(car.pos, shop.pos, planetRadius);
       if (shopKey === shopState.lastClosedShopKey && dist <= SHOP_ZONE_RADIUS + SHOP_REENTER_MARGIN) {

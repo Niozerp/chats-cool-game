@@ -117,6 +117,14 @@ import {
   formatGunHud,
 } from './shop.js';
 import {
+  getGarageOffers,
+  buyGarageCar,
+  getRepairCost,
+  getMechanicOffers,
+  repairCar,
+  formatNearbyCarPrompt,
+} from './garage.js';
+import {
   createMenuState,
   play,
   resumeRun,
@@ -181,9 +189,11 @@ const perkScreenEl = document.getElementById('perk-screen');
 const perkTitleEl = document.getElementById('perk-title');
 const perkChoicesEl = document.getElementById('perk-choices');
 const shopScreenEl = document.getElementById('shop-screen');
+const shopTitleEl = document.getElementById('shop-title');
 const shopCashEl = document.getElementById('shop-cash');
 const shopChoicesEl = document.getElementById('shop-choices');
 const shopCloseEl = document.getElementById('shop-close');
+const foundCarPromptEl = document.getElementById('found-car-prompt');
 const gunNameEl = document.getElementById('gun-name');
 const runOverEl = document.getElementById('run-over-screen');
 const runOverSummaryEl = document.getElementById('run-over-summary');
@@ -1710,21 +1720,38 @@ function applyImmediatePerkEffects() {
   }
 }
 
+function getActiveShopOffers() {
+  const cash = deliveryState?.cash ?? 0;
+  const kind = shopState?.activeShop?.kind ?? 'gun-shop';
+  if (kind === 'garage') return getGarageOffers(activeCar, cash);
+  if (kind === 'mechanic') return getMechanicOffers(activeCar, cash);
+  return getShopOffers(shopState, cash);
+}
+
 function renderShopModal() {
   if (!shopChoicesEl || !shopState) return;
   const cash = deliveryState?.cash ?? 0;
+  const kind = shopState.activeShop?.kind ?? 'gun-shop';
+  if (shopTitleEl) {
+    shopTitleEl.textContent = kind === 'garage' ? 'Garage' : kind === 'mechanic' ? 'Mechanic' : 'Gun Shop';
+  }
   if (shopCashEl) shopCashEl.textContent = `Cash: $${cash}`;
-  const offers = getShopOffers(shopState, cash);
+  if (shopCloseEl) {
+    shopCloseEl.textContent = activeBackend === 'desktop' ? 'Leave Shop (Esc)' : 'Leave Shop';
+  }
+  const offers = getActiveShopOffers();
   shopChoicesEl.innerHTML = '';
   if (offers.length === 0) {
     const doneMsg = document.createElement('p');
     doneMsg.className = 'subtitle';
-    doneMsg.textContent = 'All Guns and Gear maxed!';
+    doneMsg.textContent =
+      kind === 'mechanic'
+        ? 'Car is at full health!'
+        : kind === 'garage'
+          ? 'No Cars available.'
+          : 'All Guns and Gear maxed!';
     shopChoicesEl.appendChild(doneMsg);
     return;
-  }
-  if (shopCloseEl) {
-    shopCloseEl.textContent = activeBackend === 'desktop' ? 'Leave Shop (Esc)' : 'Leave Shop';
   }
   offers.forEach((offer, idx) => {
     const btn = document.createElement('button');
@@ -1779,6 +1806,28 @@ function closeGunShop() {
 
 function purchaseShopOffer(offerKey) {
   if (!shopState || !deliveryState) return { bought: false, reason: 'unavailable' };
+  if (typeof offerKey === 'string' && offerKey.startsWith('car:')) {
+    const archetype = offerKey.slice(4);
+    const mods = getPerkModifiers(progression);
+    const gearMods = getGearModifiers(shopState);
+    const result = buyGarageCar(archetype, deliveryState, { activeCar, cars }, {
+      carHealthMultiplier: mods.carHealthMultiplier * gearMods.carHealthMultiplier,
+    });
+    if (!result.bought) return result;
+    activeCar = result.car;
+    sfx.pickup();
+    if (menu.screen === 'shop') renderShopModal();
+    updateHud();
+    return result;
+  }
+  if (offerKey === 'repair:full') {
+    const result = repairCar(activeCar, deliveryState);
+    if (!result.repaired) return { bought: false, ...result };
+    sfx.pickup();
+    if (menu.screen === 'shop') renderShopModal();
+    updateHud();
+    return { bought: true, kind: 'repair', ...result };
+  }
   const result = buyShopOffer(shopState, deliveryState, offerKey);
   if (!result.bought) return result;
   if (result.kind === 'gun') {
@@ -1802,7 +1851,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.code.startsWith('Digit')) {
     const idx = Number(e.code.slice(5)) - 1;
-    const offers = getShopOffers(shopState, deliveryState?.cash ?? 0);
+    const offers = getActiveShopOffers();
     if (idx >= 0 && idx < offers.length) {
       e.preventDefault();
       purchaseShopOffer(offers[idx].key);
@@ -2237,6 +2286,19 @@ function frame(now) {
       : 'none';
   actionEl.textContent = driving ? 'Exit' : 'Enter';
 
+  if (foundCarPromptEl) {
+    const nearbyPrompt = !driving && menu.screen === 'playing'
+      ? formatNearbyCarPrompt(player, cars, { planetRadius: planet.radius })
+      : null;
+    if (nearbyPrompt) {
+      foundCarPromptEl.hidden = false;
+      const enterHint = nearbyPrompt.canEnter && activeBackend === 'desktop' ? ' · [E] Enter' : '';
+      foundCarPromptEl.textContent = `${nearbyPrompt.text}${enterHint}`;
+    } else {
+      foundCarPromptEl.hidden = true;
+    }
+  }
+
   if (playerObj) {
     playerObj.visible = !driving;
     orientOnTerrain(playerObj, player.pos, player.forward, player.y ?? 0, false);
@@ -2471,6 +2533,9 @@ window.__game = {
   get gear() { return shopState ? { ...shopState.gear } : {}; },
   get gearModifiers() { return getGearModifiers(shopState); },
   get shopOffers() { return getShopOffers(shopState, deliveryState?.cash ?? 0); },
+  get garageOffers() { return getGarageOffers(activeCar, deliveryState?.cash ?? 0); },
+  get repairCost() { return getRepairCost(activeCar); },
+  get nearbyCarPrompt() { return formatNearbyCarPrompt(player, cars, { planetRadius: planet.radius }); },
   buyShopOffer: (offerKey) => purchaseShopOffer(offerKey),
   openShop: (shop = { key: 'debug:gun-shop', kind: 'gun-shop' }) => openGunShop(shop),
   closeShop: () => closeGunShop(),
