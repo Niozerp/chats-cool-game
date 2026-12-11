@@ -8,6 +8,10 @@ import {
   DELIVERY_MIN_DISTANCE,
   DELIVERY_MAX_DISTANCE,
   DELIVERY_FOODS,
+  FRESHNESS_MIN,
+  TIP_MAX,
+  freshnessDurationForDistance,
+  calculateDeliveryPayout,
   isInPickupZone,
   createDeliveryState,
   stepDelivery,
@@ -243,5 +247,147 @@ describe('Delivery loop and HQ start (ticket #47)', () => {
     const s3 = createDeliveryState(p3.layout, 8888, p3.radius);
     expect(s1.current).toEqual(s2.current);
     expect(s1.current).not.toEqual(s3.current);
+  });
+
+  it('starts Freshness full at pickup, sizes decay by distance, decays with time, and never fails on time', () => {
+    const planet = createPlanet({ seed: 4801 });
+    const state = createDeliveryState(planet.layout, planet.seed, planet.radius);
+    const d = state.current;
+
+    // Longer deliveries allow more Freshness time than shorter ones.
+    expect(freshnessDurationForDistance(2500)).toBeGreaterThan(freshnessDurationForDistance(500));
+
+    // Before pickup, time passing does not decay Freshness.
+    stepDelivery(
+      state,
+      { driving: true, carPos: planet.carSpawn.pos, playerPos: planet.playerSpawn.pos, dt: 60 },
+      planet.layout,
+      planet.radius,
+    );
+    expect(d.freshness).toBe(1);
+
+    // Pick up at the Restaurant: Freshness starts full (1.0).
+    const pickup = stepDelivery(
+      state,
+      { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos, dt: 1 / 60 },
+      planet.layout,
+      planet.radius,
+    );
+    expect(pickup.event).toBe('pickup');
+    expect(d.freshness).toBe(1);
+
+    // Half the duration decays Freshness to 0.5.
+    const duration = freshnessDurationForDistance(d.distance);
+    stepDelivery(
+      state,
+      { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos, dt: duration * 0.5 },
+      planet.layout,
+      planet.radius,
+    );
+    expect(d.freshness).toBeCloseTo(0.5, 4);
+
+    // Waiting far past the full duration clamps at FRESHNESS_MIN and never fails the Delivery.
+    const late = stepDelivery(
+      state,
+      { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos, dt: duration * 5 },
+      planet.layout,
+      planet.radius,
+    );
+    expect(late.event).toBeNull();
+    expect(d.freshness).toBe(FRESHNESS_MIN);
+    expect(state.current).toBe(d);
+    expect(state.current.phase).toBe('dropoff');
+
+    // Completing the cold Delivery still succeeds.
+    const done = stepDelivery(
+      state,
+      { driving: false, carPos: d.customer.gatePos, playerPos: d.customer.doorPos, dt: 1 / 60 },
+      planet.layout,
+      planet.radius,
+    );
+    expect(done.event).toBe('completed');
+  });
+
+  it('computes Cash, Stars, tip, and XP from the exact formulas', () => {
+    // 1.0 km, full Freshness, 0% tip -> (20 + 40) * 1 * 1 = 60 Cash, 3 Stars, 70 XP
+    expect(calculateDeliveryPayout(1000, 1.0, 0)).toEqual({
+      cash: 60,
+      stars: 3,
+      xp: 70,
+      freshness: 1.0,
+      tip: 0,
+    });
+    // 1.0 km, 50% Freshness, 20% tip -> 60 * 0.5 * 1.2 = 36 Cash, 2 Stars, 70 XP
+    expect(calculateDeliveryPayout(1000, 0.5, 0.2)).toEqual({
+      cash: 36,
+      stars: 2,
+      xp: 70,
+      freshness: 0.5,
+      tip: 0.2,
+    });
+    // 2.5 km, 85% Freshness, 30% tip -> 120 * 0.85 * 1.3 = 132.6 -> 133 Cash, 3 Stars, 100 XP
+    expect(calculateDeliveryPayout(2500, 0.85, 0.3)).toEqual({
+      cash: 133,
+      stars: 3,
+      xp: 100,
+      freshness: 0.85,
+      tip: 0.3,
+    });
+    // Boundary: exactly 80% Freshness pays 2 Stars; just above 80% pays 3 Stars.
+    expect(calculateDeliveryPayout(500, 0.8, 0).stars).toBe(2);
+    expect(calculateDeliveryPayout(500, 0.8, 0).xp).toBe(60);
+    expect(calculateDeliveryPayout(500, 0.801, 0).stars).toBe(3);
+  });
+
+  it('accumulates Cash, Stars, and XP on completion with a 0-30% random tip', () => {
+    const planet = createPlanet({ seed: 4802 });
+    const state = createDeliveryState(planet.layout, planet.seed, planet.radius);
+    expect(state.cash).toBe(0);
+    expect(state.stars).toBe(0);
+    expect(state.xp).toBe(0);
+
+    let expectedCash = 0;
+    let expectedStars = 0;
+    let expectedXp = 0;
+    const tips = new Set();
+
+    for (let i = 0; i < 6; i++) {
+      const d = state.current;
+      expect(d.tip).toBeGreaterThanOrEqual(0);
+      expect(d.tip).toBeLessThanOrEqual(TIP_MAX);
+      tips.add(Math.round(d.tip * 1000));
+
+      stepDelivery(
+        state,
+        { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos, dt: 1 / 60 },
+        planet.layout,
+        planet.radius,
+      );
+      // Alternate fast (3 Stars) and slow (2 Stars) drop-offs.
+      const elapsed = i % 2 === 0 ? 1 : freshnessDurationForDistance(d.distance) * 0.5;
+      stepDelivery(
+        state,
+        { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos, dt: elapsed },
+        planet.layout,
+        planet.radius,
+      );
+      const expected = calculateDeliveryPayout(d.distance, d.freshness, d.tip);
+      const res = stepDelivery(
+        state,
+        { driving: false, carPos: d.customer.gatePos, playerPos: d.customer.doorPos, dt: 0 },
+        planet.layout,
+        planet.radius,
+      );
+      expect(res.event).toBe('completed');
+      expect(res.payout).toEqual(expected);
+      expect(res.payout.stars).toBe(i % 2 === 0 ? 3 : 2);
+      expectedCash += expected.cash;
+      expectedStars += expected.stars;
+      expectedXp += expected.xp;
+      expect(state.cash).toBe(expectedCash);
+      expect(state.stars).toBe(expectedStars);
+      expect(state.xp).toBe(expectedXp);
+    }
+    expect(tips.size).toBeGreaterThan(1);
   });
 });

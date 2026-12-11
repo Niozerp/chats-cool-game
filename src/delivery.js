@@ -10,6 +10,51 @@ export const DELIVERY_MIN_DISTANCE = 500; // meters (0.5 km)
 export const DELIVERY_MAX_DISTANCE = 2500; // meters (2.5 km)
 export const PICKUP_RADIUS = RESTAURANT_PICKUP_RADIUS;
 
+// Freshness tuning (ticket #48): sized by distance so a clean Road drive
+// finishes above 80% Freshness (3 Stars), while a cold Delivery floors at 10%
+// and never fails.
+export const FRESHNESS_BASE_SECONDS = 60;
+export const FRESHNESS_SECONDS_PER_KM = 250;
+export const FRESHNESS_MIN = 0.1;
+
+// Delivery payout tuning (ticket #48).
+export const CASH_BASE = 20;
+export const CASH_PER_KM = 40;
+export const TIP_MAX = 0.30;
+export const STARS_BASE = 2;
+export const STARS_FRESH_BONUS = 1;
+export const STARS_FRESH_THRESHOLD = 0.8;
+export const XP_BASE = 50;
+export const XP_PER_KM = 20;
+
+/**
+ * Compute Cash, Stars, and XP earned for a completed Delivery.
+ * - Cash: (20 + 40 per km) * freshness * (1 + tip)
+ * - Stars: 2, plus 1 above 80% Freshness
+ * - XP: 50 + 20 per km
+ * @param {number} distanceMeters
+ * @param {number} freshness share in [0, 1]
+ * @param {number} tip random tip share in [0, TIP_MAX]
+ */
+export function calculateDeliveryPayout(distanceMeters, freshness, tip) {
+  const km = Math.max(0, distanceMeters) / 1000;
+  const clampedFreshness = Math.max(0, Math.min(1, freshness));
+  const clampedTip = Math.max(0, Math.min(TIP_MAX, tip));
+  const cash = Math.round((CASH_BASE + CASH_PER_KM * km) * clampedFreshness * (1 + clampedTip));
+  const stars = STARS_BASE + (clampedFreshness > STARS_FRESH_THRESHOLD ? STARS_FRESH_BONUS : 0);
+  const xp = Math.round(XP_BASE + XP_PER_KM * km);
+  return { cash, stars, xp, freshness: clampedFreshness, tip: clampedTip };
+}
+
+/**
+ * Total seconds for Freshness to decay from 1.0 to 0.0 for a given distance.
+ * @param {number} distanceMeters
+ */
+export function freshnessDurationForDistance(distanceMeters) {
+  const km = Math.max(0, distanceMeters) / 1000;
+  return FRESHNESS_BASE_SECONDS + FRESHNESS_SECONDS_PER_KM * km;
+}
+
 // Curated toy-box menu backed by verified Kenney food-kit GLB assets.
 export const DELIVERY_FOODS = [
   { id: 'pizza', name: 'Hot Pizza', asset: 'pizza-box' },
@@ -105,6 +150,7 @@ export function assignDelivery(layout, rand, opts = {}) {
   const pool = nonRepeat.length > 0 ? nonRepeat : chosenTownEntry.validCustomers;
   const chosen = pool[Math.floor(rand() * pool.length)];
   const food = DELIVERY_FOODS[Math.floor(rand() * DELIVERY_FOODS.length)];
+  const tip = rand() * TIP_MAX;
 
   const town = chosenTownEntry.town;
   const customer = chosen.customer;
@@ -132,6 +178,10 @@ export function assignDelivery(layout, rand, opts = {}) {
       dropOffRadius: customer.dropOffRadius,
     },
     distance: chosen.dist,
+    tip,
+    freshness: 1,
+    freshnessDuration: freshnessDurationForDistance(chosen.dist),
+    dropoffElapsed: 0,
   };
 }
 
@@ -150,6 +200,10 @@ export function createDeliveryState(layout, seed, radius = layout.radius ?? PLAN
     current,
     carryingFood: false,
     completedCount: 0,
+    cash: 0,
+    stars: 0,
+    xp: 0,
+    lastPayout: null,
     sequence,
     _rand: rand,
   };
@@ -179,6 +233,8 @@ export function stepDelivery(state, pose, layout, radius = layout.radius ?? PLAN
   if (delivery.phase === 'pickup') {
     if (pose.driving && isInPickupZone(pose.carPos, delivery.restaurant, radius)) {
       delivery.phase = 'dropoff';
+      delivery.freshness = 1;
+      delivery.dropoffElapsed = 0;
       state.carryingFood = true;
       return { event: 'pickup' };
     }
@@ -186,8 +242,23 @@ export function stepDelivery(state, pose, layout, radius = layout.radius ?? PLAN
   }
 
   if (delivery.phase === 'dropoff') {
+    const dt = pose.dt ?? 0;
+    if (dt > 0) {
+      delivery.dropoffElapsed += dt;
+      const duration = delivery.freshnessDuration || freshnessDurationForDistance(delivery.distance);
+      delivery.freshness = Math.max(FRESHNESS_MIN, Math.min(1, 1 - delivery.dropoffElapsed / duration));
+    }
     if (!pose.driving && isInDropOffZone(pose.playerPos, delivery.customer, radius)) {
       const completedDelivery = delivery;
+      const payout = calculateDeliveryPayout(
+        completedDelivery.distance,
+        completedDelivery.freshness,
+        completedDelivery.tip,
+      );
+      state.cash += payout.cash;
+      state.stars += payout.stars;
+      state.xp += payout.xp;
+      state.lastPayout = payout;
       state.completedCount += 1;
       state.carryingFood = false;
       state.sequence += 1;
@@ -196,7 +267,7 @@ export function stepDelivery(state, pose, layout, radius = layout.radius ?? PLAN
         previousCustomerId: completedDelivery.customer.id,
         radius,
       });
-      return { event: 'completed', completedDelivery };
+      return { event: 'completed', completedDelivery, payout };
     }
     return { event: null };
   }

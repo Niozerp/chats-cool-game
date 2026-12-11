@@ -184,7 +184,7 @@
       user-select: none;
       z-index: 6;
     }
-    /* Delivery HUD (ticket #47): names the food and the active target. */
+    /* Delivery HUD (tickets #47, #48): food, active target, and Freshness bar. */
     #delivery-hud {
       position: fixed;
       top: 14px;
@@ -192,8 +192,8 @@
       transform: translateX(-50%);
       max-width: calc(100vw - 180px);
       display: flex;
-      align-items: center;
-      gap: 10px;
+      flex-direction: column;
+      gap: 6px;
       padding: 8px 16px;
       border-radius: 14px;
       background: var(--toy-bg);
@@ -204,6 +204,11 @@
       pointer-events: none;
       user-select: none;
       z-index: 6;
+    }
+    #delivery-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -224,6 +229,100 @@
     #delivery-text {
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    #freshness-wrap {
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+    #delivery-hud[data-phase="dropoff"] #freshness-wrap {
+      display: flex;
+    }
+    #freshness-label {
+      font: 800 10px system-ui, sans-serif;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.8);
+      flex-shrink: 0;
+    }
+    #freshness-track {
+      flex: 1;
+      min-width: 110px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      overflow: hidden;
+    }
+    #freshness-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--toy-green);
+      transition: width 0.1s linear, background-color 0.2s ease;
+    }
+    #freshness-fill[data-level="mid"] { background: #f59e0b; }
+    #freshness-fill[data-level="low"] { background: var(--toy-coral); }
+    #freshness-pct {
+      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      min-width: 34px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    /* Cash and Stars HUD counters (ticket #48): stacked under mute button. */
+    #wallet-hud {
+      position: fixed;
+      top: 70px;
+      right: 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 14px;
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
+      color: #fff;
+      font: 800 15px system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      user-select: none;
+      z-index: 6;
+    }
+    #cash-readout { color: var(--toy-green); }
+    #stars-readout { color: #fde047; }
+    /* Screen-edge compass arrow and distance readout (ticket #48). */
+    #compass-hud {
+      position: fixed;
+      left: 50%;
+      top: 96px;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      pointer-events: none;
+      user-select: none;
+      z-index: 5;
+    }
+    #compass-arrow {
+      width: 30px;
+      height: 30px;
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+      color: #f59e0b;
+    }
+    #compass-hud[data-phase="dropoff"] #compass-arrow {
+      color: var(--toy-green);
+    }
+    #compass-dist {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--toy-bg);
+      border: 1.5px solid var(--toy-border);
+      color: #fff;
+      font: 800 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     /* Desktop controls hint */
@@ -347,6 +446,8 @@
     body:not([data-screen="playing"]) #action,
     body:not([data-screen="playing"]) #debug-line,
     body:not([data-screen="playing"]) #delivery-hud,
+    body:not([data-screen="playing"]) #wallet-hud,
+    body:not([data-screen="playing"]) #compass-hud,
     body:not([data-screen="playing"]) #controls-hint,
     body:not([data-screen="playing"]) #mute-btn {
       display: none !important;
@@ -374,7 +475,15 @@
   <button id="jump">JUMP</button>
   <button id="action"></button>
   <div id="debug-line"></div>
-  <div id="delivery-hud" data-phase="pickup"><span id="delivery-phase">PICK UP</span><span id="delivery-text"></span></div>
+  <div id="delivery-hud" data-phase="pickup">
+    <div id="delivery-row"><span id="delivery-phase">PICK UP</span><span id="delivery-text"></span></div>
+    <div id="freshness-wrap"><span id="freshness-label">Fresh</span><div id="freshness-track"><div id="freshness-fill" data-level="high"></div></div><span id="freshness-pct">100%</span></div>
+  </div>
+  <div id="wallet-hud"><span id="cash-readout">$0</span><span id="stars-readout">★ 0</span></div>
+  <div id="compass-hud" data-phase="pickup">
+    <svg id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="#111827" stroke-width="1.5" d="M12 2 L21 20 L12 15.5 L3 20 Z"/></svg>
+    <span id="compass-dist">0 m</span>
+  </div>
   <div id="controls-hint">WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit Car</div>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">

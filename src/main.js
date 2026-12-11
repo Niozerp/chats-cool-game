@@ -55,6 +55,13 @@ import {
   activeDeliveryTarget,
   deliveryHudText,
 } from './delivery.js';
+import {
+  BEACON_HEIGHT,
+  computeCompass,
+  formatDistance,
+  compassScreenPosition,
+  isBeaconVisibleOverHorizon,
+} from './navigation.js';
 import { reticlePointOnSphere, rayTargetHitOnSphere } from './reticle.js';
 import {
   createGunState,
@@ -148,7 +155,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(PLANET_SKY_COLOR);
 scene.fog = new THREE.Fog(PLANET_SKY_COLOR, INITIAL_HORIZON * 0.45, INITIAL_HORIZON);
 
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 1500);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(computePixelRatio(devicePixelRatio));
@@ -713,16 +720,26 @@ function muzzleOriginOnSphere() {
   );
 }
 
-// Compact Planet HUD: debug line + active Delivery readout (ticket #47).
+// Compact Planet HUD: debug line, active Delivery + Freshness bar, Cash/Stars,
+// and screen-edge compass arrow (tickets #47, #48).
 const debugLineEl = document.getElementById('debug-line');
 const deliveryHudEl = document.getElementById('delivery-hud');
 const deliveryPhaseEl = document.getElementById('delivery-phase');
 const deliveryTextEl = document.getElementById('delivery-text');
+const freshnessFillEl = document.getElementById('freshness-fill');
+const freshnessPctEl = document.getElementById('freshness-pct');
+const cashReadoutEl = document.getElementById('cash-readout');
+const starsReadoutEl = document.getElementById('stars-readout');
+const compassHudEl = document.getElementById('compass-hud');
+const compassArrowEl = document.getElementById('compass-arrow');
+const compassDistEl = document.getElementById('compass-dist');
+const COMPASS_INSETS = { left: 48, right: 48, top: 96, bottom: 48 };
 let deliveryState = null;
+let latestCompass = null;
 
 function updateHud() {
+  const activePos = driving ? activeCar.pos : player.pos;
   if (debugLineEl) {
-    const activePos = driving ? activeCar.pos : player.pos;
     debugLineEl.textContent = planetDebugLine({
       driving,
       distFromStart: greatCircleDistance(planet.startPos, activePos, planet.radius),
@@ -735,6 +752,38 @@ function updateHud() {
     deliveryHudEl.dataset.phase = d.phase;
     if (deliveryPhaseEl) deliveryPhaseEl.textContent = d.phase === 'pickup' ? 'PICK UP' : 'DELIVER';
     if (deliveryTextEl) deliveryTextEl.textContent = deliveryHudText(d);
+    if (d.phase === 'dropoff') {
+      const pct = Math.round((d.freshness ?? 1) * 100);
+      if (freshnessFillEl) {
+        freshnessFillEl.style.width = `${pct}%`;
+        freshnessFillEl.dataset.level = pct > 80 ? 'high' : pct > 40 ? 'mid' : 'low';
+      }
+      if (freshnessPctEl) freshnessPctEl.textContent = `${pct}%`;
+    }
+  }
+  if (deliveryState) {
+    if (cashReadoutEl) cashReadoutEl.textContent = `$${deliveryState.cash}`;
+    if (starsReadoutEl) starsReadoutEl.textContent = `★ ${deliveryState.stars}`;
+  }
+  const target = activeDeliveryTarget(deliveryState?.current ?? null);
+  if (target) {
+    const compass = computeCompass(activePos, viewForward, target.pos, planet.radius);
+    const screen = compassScreenPosition(compass.bearing, innerWidth, innerHeight, COMPASS_INSETS);
+    const distanceText = formatDistance(compass.distance);
+    latestCompass = { ...compass, distanceText, screen };
+    if (compassHudEl) {
+      compassHudEl.dataset.phase = target.kind;
+      compassHudEl.style.left = `${screen.x}px`;
+      compassHudEl.style.top = `${screen.y}px`;
+    }
+    if (compassArrowEl) {
+      compassArrowEl.style.transform = `rotate(${screen.angleRad}rad)`;
+    }
+    if (compassDistEl) {
+      compassDistEl.textContent = distanceText;
+    }
+  } else {
+    latestCompass = null;
   }
 }
 
@@ -1140,23 +1189,71 @@ const activeDropOffMesh = new THREE.Mesh(activeDropOffGeo, activeDropOffMat);
 activeDropOffMesh.visible = false;
 scene.add(activeDropOffMesh);
 
+// 200 m tall Beacon column of light at the active Restaurant or Customer (ticket #48).
+// fog: false so the Beacon reads clearly over the Planet horizon from ~900 m.
+const beaconOuterGeo = new THREE.CylinderGeometry(2.2, 4.2, BEACON_HEIGHT, 16, 1, true);
+beaconOuterGeo.translate(0, BEACON_HEIGHT / 2, 0);
+const beaconOuterMat = new THREE.MeshBasicMaterial({
+  color: 0xf59e0b,
+  transparent: true,
+  opacity: 0.42,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+  fog: false,
+});
+const beaconCoreGeo = new THREE.CylinderGeometry(0.8, 1.5, BEACON_HEIGHT, 12, 1, true);
+beaconCoreGeo.translate(0, BEACON_HEIGHT / 2, 0);
+const beaconCoreMat = new THREE.MeshBasicMaterial({
+  color: 0xfef08a,
+  transparent: true,
+  opacity: 0.85,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+  fog: false,
+});
+const beaconGroup = new THREE.Group();
+beaconGroup.add(new THREE.Mesh(beaconOuterGeo, beaconOuterMat));
+beaconGroup.add(new THREE.Mesh(beaconCoreGeo, beaconCoreMat));
+beaconGroup.visible = false;
+scene.add(beaconGroup);
+
+function updateBeaconVisibility(focusPos, camAltitude) {
+  const target = activeDeliveryTarget(deliveryState?.current ?? null);
+  if (!target) {
+    beaconGroup.visible = false;
+    return;
+  }
+  beaconGroup.visible = isBeaconVisibleOverHorizon(
+    focusPos,
+    target.pos,
+    camAltitude,
+    planet.radius,
+    BEACON_HEIGHT,
+  );
+}
+
 function syncDeliveryMarkers() {
   const target = activeDeliveryTarget(deliveryState?.current ?? null);
   if (!target) {
     pickupZoneGroup.visible = false;
     activeDropOffMesh.visible = false;
+    beaconGroup.visible = false;
     return;
   }
+  const frame = localFrame(target.pos);
+  orientOnTerrain(beaconGroup, target.pos, frame.forward, 0, false);
   if (target.kind === 'pickup') {
-    const frame = localFrame(target.pos);
     orientOnTerrain(pickupZoneGroup, target.pos, frame.forward, 0.18, false);
     pickupZoneGroup.visible = true;
     activeDropOffMesh.visible = false;
+    beaconOuterMat.color.setHex(0xf59e0b);
+    beaconCoreMat.color.setHex(0xfef08a);
   } else {
-    const frame = localFrame(target.pos);
     orientOnTerrain(activeDropOffMesh, target.pos, frame.forward, 0.2, false);
     activeDropOffMesh.visible = true;
     pickupZoneGroup.visible = false;
+    beaconOuterMat.color.setHex(0x22c55e);
+    beaconCoreMat.color.setHex(0xbbf7d0);
   }
 }
 
@@ -1247,6 +1344,7 @@ function applyPlanet() {
   placeBodiesAtSpawns(planet.playerSpawn, planet.carSpawn);
   deliveryState = createDeliveryState(planet.layout, planet.seed);
   syncDeliveryMarkers();
+  updateBeaconVisibility(planet.carSpawn.pos, 8);
   syncTerrainChunks(planet.carSpawn.pos, true);
   syncWorldFeatures(planet.carSpawn.pos);
   syncCarMeshes(planet.carSpawn.pos);
@@ -1423,7 +1521,7 @@ function frame(now) {
     // player On foot enters Customer Drop-off zone to complete and assign next.
     const deliveryEvent = stepDelivery(
       deliveryState,
-      { driving, carPos: activeCar.pos, playerPos: player.pos },
+      { driving, carPos: activeCar.pos, playerPos: player.pos, dt: FIXED_DT },
       planet.layout,
     );
     if (deliveryEvent.event) {
@@ -1544,6 +1642,7 @@ function frame(now) {
   const horizonDist = horizonDistance(camAltitude, planet.radius);
   scene.fog.near = horizonDist * 0.45;
   scene.fog.far = horizonDist;
+  updateBeaconVisibility(focus.pos, camAltitude);
 
   // Stream terrain chunks, Towns, Roads, and Cars ahead of the active body.
   syncTerrainChunks(focus.pos, false);
@@ -1640,8 +1739,15 @@ window.__game = {
   get delivery() { return deliveryState?.current ?? null; },
   get carryingFood() { return Boolean(deliveryState?.carryingFood); },
   get deliveriesCompleted() { return deliveryState?.completedCount ?? 0; },
+  get cash() { return deliveryState?.cash ?? 0; },
+  get stars() { return deliveryState?.stars ?? 0; },
+  get xp() { return deliveryState?.xp ?? 0; },
+  get freshness() { return deliveryState?.current?.freshness ?? 1; },
+  get lastPayout() { return deliveryState?.lastPayout ?? null; },
   get deliveryTarget() { return activeDeliveryTarget(deliveryState?.current ?? null); },
   get deliveryHudText() { return deliveryHudText(deliveryState?.current ?? null); },
+  get compass() { return latestCompass; },
+  get beaconVisible() { return beaconGroup.visible; },
   get hqRestaurant() { return planet.layout?.towns?.[0]?.restaurant ?? null; },
   get instancedPropMeshes() {
     let n = 0;
