@@ -3,7 +3,7 @@
 // shell renders whatever this module decides and tests drive it headless.
 
 /**
- * @typedef {{ screen: 'title'|'playing'|'paused'|'settings'|'levelUp'|'shop'|'runOver', returnTo?: 'title'|'paused' }} MenuState
+ * @typedef {{ screen: 'title'|'playing'|'paused'|'settings'|'levelUp'|'shop'|'runOver'|'spendStars', returnTo?: 'title'|'paused', returnScreen?: 'runOver'|'title' }} MenuState
  */
 
 /**
@@ -123,6 +123,25 @@ export function openSettings(state) {
  */
 export function closeSettings(state) {
   return { screen: state?.returnTo === 'paused' ? 'paused' : 'title' };
+}
+
+/**
+ * Opening the Spend Stars screen from the Run over or title screen (ticket #54).
+ * @param {MenuState} [state]
+ * @returns {MenuState & { returnScreen: 'runOver' | 'title' }}
+ */
+export function openSpendStars(state) {
+  const returnScreen = state?.screen === 'runOver' ? 'runOver' : 'title';
+  return { screen: 'spendStars', returnScreen };
+}
+
+/**
+ * Leaving the Spend Stars screen returns to the screen that opened it (ticket #54).
+ * @param {{ returnScreen?: 'runOver' | 'title' }} [state]
+ * @returns {MenuState}
+ */
+export function closeSpendStars(state) {
+  return { screen: state?.returnScreen === 'runOver' ? 'runOver' : 'title' };
 }
 
 /**

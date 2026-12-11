@@ -140,6 +140,8 @@ import {
   abandonRun,
   openSettings,
   closeSettings,
+  openSpendStars,
+  closeSpendStars,
 } from './menus.js';
 import {
   loadSettings,
@@ -153,6 +155,17 @@ import {
   cancelReset,
   confirmReset,
 } from './settings.js';
+import {
+  createMetaState,
+  loadMetaState,
+  earnStars,
+  recordRunCareer,
+  getPassiveUpgradeOffers,
+  buyPassiveUpgrade,
+  getPassiveModifiers,
+  formatCareerLine,
+  buildRunSummary,
+} from './metaProgression.js';
 import {
   createCheckpointSnapshot,
   saveCheckpoint,
@@ -213,7 +226,11 @@ const shopCloseEl = document.getElementById('shop-close');
 const foundCarPromptEl = document.getElementById('found-car-prompt');
 const gunNameEl = document.getElementById('gun-name');
 const runOverEl = document.getElementById('run-over-screen');
-const runOverSummaryEl = document.getElementById('run-over-summary');
+const runOverListEl = document.getElementById('run-over-list');
+const spendStarsScreenEl = document.getElementById('spend-stars-screen');
+const spendStarsBalanceEl = document.getElementById('spend-stars-balance');
+const spendStarsCareerEl = document.getElementById('spend-stars-career');
+const spendStarsChoicesEl = document.getElementById('spend-stars-choices');
 const pauseScreenEl = document.getElementById('pause-screen');
 const settingsScreenEl = document.getElementById('settings-screen');
 const pauseBtnEl = document.getElementById('pause-btn');
@@ -235,8 +252,73 @@ const settings = loadSettings();
 const resetConfirm = createResetConfirmation();
 const cameraShake = createCameraShake();
 
+// Persistent Stars, Passive Upgrades, and career totals (ticket #54).
+const metaState = loadMetaState();
+let runDistanceDriven = 0;
+let runCashEarned = 0;
+let lastHitByZombieType = null;
+let lastRunSummary = null;
+
 function syncResetConfirmUi() {
   if (resetConfirmRowEl) resetConfirmRowEl.hidden = !resetConfirm.pending;
+}
+
+function renderRunOverSummary(summary) {
+  if (!runOverListEl || !summary) return;
+  runOverListEl.innerHTML = '';
+  for (const item of summary.items) {
+    const row = document.createElement('div');
+    row.className = 'run-over-item';
+    row.dataset.summaryKey = item.key;
+    const dt = document.createElement('dt');
+    dt.textContent = item.label;
+    const dd = document.createElement('dd');
+    dd.textContent = item.value;
+    row.appendChild(dt);
+    row.appendChild(dd);
+    runOverListEl.appendChild(row);
+  }
+}
+
+function renderSpendStarsScreen() {
+  if (spendStarsBalanceEl) spendStarsBalanceEl.textContent = `★ ${metaState.stars}`;
+  if (spendStarsCareerEl) spendStarsCareerEl.textContent = formatCareerLine(metaState);
+  if (!spendStarsChoicesEl) return;
+  spendStarsChoicesEl.innerHTML = '';
+  for (const offer of getPassiveUpgradeOffers(metaState)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'upgrade-card';
+    btn.dataset.upgradeId = offer.id;
+    btn.disabled = !offer.affordable;
+    const header = document.createElement('div');
+    header.className = 'perk-card-header';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'perk-card-name';
+    nameEl.textContent = offer.name;
+    const costEl = document.createElement('span');
+    costEl.className = 'upgrade-card-cost';
+    costEl.textContent = offer.maxed ? 'MAX' : `★ ${offer.cost}`;
+    header.appendChild(nameEl);
+    header.appendChild(costEl);
+    const rankEl = document.createElement('span');
+    rankEl.className = 'perk-card-level';
+    rankEl.textContent = `Rank ${offer.rank} / ${offer.maxRank}`;
+    const descEl = document.createElement('span');
+    descEl.className = 'perk-card-desc';
+    descEl.textContent = offer.description;
+    btn.appendChild(header);
+    btn.appendChild(rankEl);
+    btn.appendChild(descEl);
+    btn.addEventListener('click', () => {
+      const res = buyPassiveUpgrade(metaState, offer.id);
+      if (res.bought) {
+        sfx.pickup();
+        renderSpendStarsScreen();
+      }
+    });
+    spendStarsChoicesEl.appendChild(btn);
+  }
 }
 
 function renderMenu() {
@@ -248,6 +330,7 @@ function renderMenu() {
   if (perkScreenEl) perkScreenEl.hidden = menu.screen !== 'levelUp';
   if (shopScreenEl) shopScreenEl.hidden = menu.screen !== 'shop';
   if (runOverEl) runOverEl.hidden = menu.screen !== 'runOver';
+  if (spendStarsScreenEl) spendStarsScreenEl.hidden = menu.screen !== 'spendStars';
   leaveEl.hidden = menu.screen !== 'playing';
   if (menu.screen !== 'settings' && resetConfirm.pending) {
     cancelReset(resetConfirm);
@@ -255,15 +338,24 @@ function renderMenu() {
   }
 }
 
-function populateRunOverSummary() {
-  if (!runOverSummaryEl) return;
+function finalizeRunSummary(causeOfDeath) {
   const delivered = deliveryState?.completedCount ?? 0;
-  const cash = deliveryState?.cash ?? 0;
-  const stars = deliveryState?.stars ?? 0;
-  const killed = zombieSwarm?.killedCount ?? 0;
-  const level = progression?.level ?? 1;
-  runOverSummaryEl.textContent =
-    `Deliveries: ${delivered} · Zombies: ${killed} · Level: ${level} · Cash: $${cash} · Stars: ★ ${stars}`;
+  const starsEarned = deliveryState?.stars ?? 0;
+  recordRunCareer(metaState, {
+    deliveriesCompleted: delivered,
+    runTime: zombieSwarm?.runTime ?? 0,
+    zombiesDestroyed: zombieSwarm?.killedCount ?? 0,
+  });
+  lastRunSummary = buildRunSummary({
+    deliveriesCompleted: delivered,
+    distanceDriven: runDistanceDriven,
+    zombiesDestroyed: zombieSwarm?.killedCount ?? 0,
+    cashEarned: runCashEarned,
+    driverLevel: progression?.level ?? 1,
+    starsEarned,
+    causeOfDeath,
+  });
+  renderRunOverSummary(lastRunSummary);
 }
 
 function openPauseMenu() {
@@ -297,7 +389,7 @@ function abandonCurrentRun() {
   if (menu.screen !== 'paused' && menu.screen !== 'playing') return;
   clearCheckpoint();
   menu = abandonRun(menu);
-  populateRunOverSummary();
+  finalizeRunSummary('abandoned');
   renderMenu();
 }
 
@@ -342,6 +434,26 @@ function resumeSavedRun() {
 document.getElementById('play').addEventListener('click', () => startFreshRun(play));
 if (resumeRunBtn) {
   resumeRunBtn.addEventListener('click', () => resumeSavedRun());
+}
+const openSpendStarsScreen = () => {
+  menu = openSpendStars(menu);
+  renderSpendStarsScreen();
+  renderMenu();
+};
+const titleSpendStarsBtn = document.getElementById('title-spend-stars');
+if (titleSpendStarsBtn) titleSpendStarsBtn.addEventListener('click', openSpendStarsScreen);
+const spendStarsBtn = document.getElementById('spend-stars');
+if (spendStarsBtn) spendStarsBtn.addEventListener('click', openSpendStarsScreen);
+const spendStarsBackBtn = document.getElementById('spend-stars-back');
+if (spendStarsBackBtn) {
+  spendStarsBackBtn.addEventListener('click', () => {
+    menu = closeSpendStars(menu);
+    renderMenu();
+  });
+}
+const spendStarsDriveBtn = document.getElementById('spend-stars-drive');
+if (spendStarsDriveBtn) {
+  spendStarsDriveBtn.addEventListener('click', () => startFreshRun(driveAgain));
 }
 const driveAgainBtn = document.getElementById('drive-again');
 if (driveAgainBtn) {
@@ -412,7 +524,12 @@ if (settingResetConfirmEl) {
   settingResetConfirmEl.addEventListener('click', () => {
     confirmReset(resetConfirm, globalThis.localStorage, () => {
       clearCheckpoint();
+      const freshMeta = createMetaState();
+      metaState.stars = freshMeta.stars;
+      metaState.upgrades = freshMeta.upgrades;
+      metaState.career = freshMeta.career;
       if (deliveryState) deliveryState.stars = 0;
+      renderSpendStarsScreen();
       updateHud();
     });
     syncResetConfirmUi();
@@ -1070,7 +1187,7 @@ function updateHud() {
   }
   if (deliveryState) {
     if (cashReadoutEl) cashReadoutEl.textContent = `$${deliveryState.cash}`;
-    if (starsReadoutEl) starsReadoutEl.textContent = `★ ${deliveryState.stars}`;
+    if (starsReadoutEl) starsReadoutEl.textContent = `★ ${metaState.stars}`;
   }
   if (healthHudEl) {
     const healthHud = formatHealthHud({ driving, player, car: activeCar });
@@ -1861,7 +1978,10 @@ function syncEquippedBlasterModel() {
 function applyImmediatePerkEffects() {
   const mods = getPerkModifiers(progression);
   const gearMods = getGearModifiers(shopState);
-  const combinedCarHealth = { carHealthMultiplier: mods.carHealthMultiplier * gearMods.carHealthMultiplier };
+  const passiveMods = getPassiveModifiers(metaState);
+  const combinedCarHealth = {
+    carHealthMultiplier: mods.carHealthMultiplier * gearMods.carHealthMultiplier * passiveMods.carHealthMultiplier,
+  };
   applyExtraHeartPerk(player, HEARTS_MAX, mods);
   for (const c of cars) {
     const baseMax = c.stats?.maxHealth ?? BASE_CAR_STATS.maxHealth;
@@ -2027,7 +2147,9 @@ addEventListener('keydown', (e) => {
 
 function awardXpAndCheckLevelUp(amount) {
   if (!progression || amount <= 0) return;
-  addXp(progression, amount);
+  const passiveMods = getPassiveModifiers(metaState);
+  const scaledAmount = Math.max(1, Math.round(amount * passiveMods.xpMultiplier));
+  addXp(progression, scaledAmount);
   if (progression.activeOffer && menu.screen === 'playing') {
     menu = openLevelUp(menu);
     renderPerkModal();
@@ -2055,9 +2177,13 @@ function selectPerk(perkId) {
 // When `checkpoint` is provided, restores the saved Run state at Delivery start.
 function applyPlanet(checkpoint = null) {
   scene.background = new THREE.Color(PLANET_SKY_COLOR);
+  const passiveMods = getPassiveModifiers(metaState);
+  runDistanceDriven = 0;
+  runCashEarned = 0;
+  lastHitByZombieType = null;
   zombieSwarm = createZombieSwarm(planet.seed);
   liveTargets = zombieSwarm.zombies;
-  progression = createProgressionState(planet.seed);
+  progression = createProgressionState(planet.seed, { perkOfferCount: passiveMods.perkOfferCount });
   shopState = createShopState();
   if (checkpoint?.progression) {
     progression.level = checkpoint.progression.level;
@@ -2103,7 +2229,9 @@ function applyPlanet(checkpoint = null) {
     sunRefForward = { ...fwd };
     deliveryState = restoreDeliveryFromCheckpoint(checkpoint, planet.layout, planet.radius);
   } else {
+    applyImmediatePerkEffects();
     deliveryState = createDeliveryState(planet.layout, planet.seed);
+    deliveryState.cash = passiveMods.startingCash;
   }
   const anchorPos = driving ? activeCar.pos : player.pos;
   syncDeliveryMarkers();
@@ -2230,14 +2358,17 @@ function frame(now) {
     const cmd = backend.commands();
     const perkMods = getPerkModifiers(progression);
     const gearMods = getGearModifiers(shopState);
+    const passiveMods = getPassiveModifiers(metaState);
     const equippedGun = getEquippedGun(shopState);
 
     if (driving) {
+      const prevCarPos = { x: activeCar.pos.x, y: activeCar.pos.y, z: activeCar.pos.z };
       const onRoad = isOnRoad(planet.layout, activeCar.pos, planet.radius);
       const effectiveCarStats = applyCarSpeedPerk(applyCarGear(activeCar.stats, gearMods), perkMods);
       stepCarOnSphere(activeCar, cmd.drive, FIXED_DT, effectiveCarStats, planet.radius, planet.terrain, { onRoad });
       resolveCarYardCollision(activeCar, planet.layout.customers, planet.radius);
       resolveCarObstacleCollision(activeCar, planet.layout, planet.radius);
+      runDistanceDriven += greatCircleDistance(prevCarPos, activeCar.pos, planet.radius);
     } else {
       stepPlayerOnSphere(player, cmd.walk, FIXED_DT, viewForward, planet.radius, {
         speedMultiplier: perkMods.onFootSpeedMultiplier,
@@ -2286,7 +2417,10 @@ function frame(now) {
     };
     const handleKilledZombies = (killedList) => {
       for (const z of killedList) {
-        maybeDropCoin(progression, z);
+        maybeDropCoin(progression, z, {
+          dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
+          valueMultiplier: passiveMods.coinValueMultiplier,
+        });
         awardXpAndCheckLevelUp(xpForZombieKill(z.type));
       }
     };
@@ -2297,7 +2431,11 @@ function frame(now) {
       if (hits.length > 0) {
         shots.length = 0;
         shots.push(...remaining);
-        const { killed } = applyGunHitsToZombies(zombieSwarm, hits, GUN_BASE_DAMAGE * equippedGun.damage * perkMods.gunDamageMultiplier);
+        const { killed } = applyGunHitsToZombies(
+          zombieSwarm,
+          hits,
+          GUN_BASE_DAMAGE * equippedGun.damage * perkMods.gunDamageMultiplier * passiveMods.gunDamageMultiplier,
+        );
         for (const hit of hits) emitZombieHitFeedback(hit.pos, MUZZLE_HEIGHT);
         handleKilledZombies(killed);
         if (menu.screen !== 'playing') {
@@ -2343,6 +2481,7 @@ function frame(now) {
     const coinPickup = collectCoins(progression, body.pos, planet.radius);
     if (coinPickup.cashEarned > 0 && deliveryState) {
       deliveryState.cash += coinPickup.cashEarned;
+      runCashEarned += coinPickup.cashEarned;
       sfx.pickup();
     }
 
@@ -2366,6 +2505,7 @@ function frame(now) {
       radius: planet.radius,
     });
     if (heartEvent.hit) {
+      if (heartEvent.attackerType) lastHitByZombieType = heartEvent.attackerType;
       sfx.buzz();
       triggerCameraShake(cameraShake, 0.45, 0.22);
       const hpt = terrainSurfacePoint(planet.terrain, player.pos, 1.0);
@@ -2374,7 +2514,7 @@ function frame(now) {
     if (heartEvent.died) {
       clearCheckpoint();
       menu = endRun(menu);
-      populateRunOverSummary();
+      finalizeRunSummary(heartEvent.attackerType ?? lastHitByZombieType);
       renderMenu();
       acc = 0;
       break;
@@ -2406,8 +2546,9 @@ function frame(now) {
         carPos: activeCar.pos,
         playerPos: player.pos,
         dt: FIXED_DT,
-        freshnessDecayMultiplier: perkMods.freshnessDecayMultiplier * gearMods.freshnessDecayMultiplier,
-        cashMultiplier: perkMods.cashMultiplier,
+        freshnessDecayMultiplier:
+          perkMods.freshnessDecayMultiplier * gearMods.freshnessDecayMultiplier * passiveMods.freshnessDecayMultiplier,
+        cashMultiplier: perkMods.cashMultiplier * passiveMods.deliveryPayMultiplier,
       },
       planet.layout,
     );
@@ -2419,8 +2560,10 @@ function frame(now) {
       const pt = terrainSurfacePoint(planet.terrain, anchorPos, 1.0);
       particles.spawnSmoke(pt.x, pt.y, pt.z, anchorPos);
       syncDeliveryMarkers();
-      if (!isPickup && deliveryEvent.payout?.xp) {
-        awardXpAndCheckLevelUp(deliveryEvent.payout.xp);
+      if (!isPickup && deliveryEvent.payout) {
+        if (deliveryEvent.payout.cash) runCashEarned += deliveryEvent.payout.cash;
+        if (deliveryEvent.payout.stars) earnStars(metaState, deliveryEvent.payout.stars);
+        if (deliveryEvent.payout.xp) awardXpAndCheckLevelUp(deliveryEvent.payout.xp);
       }
       if (shouldSaveCheckpointForDeliveryEvent(deliveryEvent.event)) {
         persistRunCheckpoint();
@@ -2682,7 +2825,17 @@ window.__game = {
   get carryingFood() { return Boolean(deliveryState?.carryingFood); },
   get deliveriesCompleted() { return deliveryState?.completedCount ?? 0; },
   get cash() { return deliveryState?.cash ?? 0; },
-  get stars() { return deliveryState?.stars ?? 0; },
+  get stars() { return metaState.stars; },
+  get runStars() { return deliveryState?.stars ?? 0; },
+  get metaState() { return metaState; },
+  get passiveModifiers() { return getPassiveModifiers(metaState); },
+  get lastRunSummary() { return lastRunSummary; },
+  buyPassiveUpgrade: (upgradeId) => {
+    const res = buyPassiveUpgrade(metaState, upgradeId);
+    if (menu.screen === 'spendStars') renderSpendStarsScreen();
+    updateHud();
+    return res;
+  },
   get xp() { return progression?.totalXp ?? 0; },
   get driverLevel() { return progression?.level ?? 1; },
   get driverXp() { return progression?.xp ?? 0; },

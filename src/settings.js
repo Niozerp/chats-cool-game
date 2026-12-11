@@ -3,6 +3,8 @@
 // and no DOM.
 
 import { loadControlsSetting, saveControlsSetting } from './input.js';
+import { META_STORAGE_KEY } from './metaProgression.js';
+import { CHECKPOINT_STORAGE_KEY } from './checkpoint.js';
 
 export const SOUND_SETTING_KEY = 'blink-sound-setting';
 export const CAMERA_SHAKE_SETTING_KEY = 'blink-camera-shake-setting';
@@ -13,10 +15,12 @@ export const CAMERA_SHAKE_SETTING_KEY = 'blink-camera-shake-setting';
  */
 export const PROGRESS_STORAGE_KEYS = {
   meta: 'blink-meta-progress',
+  metaProgression: META_STORAGE_KEY,
   stars: 'blink-stars',
   passiveUpgrades: 'blink-passive-upgrades',
   career: 'blink-career',
   checkpoint: 'blink-checkpoint',
+  runCheckpoint: CHECKPOINT_STORAGE_KEY,
 };
 
 function readBool(storage, key, fallback) {

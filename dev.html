@@ -717,6 +717,91 @@
       .perk-card-name { font-size: 15px; }
       .perk-card-desc { font-size: 12px; }
     }
+    /* End-of-Run summary & Spend Stars screen (ticket #54). */
+    #run-over-screen, #spend-stars-screen {
+      z-index: 12;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .run-over-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px 14px;
+      width: 100%;
+      max-width: 640px;
+      margin: 0;
+      padding: 14px 18px;
+      border-radius: 16px;
+      background: rgba(14, 22, 38, 0.72);
+      border: 2px solid var(--toy-border);
+      text-align: left;
+    }
+    .run-over-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .run-over-item dt {
+      font: 700 11px system-ui, sans-serif;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #93c5fd;
+    }
+    .run-over-item dd {
+      margin: 0;
+      font: 800 17px system-ui, sans-serif;
+      color: #fff;
+    }
+    .run-over-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+    .run-over-actions button {
+      min-width: 150px;
+      min-height: 48px;
+    }
+    #spend-stars-balance {
+      color: #fde047;
+      font: 800 20px system-ui, sans-serif;
+    }
+    #spend-stars-career {
+      margin: 0;
+      font: 700 14px system-ui, sans-serif;
+      color: #bfdbfe;
+    }
+    .upgrade-choices {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 10px;
+      width: 100%;
+      max-width: 860px;
+    }
+    .screen button.upgrade-card {
+      min-height: 88px;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 4px;
+      text-align: left;
+      background: linear-gradient(145deg, rgba(253, 224, 71, 0.2), rgba(56, 189, 248, 0.2));
+      border: 2px solid rgba(255, 255, 255, 0.55);
+    }
+    .screen button.upgrade-card:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .upgrade-card-cost {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(14, 22, 38, 0.78);
+      color: #fde047;
+      font: 800 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+    }
     #leave-level[hidden] { display: none; }
     /* Touch pause button (ticket #56): top-left, large touch target. */
     #pause-btn {
@@ -895,9 +980,12 @@
   <div id="title-screen" class="screen">
     <h1>Blink and It's Over</h1>
     <p class="subtitle">A toy-box delivery roguelite: drive food across a small zombie-infested planet, get out to hand it over, and come back stronger next Run.</p>
-    <button id="resume-run" hidden>Resume Run</button>
-    <button id="play">Play</button>
-    <button id="title-settings" type="button">Settings</button>
+    <div class="run-over-actions">
+      <button id="resume-run" hidden>Resume Run</button>
+      <button id="play">Play</button>
+      <button id="title-spend-stars" type="button">Spend Stars</button>
+      <button id="title-settings" type="button">Settings</button>
+    </div>
     <div class="controls-picker" role="group" aria-label="Controls">
       <span class="controls-label">Controls</span>
       <div class="controls-options">
@@ -961,8 +1049,21 @@
   </div>
   <div id="run-over-screen" class="screen" hidden>
     <h1>Run Over</h1>
-    <p id="run-over-summary" class="subtitle"></p>
-    <button id="drive-again">Drive Again</button>
+    <dl id="run-over-list" class="run-over-list"></dl>
+    <div class="run-over-actions">
+      <button id="spend-stars" type="button">Spend Stars</button>
+      <button id="drive-again" type="button">Drive Again</button>
+    </div>
+  </div>
+  <div id="spend-stars-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="spend-stars-title">
+    <h2 id="spend-stars-title">Spend Stars</h2>
+    <div id="spend-stars-balance">★ 0</div>
+    <p id="spend-stars-career" class="subtitle"></p>
+    <div id="spend-stars-choices" class="upgrade-choices"></div>
+    <div class="run-over-actions">
+      <button id="spend-stars-back" type="button">Back</button>
+      <button id="spend-stars-drive" type="button">Drive Again</button>
+    </div>
   </div>
   <button id="leave-level" hidden>Leave</button>
   <script type="module" src="/src/main.js"></script>

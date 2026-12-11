@@ -93,14 +93,16 @@ export function xpForZombieKill(type) {
  * Create a fresh Run progression state (Driver Level 1, 0 XP, no Perks, no coins).
  * @param {number} [seed]
  */
-export function createProgressionState(seed = 1) {
+export function createProgressionState(seed = 1, opts = {}) {
   const normalizedSeed = (Math.trunc(Number(seed)) >>> 0);
+  const perkOfferCount = Math.max(1, Math.floor(Number(opts?.perkOfferCount) || PERK_OFFER_COUNT));
   return {
     level: 1,
     xp: 0,
     totalXp: 0,
     xpToNext: xpForNextLevel(1),
     pendingLevels: 0,
+    perkOfferCount,
     activeOffer: null,
     perks: {},
     coins: [],
@@ -147,7 +149,7 @@ function refreshActiveOffer(state) {
     state.activeOffer = null;
     return;
   }
-  const offer = rollPerkOffer(state);
+  const offer = rollPerkOffer(state, state.perkOfferCount ?? PERK_OFFER_COUNT);
   if (offer) {
     state.activeOffer = offer;
   } else {
@@ -309,11 +311,14 @@ export function spawnCoin(state, pos, value = COIN_VALUES.walker) {
  * @param {ReturnType<typeof createProgressionState>} state
  * @param {{ type: string, pos: { x: number, y: number, z: number } }} zombie
  */
-export function maybeDropCoin(state, zombie) {
+export function maybeDropCoin(state, zombie, opts = {}) {
   if (!zombie || !zombie.pos) return null;
-  const chance = COIN_DROP_CHANCE[zombie.type] ?? COIN_DROP_CHANCE.walker;
+  const baseChance = COIN_DROP_CHANCE[zombie.type] ?? COIN_DROP_CHANCE.walker;
+  const chance = Math.min(1, baseChance * (opts?.dropChanceMultiplier ?? 1));
   if (state._rand() >= chance) return null;
-  return spawnCoin(state, zombie.pos, COIN_VALUES[zombie.type] ?? COIN_VALUES.walker);
+  const baseValue = COIN_VALUES[zombie.type] ?? COIN_VALUES.walker;
+  const value = Math.max(1, Math.round(baseValue * (opts?.valueMultiplier ?? 1)));
+  return spawnCoin(state, zombie.pos, value);
 }
 
 /**
