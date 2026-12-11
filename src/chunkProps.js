@@ -114,6 +114,7 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
       fullyBlocked: false,
       towns: [],
       roads: [],
+      roadShoulderSolids: [],
       farmhouses: [],
       yards: [],
       foundCars: [],
@@ -144,6 +145,7 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
       fullyBlocked: true,
       towns,
       roads: [],
+      roadShoulderSolids: [],
       farmhouses: [],
       yards: [],
       foundCars: [],
@@ -153,6 +155,7 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
   }
 
   const roads = [];
+  const roadShoulderSolids = [];
   if (Array.isArray(layout.roads)) {
     for (let i = 0; i < layout.roads.length; i++) {
       const road = layout.roads[i];
@@ -160,6 +163,14 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
       const roadMargin = (road.width ?? ROAD_WIDTH) * 0.5 + 25;
       if (distanceToRoadSegment(center, road.startPos, road.endPos, radius) <= chunkRadius + roadMargin) {
         roads.push(road);
+        if (Array.isArray(road.shoulderSolids)) {
+          for (let j = 0; j < road.shoulderSolids.length; j++) {
+            const sp = road.shoulderSolids[j];
+            if (withinChordDistance(center, sp.pos, chunkRadius + 15, radius)) {
+              roadShoulderSolids.push(sp);
+            }
+          }
+        }
       }
     }
   }
@@ -218,6 +229,7 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
     fullyBlocked: false,
     towns,
     roads,
+    roadShoulderSolids,
     farmhouses,
     yards,
     foundCars,
@@ -242,6 +254,16 @@ function isCandidateClearOfLayout(pos, propRadius, tier, ctx, radius) {
     const halfW = (road.width ?? ROAD_WIDTH) * 0.5;
     if (distanceToRoadSegment(pos, road.startPos, road.endPos, radius) < halfW + propRadius + roadShoulder) {
       return false;
+    }
+  }
+  if (ctx.roadShoulderSolids && ctx.roadShoulderSolids.length > 0) {
+    for (let i = 0; i < ctx.roadShoulderSolids.length; i++) {
+      const sp = ctx.roadShoulderSolids[i];
+      const minD = isSolid
+        ? Math.max(SOLID_MIN_CENTER_SPACING, propRadius + sp.radius + SOLID_MIN_EDGE_GAP)
+        : propRadius + sp.radius + 1.2;
+      if (!withinChordDistance(pos, sp.pos, minD + 0.5, radius)) continue;
+      if (greatCircleDistance(pos, sp.pos, radius) < minD) return false;
     }
   }
 

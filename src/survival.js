@@ -11,6 +11,7 @@ import {
 } from './sphere.js';
 import { exitCarOnSphere, slideCarVelocityAlongNormal } from './carModel.js';
 import { queryChunkSolidObstacles } from './chunkPropStream.js';
+import { distanceToRoadSegment } from './planetGenerator.js';
 
 /** Contact radius (meters) for a Zombie hitting the player On foot. */
 export const PLAYER_HIT_RADIUS = 1.1;
@@ -250,6 +251,7 @@ export function querySolidObstacles(
       pushList(town.shops, BUILDING_RADIUS, 'building');
       pushList(town.houses, BUILDING_RADIUS, 'building', (h) => h.isCustomer);
       pushList(town.trees, TREE_RADIUS, 'tree');
+      pushCustomList(town.props);
     }
 
     const farmhouses = layout.farmhouses ?? [];
@@ -257,9 +259,20 @@ export function querySolidObstacles(
       const farm = farmhouses[i];
       if (!withinChordDistance(pos, farm.center, maxDist + 45, planetRadius)) continue;
       pushList(farm.trees, TREE_RADIUS, 'tree');
+      pushCustomList(farm.props);
     }
 
     pushCustomList(layout.solidProps);
+
+    const roads = layout.roads ?? [];
+    for (let i = 0; i < roads.length; i++) {
+      const road = roads[i];
+      if (!road?.shoulderSolids || road.shoulderSolids.length === 0) continue;
+      if (distanceToRoadSegment(pos, road.startPos, road.endPos, planetRadius) > maxDist + 24) {
+        continue;
+      }
+      pushCustomList(road.shoulderSolids);
+    }
 
     if (layout.chunkPropStream) {
       const chunkSolids = queryChunkSolidObstacles(
