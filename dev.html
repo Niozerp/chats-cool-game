@@ -291,6 +291,78 @@
     }
     #cash-readout { color: var(--toy-green); }
     #stars-readout { color: #fde047; }
+    /* Health HUD (ticket #50): Hearts On foot, Car health while driving. */
+    #health-hud {
+      position: fixed;
+      top: 114px;
+      right: 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 12px;
+      background: var(--toy-bg);
+      border: 2px solid var(--toy-border);
+      color: #fff;
+      font: 800 14px system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      user-select: none;
+      z-index: 6;
+    }
+    #hearts-row {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 18px;
+      line-height: 1;
+    }
+    #health-hud[data-mode="hearts"] #hearts-row {
+      display: flex;
+    }
+    #hearts-row .heart {
+      color: rgba(255, 255, 255, 0.24);
+    }
+    #hearts-row .heart.filled {
+      color: var(--toy-coral);
+      text-shadow: 0 0 8px rgba(255, 87, 87, 0.5);
+    }
+    #car-health-row {
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+    #health-hud[data-mode="car"] #car-health-row {
+      display: flex;
+    }
+    #car-health-label {
+      font: 800 11px system-ui, sans-serif;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.8);
+    }
+    #car-health-track {
+      width: 92px;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      overflow: hidden;
+    }
+    #car-health-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--toy-green);
+      transition: width 0.08s linear, background-color 0.2s ease;
+    }
+    #car-health-fill[data-level="mid"] { background: #f59e0b; }
+    #car-health-fill[data-level="low"] { background: var(--toy-coral); }
+    #car-health-text {
+      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      min-width: 58px;
+      text-align: right;
+    }
     /* Screen-edge compass arrow and distance readout (ticket #48). */
     #compass-hud {
       position: fixed;
@@ -474,6 +546,7 @@
     body:not([data-screen="playing"]) #debug-line,
     body:not([data-screen="playing"]) #delivery-hud,
     body:not([data-screen="playing"]) #wallet-hud,
+    body:not([data-screen="playing"]) #health-hud,
     body:not([data-screen="playing"]) #compass-hud,
     body:not([data-screen="playing"]) #radar-hud,
     body:not([data-screen="playing"]) #controls-hint,
@@ -508,6 +581,16 @@
     <div id="freshness-wrap"><span id="freshness-label">Fresh</span><div id="freshness-track"><div id="freshness-fill" data-level="high"></div></div><span id="freshness-pct">100%</span></div>
   </div>
   <div id="wallet-hud"><span id="cash-readout">$0</span><span id="stars-readout">★ 0</span></div>
+  <div id="health-hud" data-mode="car" aria-label="Health">
+    <div id="hearts-row" aria-label="Hearts">
+      <span class="heart filled">♥</span><span class="heart filled">♥</span><span class="heart filled">♥</span><span class="heart filled">♥</span><span class="heart filled">♥</span>
+    </div>
+    <div id="car-health-row" aria-label="Car health">
+      <span id="car-health-label">CAR</span>
+      <div id="car-health-track"><div id="car-health-fill" data-level="high"></div></div>
+      <span id="car-health-text">100 / 100</span>
+    </div>
+  </div>
   <div id="compass-hud" data-phase="pickup">
     <svg id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="#111827" stroke-width="1.5" d="M12 2 L21 20 L12 15.5 L3 20 Z"/></svg>
     <span id="compass-dist">0 m</span>
@@ -527,6 +610,11 @@
         <button type="button" data-controls-mode="desktop">Desktop</button>
       </div>
     </div>
+  </div>
+  <div id="run-over-screen" class="screen" hidden>
+    <h1>Run Over</h1>
+    <p id="run-over-summary" class="subtitle"></p>
+    <button id="drive-again">Drive Again</button>
   </div>
   <button id="leave-level" hidden>Leave</button>
   <script type="module" src="/src/main.js"></script>

@@ -13,6 +13,7 @@ import {
 export const WALK_SPEED = 4; // meters/sec
 export const TURN_RATE = 10; // rad/sec toward desired heading
 export const HEALTH_MAX = 3; // HUD stat for the finalized minimal HUD (ticket #6)
+export const HEARTS_MAX = 5; // On-foot Hearts in the delivery roguelite (ticket #50)
 export const GRAVITY = 22; // m/s^2 snappy arcade gravity
 export const PLAYER_JUMP_SPEED = 8.5; // m/s on-foot jump impulse
 
@@ -145,6 +146,11 @@ export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 
     airborne: false,
     pitch: 0,
     health: HEALTH_MAX,
+    hearts: HEARTS_MAX,
+    maxHearts: HEARTS_MAX,
+    hitGraceTimer: 0,
+    heartRefillProgress: 0,
+    dead: false,
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createMenuState, play, leavePlay } from '../src/menus.js';
+import { createMenuState, play, leavePlay, endRun, driveAgain } from '../src/menus.js';
 
 describe('menu screen state', () => {
   it('boots on the title screen', () => {
@@ -21,5 +21,15 @@ describe('menu screen state', () => {
     const playing = play(s);
     leavePlay(playing);
     expect(playing.screen).toBe('playing');
+  });
+
+  it('dying On foot transitions to the Run over screen, and Drive Again starts a fresh Run (ticket #50)', () => {
+    const playing = play(createMenuState());
+    const over = endRun(playing);
+    expect(over).toEqual({ screen: 'runOver' });
+    expect(playing.screen).toBe('playing');
+    const restarted = driveAgain(over);
+    expect(restarted).toEqual({ screen: 'playing' });
+    expect(over.screen).toBe('runOver');
   });
 });
