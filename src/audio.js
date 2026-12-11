@@ -33,6 +33,7 @@ export function createSoundEngine() {
 
   return {
     isMuted: () => muted,
+    setMuted: (val) => { muted = Boolean(val); return muted; },
     toggleMute: () => { muted = !muted; return muted; },
     unlock: () => { ensureCtx(); },
     shoot: () => tone(560, 180, 0.09, 'square', 0.08),
