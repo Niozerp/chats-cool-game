@@ -12,8 +12,31 @@ export function fakeWindow() {
       const arr = listeners.get(n);
       if (arr) listeners.set(n, arr.filter((g) => g !== f));
     },
-    fire(n, e) {
+    fire(n, e = {}) {
       for (const f of listeners.get(n) || []) f(e);
     },
+  };
+}
+
+export function fakeCanvas(rect = { left: 0, top: 0, width: 800, height: 600 }) {
+  return {
+    ...fakeWindow(),
+    getBoundingClientRect: () => rect,
+  };
+}
+
+export function fakeTouchEl(rect = { left: 0, top: 0, width: 120, height: 120 }) {
+  return {
+    ...fakeWindow(),
+    getBoundingClientRect: () => rect,
+  };
+}
+
+export function fakeDocument() {
+  return {
+    ...fakeWindow(),
+    hidden: false,
+    visibilityState: 'visible',
+    activeElement: null,
   };
 }

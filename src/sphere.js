@@ -47,15 +47,15 @@ export function surfacePoint(pos, radius = PLANET_RADIUS, altitude = 0) {
 
 /**
  * Project a vector onto the tangent plane perpendicular to unit `up` and
- * normalize it, or return null if it is collinear with `up`.
+ * normalize it, or return null if its tangent projection length is <= `minLen`.
  */
-export function projectTangent(vec, up) {
+export function projectTangent(vec, up, minLen = 1e-9) {
   const d = dot(vec, up);
   const tx = vec.x - up.x * d;
   const ty = vec.y - up.y * d;
   const tz = vec.z - up.z * d;
   const len = Math.hypot(tx, ty, tz);
-  if (len < 1e-9) return null;
+  if (len <= minLen) return null;
   return { x: tx / len, y: ty / len, z: tz / len };
 }
 

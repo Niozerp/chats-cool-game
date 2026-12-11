@@ -50,52 +50,7 @@ import {
   pause,
   resume,
 } from '../src/menus.js';
-import { fakeWindow } from './helpers.js';
-
-function fakeTouchEl(rect = { left: 0, top: 0, width: 120, height: 120 }) {
-  const listeners = new Map();
-  return {
-    getBoundingClientRect: () => rect,
-    addEventListener(n, f) {
-      if (!listeners.has(n)) listeners.set(n, new Set());
-      listeners.get(n).add(f);
-    },
-    removeEventListener(n, f) {
-      listeners.get(n)?.delete(f);
-    },
-    fire(n, e = {}) {
-      for (const f of listeners.get(n) ?? []) f(e);
-    },
-  };
-}
-
-function fakeCanvas(rect = { left: 0, top: 0, width: 800, height: 600 }) {
-  const listeners = new Map();
-  return {
-    getBoundingClientRect: () => rect,
-    addEventListener: (n, f) => listeners.set(n, f),
-    removeEventListener: (n, f) => listeners.has(n) && listeners.get(n) === f && listeners.delete(n),
-    fire(n, e) { listeners.get(n)?.(e); },
-  };
-}
-
-function fakeDocument() {
-  const listeners = new Map();
-  return {
-    hidden: false,
-    visibilityState: 'visible',
-    addEventListener(n, f) {
-      if (!listeners.has(n)) listeners.set(n, new Set());
-      listeners.get(n).add(f);
-    },
-    removeEventListener(n, f) {
-      listeners.get(n)?.delete(f);
-    },
-    fire(n, e = {}) {
-      for (const f of listeners.get(n) ?? []) f(e);
-    },
-  };
-}
+import { fakeCanvas, fakeDocument, fakeTouchEl, fakeWindow } from './helpers.js';
 
 const DT = 1 / 60;
 

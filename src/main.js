@@ -3513,10 +3513,6 @@ window.__game = {
 };
 window.__gameDebug = {
   get held() { return desktopHandle.getHeldKeys(); },
-  get throttle() { return desktopState.throttle; },
-  get steer() { return desktopState.steer; },
-  get steerTarget() { return desktopState.steerTarget; },
-  get handbrake() { return desktopState.handbrake; },
   get desktopState() {
     return {
       throttle: desktopState.throttle,
@@ -3527,10 +3523,7 @@ window.__gameDebug = {
     };
   },
   get activeBackend() { return activeBackend; },
-  get screen() { return menu.screen; },
   get menu() { return { screen: menu.screen }; },
-  get vf() { return activeCar?.vf ?? 0; },
-  get vl() { return activeCar?.vl ?? 0; },
   get car() {
     return {
       vf: activeCar?.vf ?? 0,

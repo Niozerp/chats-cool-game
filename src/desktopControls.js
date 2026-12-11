@@ -183,7 +183,13 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
 
   const isShortcutChord = (e) => {
     if (PREVENT_DEFAULT_PLAYING_CODES.has(e.code)) return false;
-    if (DRIVING_KEY_CODES.has(e.code)) return Boolean(e.ctrlKey || e.metaKey);
+    if (DRIVING_KEY_CODES.has(e.code)) {
+      // While already driving or repeating a held key, tolerate modifier flicker
+      // (including Ctrl/Meta) so WASD does not drop mid-drive; from idle, keep
+      // browser shortcuts like Cmd+W / Ctrl+D untouched.
+      if (e.repeat || hasHeldDrivingKeys()) return false;
+      return Boolean(e.ctrlKey || e.metaKey);
+    }
     return Boolean(e.ctrlKey || e.metaKey || e.altKey);
   };
 

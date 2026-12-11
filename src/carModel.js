@@ -488,13 +488,9 @@ export function slideCarVelocityAlongNormal(car, outNormal, opts = {}) {
   let deflectAngle = 0;
   if (impactSpeed > 0.05) {
     const fDotN = dot(carFrame.forward, outNormal);
-    let steerDir = projectTangent(carFrame.forward, outNormal);
+    let steerDir = projectTangent(carFrame.forward, outNormal, 1e-3);
     let deadOnFallback = false;
-    if (!steerDir || Math.hypot(
-      carFrame.forward.x - outNormal.x * fDotN,
-      carFrame.forward.y - outNormal.y * fDotN,
-      carFrame.forward.z - outNormal.z * fDotN,
-    ) <= 1e-3) {
+    if (!steerDir) {
       steerDir = projectTangent(carFrame.right, outNormal);
       deadOnFallback = Boolean(steerDir);
     }

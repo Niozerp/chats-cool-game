@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   createCarOnSphere,
@@ -41,51 +43,7 @@ import {
   pause,
   resume,
 } from '../src/menus.js';
-import { fakeWindow } from './helpers.js';
-
-function fakeCanvas(rect = { left: 0, top: 0, width: 800, height: 600 }) {
-  return {
-    getBoundingClientRect: () => rect,
-    addEventListener() {},
-    removeEventListener() {},
-  };
-}
-
-function fakeDocument() {
-  const listeners = new Map();
-  return {
-    hidden: false,
-    visibilityState: 'visible',
-    activeElement: null,
-    addEventListener(n, f) {
-      if (!listeners.has(n)) listeners.set(n, new Set());
-      listeners.get(n).add(f);
-    },
-    removeEventListener(n, f) {
-      listeners.get(n)?.delete(f);
-    },
-    fire(n, e = {}) {
-      for (const f of listeners.get(n) ?? []) f(e);
-    },
-  };
-}
-
-function fakeTouchEl(rect = { left: 0, top: 0, width: 120, height: 120 }) {
-  const listeners = new Map();
-  return {
-    getBoundingClientRect: () => rect,
-    addEventListener(n, f) {
-      if (!listeners.has(n)) listeners.set(n, new Set());
-      listeners.get(n).add(f);
-    },
-    removeEventListener(n, f) {
-      listeners.get(n)?.delete(f);
-    },
-    fire(n, e = {}) {
-      for (const f of listeners.get(n) ?? []) f(e);
-    },
-  };
-}
+import { fakeCanvas, fakeDocument, fakeTouchEl, fakeWindow } from './helpers.js';
 
 const DT = 1 / 60;
 
@@ -228,6 +186,14 @@ describe('Desktop driving key preventDefault during gameplay (ticket #85)', () =
     btn.fire('click', {});
     expect(clicks).toBe(1);
   });
+
+  it('wires #mute-btn, #pause-btn, #leave-level, and controls mode buttons through bindHudButtonClick in src/main.js', () => {
+    const mainSrc = readFileSync(resolve(process.cwd(), 'src/main.js'), 'utf8');
+    expect(mainSrc).toContain('bindHudButtonClick(muteBtn,');
+    expect(mainSrc).toContain('bindHudButtonClick(pauseBtnEl,');
+    expect(mainSrc).toContain('bindHudButtonClick(leaveEl,');
+    expect(mainSrc).toContain('bindHudButtonClick(btn,');
+  });
 });
 
 describe('Multi-pass obstacle unstuck and dead-on glance resolution (ticket #85)', () => {
@@ -362,7 +328,17 @@ describe('Stray touch and modifier-key flicker guards (ticket #85)', () => {
     win.fire('keyup', { code: 'ArrowUp' });
     win.fire('keyup', { code: 'Space' });
 
-    // Browser shortcut chords (Meta+W, Ctrl+D, Alt+E) stay ignored.
+    // Mid-drive ctrlKey/metaKey flicker on WASD (while holding a driving key or repeating)
+    // must not drop steering or throttle.
+    win.fire('keydown', { code: 'KeyW' });
+    win.fire('keydown', { code: 'KeyD', ctrlKey: true });
+    win.fire('keydown', { code: 'KeyW', metaKey: true, repeat: true });
+    expect(state.throttle).toBe(1);
+    expect(state.steerTarget).toBe(1);
+    win.fire('keyup', { code: 'KeyW' });
+    win.fire('keyup', { code: 'KeyD' });
+
+    // Idle browser shortcut chords (Meta+W, Ctrl+D, Alt+E) stay ignored.
     win.fire('keydown', { code: 'KeyW', metaKey: true });
     win.fire('keydown', { code: 'KeyD', ctrlKey: true });
     win.fire('keydown', { code: 'KeyE', altKey: true, repeat: false });
