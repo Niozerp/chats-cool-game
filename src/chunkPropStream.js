@@ -3,36 +3,12 @@
 // Pure, zero three.js or DOM dependencies.
 
 import { isBreakableBroken } from './breakables.js';
-import { generateChunkProps } from './chunkProps.js';
-import {
-  PLANET_RADIUS,
-  greatCircleDistance,
-  withinChordDistance,
-} from './sphere.js';
-import {
-  CHUNKS_PER_FACE,
-  chunkCenter,
-  chunkPointAt,
-  updateChunkRing,
-} from './terrain.js';
+import { computeChunkBounds, generateChunkProps } from './chunkProps.js';
+import { PLANET_RADIUS, withinChordDistance } from './sphere.js';
+import { updateChunkRing } from './terrain.js';
 
 const DEFAULT_MAX_CACHE_SIZE = 256;
 const CHUNK_BROADPHASE_PADDING = 4.0;
-
-function computeChunkBounds(id, radius) {
-  const center = chunkCenter(id, CHUNKS_PER_FACE);
-  const c00 = chunkPointAt(id, 0, 0, CHUNKS_PER_FACE);
-  const c10 = chunkPointAt(id, 1, 0, CHUNKS_PER_FACE);
-  const c01 = chunkPointAt(id, 0, 1, CHUNKS_PER_FACE);
-  const c11 = chunkPointAt(id, 1, 1, CHUNKS_PER_FACE);
-  const boundingRadius = Math.max(
-    greatCircleDistance(center, c00, radius),
-    greatCircleDistance(center, c10, radius),
-    greatCircleDistance(center, c01, radius),
-    greatCircleDistance(center, c11, radius),
-  );
-  return { center, boundingRadius };
-}
 
 /**
  * Create a per-Run chunk prop stream state managing deterministic per-chunk
@@ -179,6 +155,35 @@ export function collectActiveChunkProps(stream, breakablesState = null) {
   return { solidProps, clutterProps, breakableProps };
 }
 
+function queryActiveChunkPropList(
+  stream,
+  pos,
+  maxDist,
+  planetRadius,
+  listKey,
+  predicate,
+) {
+  const results = [];
+  if (!stream || !pos || stream.activeChunkIds.size === 0) return results;
+
+  for (const id of stream.activeChunkIds) {
+    const rec = stream.cache.get(id);
+    const list = rec?.[listKey];
+    if (!list || list.length === 0) continue;
+    const chunkReach = maxDist + rec.boundingRadius + CHUNK_BROADPHASE_PADDING;
+    if (!withinChordDistance(pos, rec.center, chunkReach, planetRadius)) continue;
+    for (let i = 0; i < list.length; i++) {
+      const prop = list[i];
+      if (!prop || !predicate(prop)) continue;
+      if (withinChordDistance(pos, prop.pos, maxDist + prop.radius, planetRadius)) {
+        results.push(prop);
+      }
+    }
+  }
+
+  return results;
+}
+
 /**
  * O(1) chunk-local spatial query for solid obstacles within `maxDist` meters
  * of `pos` across active chunks. Never returns non-solid clutter or breakables.
@@ -193,25 +198,14 @@ export function queryChunkSolidObstacles(
   maxDist,
   planetRadius = stream?.radius ?? PLANET_RADIUS,
 ) {
-  const results = [];
-  if (!stream || !pos || stream.activeChunkIds.size === 0) return results;
-
-  for (const id of stream.activeChunkIds) {
-    const rec = stream.cache.get(id);
-    if (!rec || rec.solidProps.length === 0) continue;
-    const chunkReach = maxDist + rec.boundingRadius + CHUNK_BROADPHASE_PADDING;
-    if (!withinChordDistance(pos, rec.center, chunkReach, planetRadius)) continue;
-    const list = rec.solidProps;
-    for (let i = 0; i < list.length; i++) {
-      const prop = list[i];
-      if (!prop || prop.solid === false) continue;
-      if (withinChordDistance(pos, prop.pos, maxDist + prop.radius, planetRadius)) {
-        results.push(prop);
-      }
-    }
-  }
-
-  return results;
+  return queryActiveChunkPropList(
+    stream,
+    pos,
+    maxDist,
+    planetRadius,
+    'solidProps',
+    (prop) => prop.solid !== false,
+  );
 }
 
 /**
@@ -228,25 +222,14 @@ export function queryChunkBreakables(
   maxDist,
   planetRadius = stream?.radius ?? PLANET_RADIUS,
 ) {
-  const results = [];
-  if (!stream || !pos || stream.activeChunkIds.size === 0) return results;
-
-  for (const id of stream.activeChunkIds) {
-    const rec = stream.cache.get(id);
-    if (!rec || rec.breakableProps.length === 0) continue;
-    const chunkReach = maxDist + rec.boundingRadius + CHUNK_BROADPHASE_PADDING;
-    if (!withinChordDistance(pos, rec.center, chunkReach, planetRadius)) continue;
-    const list = rec.breakableProps;
-    for (let i = 0; i < list.length; i++) {
-      const prop = list[i];
-      if (!prop || !prop.breakable) continue;
-      if (withinChordDistance(pos, prop.pos, maxDist + prop.radius, planetRadius)) {
-        results.push(prop);
-      }
-    }
-  }
-
-  return results;
+  return queryActiveChunkPropList(
+    stream,
+    pos,
+    maxDist,
+    planetRadius,
+    'breakableProps',
+    (prop) => Boolean(prop.breakable),
+  );
 }
 
 /**

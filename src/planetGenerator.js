@@ -705,6 +705,9 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     foundCars,
     foundGuns,
     hqStart,
+    countrysideLandmarks,
+    breakableProps,
+    roadShoulderProps,
     townDressingRand,
     radius,
   );
@@ -1176,6 +1179,9 @@ function isRoadShoulderPropClear(
     if (greatCircleDistance(pos, f.gatePos, radius) < propRadius + 14) {
       return false;
     }
+    if (f.roadApproachPos && greatCircleDistance(pos, f.roadApproachPos, radius) < propRadius + 8) {
+      return false;
+    }
     if (overlapsYardFootprint(f, pos, propRadius + 3, radius)) {
       return false;
     }
@@ -1482,6 +1488,9 @@ function isFarmhouseDressingClear(
   roads,
   foundCars,
   foundGuns,
+  countrysideLandmarks,
+  breakableProps,
+  roadShoulderProps,
   placedProps,
   radius,
 ) {
@@ -1499,6 +1508,27 @@ function isFarmhouseDressingClear(
   }
   for (let i = 0; i < foundGuns.length; i++) {
     if (greatCircleDistance(pos, foundGuns[i].pos, radius) < propRadius + 5.5) return false;
+  }
+  for (let i = 0; i < (countrysideLandmarks ?? []).length; i++) {
+    const lmProps = countrysideLandmarks[i].props ?? [];
+    for (let j = 0; j < lmProps.length; j++) {
+      const lp = lmProps[j];
+      if (greatCircleDistance(pos, lp.pos, radius) < propRadius + (lp.radius ?? 1.5) + 2.0) {
+        return false;
+      }
+    }
+  }
+  for (let i = 0; i < (breakableProps ?? []).length; i++) {
+    const bp = breakableProps[i];
+    if (greatCircleDistance(pos, bp.pos, radius) < propRadius + (bp.radius ?? 0.85) + 1.5) {
+      return false;
+    }
+  }
+  for (let i = 0; i < (roadShoulderProps ?? []).length; i++) {
+    const sp = roadShoulderProps[i];
+    if (greatCircleDistance(pos, sp.pos, radius) < propRadius + (sp.radius ?? 1.0) + 1.5) {
+      return false;
+    }
   }
   for (let i = 0; i < placedProps.length; i++) {
     const prev = placedProps[i];
@@ -1520,6 +1550,9 @@ function buildTownAndFarmhouseDressing(
   foundCars,
   foundGuns,
   hqStart,
+  countrysideLandmarks,
+  breakableProps,
+  roadShoulderProps,
   rand,
   radius,
 ) {
@@ -1683,6 +1716,9 @@ function buildTownAndFarmhouseDressing(
           roads,
           foundCars,
           foundGuns,
+          countrysideLandmarks,
+          breakableProps,
+          roadShoulderProps,
           props,
           radius,
         )

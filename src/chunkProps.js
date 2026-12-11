@@ -9,6 +9,7 @@ import {
   PLANET_RADIUS,
   greatCircleDistance,
   localFrame,
+  moveOnSphere,
   rotateInTangentPlane,
   withinChordDistance,
 } from './sphere.js';
@@ -36,12 +37,59 @@ const CUBE_CORNER_SIN_GUARD = 0.84;
 const SOLID_EDGE_SAFETY_BUFFER = 0.5;
 const MAX_SOLID_PROP_RADIUS = 3.0;
 
+const FARMLAND_ORCHARD_ASSETS = [
+  'tree_oak',
+  'tree_default_fall',
+  'tree_simple',
+  'tree_small',
+];
+const FARMLAND_FENCE_ASSETS = ['fence_simple', 'fence_planks'];
+const FARMLAND_CROP_ASSETS = [
+  'crops_wheatStageA',
+  'crops_wheatStageB',
+  'crops_cornStageC',
+  'crops_cornStageD',
+  'crop_pumpkin',
+  'crop_carrot',
+  'crop_melon',
+];
+
 function hashChunkSeed(seed, chunkId) {
   let h = ((Math.trunc(Number(seed)) >>> 0) ^ CHUNK_PROPS_SEED_SALT) >>> 0;
   for (let i = 0; i < chunkId.length; i++) {
     h = Math.imul(h ^ chunkId.charCodeAt(i), 0x01000193) >>> 0;
   }
   return h >>> 0;
+}
+
+/**
+ * Compute center, minimum U/V spans, and bounding great-circle radius for a cube-sphere chunk.
+ * Shared with `src/chunkPropStream.js`.
+ * @param {string} id
+ * @param {number} [radius]
+ */
+export function computeChunkBounds(id, radius = PLANET_RADIUS) {
+  const center = chunkCenter(id, CHUNKS_PER_FACE);
+  const c00 = chunkPointAt(id, 0, 0, CHUNKS_PER_FACE);
+  const c10 = chunkPointAt(id, 1, 0, CHUNKS_PER_FACE);
+  const c01 = chunkPointAt(id, 0, 1, CHUNKS_PER_FACE);
+  const c11 = chunkPointAt(id, 1, 1, CHUNKS_PER_FACE);
+
+  const minSpanU = Math.min(
+    greatCircleDistance(c00, c10, radius),
+    greatCircleDistance(c01, c11, radius),
+  );
+  const minSpanV = Math.min(
+    greatCircleDistance(c00, c01, radius),
+    greatCircleDistance(c10, c11, radius),
+  );
+  const boundingRadius = Math.max(
+    greatCircleDistance(center, c00, radius),
+    greatCircleDistance(center, c10, radius),
+    greatCircleDistance(center, c01, radius),
+    greatCircleDistance(center, c11, radius),
+  );
+  return { center, minSpanU, minSpanV, boundingRadius };
 }
 
 function classifySolidAsset(asset) {
@@ -108,19 +156,36 @@ function classifyClutterAsset(asset) {
   return { kind: 'clutter', baseRadius: 0.7, scaleMin: 0.85, scaleMax: 1.18 };
 }
 
+function isClearOfPropList(pos, propRadius, list, minDistFn, radius) {
+  for (let i = 0; i < list.length; i++) {
+    const other = list[i];
+    if (!other?.pos) continue;
+    const minD = minDistFn(propRadius, other.radius ?? 1.0);
+    if (!withinChordDistance(pos, other.pos, minD + 0.5, radius)) continue;
+    if (greatCircleDistance(pos, other.pos, radius) < minD) return false;
+  }
+  return true;
+}
+
+function emptyExclusionContext(fullyBlocked = false, towns = []) {
+  return {
+    fullyBlocked,
+    towns,
+    roads: [],
+    layoutSolids: [],
+    layoutBreakables: [],
+    layoutClutter: [],
+    farmhouses: [],
+    yards: [],
+    foundCars: [],
+    foundGuns: [],
+    hqStart: null,
+  };
+}
+
 function buildExclusionContext(center, chunkRadius, layout, radius) {
   if (!layout) {
-    return {
-      fullyBlocked: false,
-      towns: [],
-      roads: [],
-      roadShoulderSolids: [],
-      farmhouses: [],
-      yards: [],
-      foundCars: [],
-      foundGuns: [],
-      hqStart: null,
-    };
+    return emptyExclusionContext(false);
   }
 
   const towns = [];
@@ -141,21 +206,25 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
     }
   }
   if (fullyBlocked) {
-    return {
-      fullyBlocked: true,
-      towns,
-      roads: [],
-      roadShoulderSolids: [],
-      farmhouses: [],
-      yards: [],
-      foundCars: [],
-      foundGuns: [],
-      hqStart: null,
-    };
+    return emptyExclusionContext(true, towns);
   }
 
+  const nearbyPropReach = chunkRadius + 15;
   const roads = [];
-  const roadShoulderSolids = [];
+  const layoutSolids = [];
+  const layoutBreakables = [];
+  const layoutClutter = [];
+  const seenSolidIds = new Set();
+
+  const pushSolidIfNear = (sp) => {
+    if (!sp?.pos) return;
+    if (sp.id && seenSolidIds.has(sp.id)) return;
+    if (withinChordDistance(center, sp.pos, nearbyPropReach, radius)) {
+      if (sp.id) seenSolidIds.add(sp.id);
+      layoutSolids.push(sp);
+    }
+  };
+
   if (Array.isArray(layout.roads)) {
     for (let i = 0; i < layout.roads.length; i++) {
       const road = layout.roads[i];
@@ -165,12 +234,56 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
         roads.push(road);
         if (Array.isArray(road.shoulderSolids)) {
           for (let j = 0; j < road.shoulderSolids.length; j++) {
-            const sp = road.shoulderSolids[j];
-            if (withinChordDistance(center, sp.pos, chunkRadius + 15, radius)) {
-              roadShoulderSolids.push(sp);
+            pushSolidIfNear(road.shoulderSolids[j]);
+          }
+        }
+        if (Array.isArray(road.shoulderBreakables)) {
+          for (let j = 0; j < road.shoulderBreakables.length; j++) {
+            const bp = road.shoulderBreakables[j];
+            if (bp?.pos && withinChordDistance(center, bp.pos, nearbyPropReach, radius)) {
+              layoutBreakables.push(bp);
             }
           }
         }
+        if (Array.isArray(road.shoulderClutter)) {
+          for (let j = 0; j < road.shoulderClutter.length; j++) {
+            const cp = road.shoulderClutter[j];
+            if (cp?.pos && withinChordDistance(center, cp.pos, nearbyPropReach, radius)) {
+              layoutClutter.push(cp);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(layout.solidProps)) {
+    for (let i = 0; i < layout.solidProps.length; i++) {
+      pushSolidIfNear(layout.solidProps[i]);
+    }
+  }
+
+  if (Array.isArray(layout.countrysideLandmarks)) {
+    for (let i = 0; i < layout.countrysideLandmarks.length; i++) {
+      const lm = layout.countrysideLandmarks[i];
+      if (!lm?.props) continue;
+      for (let j = 0; j < lm.props.length; j++) {
+        const lp = lm.props[j];
+        if (!lp?.pos) continue;
+        if (lp.solid) {
+          pushSolidIfNear(lp);
+        } else if (withinChordDistance(center, lp.pos, nearbyPropReach, radius)) {
+          layoutClutter.push(lp);
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(layout.breakableProps)) {
+    for (let i = 0; i < layout.breakableProps.length; i++) {
+      const bp = layout.breakableProps[i];
+      if (bp?.pos && withinChordDistance(center, bp.pos, nearbyPropReach, radius)) {
+        layoutBreakables.push(bp);
       }
     }
   }
@@ -229,7 +342,9 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
     fullyBlocked: false,
     towns,
     roads,
-    roadShoulderSolids,
+    layoutSolids,
+    layoutBreakables,
+    layoutClutter,
     farmhouses,
     yards,
     foundCars,
@@ -237,6 +352,9 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
     hqStart,
   };
 }
+
+const solidWeaveMinDist = (rA, rB) =>
+  Math.max(SOLID_MIN_CENTER_SPACING, rA + rB + SOLID_MIN_EDGE_GAP);
 
 function isCandidateClearOfLayout(pos, propRadius, tier, ctx, radius) {
   const isSolid = tier === 'solid';
@@ -256,14 +374,30 @@ function isCandidateClearOfLayout(pos, propRadius, tier, ctx, radius) {
       return false;
     }
   }
-  if (ctx.roadShoulderSolids && ctx.roadShoulderSolids.length > 0) {
-    for (let i = 0; i < ctx.roadShoulderSolids.length; i++) {
-      const sp = ctx.roadShoulderSolids[i];
-      const minD = isSolid
-        ? Math.max(SOLID_MIN_CENTER_SPACING, propRadius + sp.radius + SOLID_MIN_EDGE_GAP)
-        : propRadius + sp.radius + 1.2;
-      if (!withinChordDistance(pos, sp.pos, minD + 0.5, radius)) continue;
-      if (greatCircleDistance(pos, sp.pos, radius) < minD) return false;
+
+  // 2b. Sibling layout solids (road.shoulderSolids, layout.solidProps, countrysideLandmarks solids)
+  if (ctx.layoutSolids.length > 0) {
+    const minDistFn = isSolid
+      ? solidWeaveMinDist
+      : (rA, rB) => rA + rB + (isBreakable ? 1.5 : 1.0);
+    if (!isClearOfPropList(pos, propRadius, ctx.layoutSolids, minDistFn, radius)) {
+      return false;
+    }
+  }
+
+  // 2c. Sibling layout breakables (layout.breakableProps, road.shoulderBreakables)
+  if (ctx.layoutBreakables.length > 0) {
+    const pad = isSolid ? 2.0 : isBreakable ? 1.0 : 0.6;
+    if (!isClearOfPropList(pos, propRadius, ctx.layoutBreakables, (rA, rB) => rA + rB + pad, radius)) {
+      return false;
+    }
+  }
+
+  // 2d. Sibling layout clutter (road.shoulderClutter, non-solid countrysideLandmarks props)
+  if (ctx.layoutClutter.length > 0) {
+    const pad = isSolid ? 1.5 : 0.6;
+    if (!isClearOfPropList(pos, propRadius, ctx.layoutClutter, (rA, rB) => rA + rB + pad, radius)) {
+      return false;
     }
   }
 
@@ -343,54 +477,47 @@ function isCandidateClearOfLayout(pos, propRadius, tier, ctx, radius) {
 
 function isClearOfProps(pos, propRadius, tier, solidProps, breakableProps, clutterProps, radius) {
   if (tier === 'solid') {
-    for (let i = 0; i < solidProps.length; i++) {
-      const other = solidProps[i];
-      const minCenter = Math.max(
-        SOLID_MIN_CENTER_SPACING,
-        propRadius + other.radius + SOLID_MIN_EDGE_GAP,
-      );
-      if (!withinChordDistance(pos, other.pos, minCenter + 0.5, radius)) continue;
-      if (greatCircleDistance(pos, other.pos, radius) < minCenter) return false;
-    }
-    return true;
+    return isClearOfPropList(pos, propRadius, solidProps, solidWeaveMinDist, radius);
   }
 
   if (tier === 'breakable') {
-    for (let i = 0; i < solidProps.length; i++) {
-      const other = solidProps[i];
-      const minD = propRadius + other.radius + 1.5;
-      if (!withinChordDistance(pos, other.pos, minD + 0.5, radius)) continue;
-      if (greatCircleDistance(pos, other.pos, radius) < minD) return false;
+    if (!isClearOfPropList(pos, propRadius, solidProps, (rA, rB) => rA + rB + 1.5, radius)) {
+      return false;
     }
-    for (let i = 0; i < breakableProps.length; i++) {
-      const other = breakableProps[i];
-      const minD = propRadius + other.radius + 0.8;
-      if (!withinChordDistance(pos, other.pos, minD + 0.5, radius)) continue;
-      if (greatCircleDistance(pos, other.pos, radius) < minD) return false;
-    }
-    return true;
+    return isClearOfPropList(pos, propRadius, breakableProps, (rA, rB) => rA + rB + 0.25, radius);
   }
 
   // Clutter: keep clear of solids, breakables, and other clutter footprints.
-  for (let i = 0; i < solidProps.length; i++) {
-    const other = solidProps[i];
-    const minD = propRadius + other.radius + 0.5;
-    if (!withinChordDistance(pos, other.pos, minD + 0.5, radius)) continue;
-    if (greatCircleDistance(pos, other.pos, radius) < minD) return false;
+  if (!isClearOfPropList(pos, propRadius, solidProps, (rA, rB) => rA + rB + 0.5, radius)) {
+    return false;
   }
-  for (let i = 0; i < breakableProps.length; i++) {
-    const other = breakableProps[i];
-    const minD = propRadius + other.radius + 0.5;
-    if (!withinChordDistance(pos, other.pos, minD + 0.5, radius)) continue;
-    if (greatCircleDistance(pos, other.pos, radius) < minD) return false;
+  if (!isClearOfPropList(pos, propRadius, breakableProps, (rA, rB) => rA + rB + 0.5, radius)) {
+    return false;
   }
-  for (let i = 0; i < clutterProps.length; i++) {
-    const other = clutterProps[i];
-    const minD = propRadius + other.radius + 0.4;
-    if (!withinChordDistance(pos, other.pos, minD + 0.5, radius)) continue;
-    if (greatCircleDistance(pos, other.pos, radius) < minD) return false;
-  }
-  return true;
+  return isClearOfPropList(pos, propRadius, clutterProps, (rA, rB) => rA + rB + 0.4, radius);
+}
+
+function makeChunkProp({ chunkId, tier, tierIndex, biome, kind, asset, pos, yaw, scale, propRadius, tint = null }) {
+  const frame = localFrame(pos);
+  const forward = rotateInTangentPlane(frame.forward, frame.up, yaw);
+  const tierTag = tier === 'solid' ? 'sld' : tier === 'breakable' ? 'brk' : 'clt';
+  const prop = {
+    id: `chunk-${chunkId}-${tierTag}-${tierIndex}`,
+    chunkId,
+    tier,
+    biome,
+    kind,
+    asset,
+    pos,
+    forward,
+    yaw,
+    scale,
+    radius: propRadius,
+    solid: tier === 'solid',
+    breakable: tier === 'breakable',
+  };
+  if (tint !== null) prop.tint = tint;
+  return prop;
 }
 
 /**
@@ -400,8 +527,8 @@ function isClearOfProps(pos, propRadius, tier, solidProps, breakableProps, clutt
  * Produces 25 to 55 props in open chunks across three layers:
  * - `solidProps`: solid obstacles (>= 7 m center spacing, >= 4.5 m edge gap,
  *   inset from chunk borders so adjacent chunks never violate the weave gap)
- * - `breakableProps`: shatterable crates/cones/barriers/barrels with stable
- *   chunk-scoped IDs containing `chunkId` for Run-scoped persistence
+ * - `breakableProps`: shatterable crates/cones/barriers/barrels grouped in small
+ *   natural clusters with stable chunk-scoped IDs containing `chunkId`
  * - `clutterProps`: non-solid ground dressing (bushes, grass, rocks, crops, flowers)
  *
  * @param {number} seed
@@ -412,28 +539,11 @@ function isClearOfProps(pos, propRadius, tier, solidProps, breakableProps, clutt
 export function generateChunkProps(seed, chunkId, layout = null, terrain = null) {
   const normalizedSeed = Math.trunc(Number(seed)) >>> 0;
   const radius = terrain?.radius ?? layout?.radius ?? PLANET_RADIUS;
-  const center = chunkCenter(chunkId, CHUNKS_PER_FACE);
+  const { center, minSpanU, minSpanV, boundingRadius: chunkRadius } = computeChunkBounds(
+    chunkId,
+    radius,
+  );
   const primaryBiome = sampleBiome(normalizedSeed, center).primary;
-
-  const c00 = chunkPointAt(chunkId, 0, 0, CHUNKS_PER_FACE);
-  const c10 = chunkPointAt(chunkId, 1, 0, CHUNKS_PER_FACE);
-  const c01 = chunkPointAt(chunkId, 0, 1, CHUNKS_PER_FACE);
-  const c11 = chunkPointAt(chunkId, 1, 1, CHUNKS_PER_FACE);
-
-  const minSpanU = Math.min(
-    greatCircleDistance(c00, c10, radius),
-    greatCircleDistance(c01, c11, radius),
-  );
-  const minSpanV = Math.min(
-    greatCircleDistance(c00, c01, radius),
-    greatCircleDistance(c10, c11, radius),
-  );
-  const chunkRadius = Math.max(
-    greatCircleDistance(center, c00, radius),
-    greatCircleDistance(center, c10, radius),
-    greatCircleDistance(center, c01, radius),
-    greatCircleDistance(center, c11, radius),
-  );
 
   const ctx = buildExclusionContext(center, chunkRadius, layout, radius);
   if (ctx.fullyBlocked) {
@@ -471,8 +581,9 @@ export function generateChunkProps(seed, chunkId, layout = null, terrain = null)
     SOLID_EDGE_SAFETY_BUFFER;
   const solidInsetU = Math.min(0.42, solidRequiredEdge / (minSpanU * CUBE_CORNER_SIN_GUARD));
   const solidInsetV = Math.min(0.42, solidRequiredEdge / (minSpanV * CUBE_CORNER_SIN_GUARD));
-  const brkInsetU = Math.min(0.15, 1.8 / minSpanU);
-  const brkInsetV = Math.min(0.15, 1.8 / minSpanV);
+  // Inset breakable cluster anchors so 2.4 m cluster satellites stay strictly inside the chunk.
+  const brkInsetU = Math.min(0.18, 4.2 / minSpanU);
+  const brkInsetV = Math.min(0.18, 4.2 / minSpanV);
 
   const placeProp = (tier, tierIndex) => {
     const maxAttempts = tier === 'solid' ? 14 : 10;
@@ -523,43 +634,169 @@ export function generateChunkProps(seed, chunkId, layout = null, terrain = null)
         continue;
       }
 
-      const yaw = rand() * Math.PI * 2;
-      const frame = localFrame(pos);
-      const forward = rotateInTangentPlane(frame.forward, frame.up, yaw);
-      const tierTag = tier === 'solid' ? 'sld' : tier === 'breakable' ? 'brk' : 'clt';
-
-      const prop = {
-        id: `chunk-${chunkId}-${tierTag}-${tierIndex}`,
+      return makeChunkProp({
         chunkId,
         tier,
+        tierIndex,
         biome,
         kind,
         asset,
         pos,
-        forward,
-        yaw,
+        yaw: rand() * Math.PI * 2,
         scale,
-        radius: propRadius,
-        solid: tier === 'solid',
-        breakable: tier === 'breakable',
-      };
-      if (tint !== null) prop.tint = tint;
-      return prop;
+        propRadius,
+        tint,
+      });
     }
     return null;
   };
 
-  for (let i = 0; i < solidTarget; i++) {
+  // In Managed Farmland, place a short aligned orchard/fence row (2-3 solid props
+  // sharing heading) where space permits, keeping >= 7 m center / >= 4.5 m edge gap.
+  const placeFarmlandAlignedRow = (tier, assetPool, stepMeters, rowLength, insetU, insetV) => {
+    const isSolid = tier === 'solid';
+    const asset = assetPool[Math.floor(rand() * assetPool.length)];
+    const cls = isSolid ? classifySolidAsset(asset) : classifyClutterAsset(asset);
+    const rowYaw = rand() * Math.PI * 2;
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const alongU = rand() < 0.5;
+      const stepU = alongU ? stepMeters / minSpanU : 0;
+      const stepV = alongU ? 0 : stepMeters / minSpanV;
+      const maxStartU = 1 - insetU - stepU * (rowLength - 1);
+      const maxStartV = 1 - insetV - stepV * (rowLength - 1);
+      if (maxStartU <= insetU || maxStartV <= insetV) continue;
+
+      const startU = insetU + rand() * (maxStartU - insetU);
+      const startV = insetV + rand() * (maxStartV - insetV);
+      const tentative = [];
+      const targetList = isSolid ? solidProps : clutterProps;
+
+      for (let k = 0; k < rowLength; k++) {
+        const tu = startU + stepU * k;
+        const tv = startV + stepV * k;
+        const pos = chunkPointAt(chunkId, tu, tv, CHUNKS_PER_FACE);
+        if (sampleBiome(normalizedSeed, pos).primary !== 'managed-farmland') continue;
+
+        const scale = cls.scaleMin + rand() * (cls.scaleMax - cls.scaleMin);
+        const propRadius = cls.baseRadius * scale;
+        if (!isCandidateClearOfLayout(pos, propRadius, tier, ctx, radius)) continue;
+
+        const checkSolids = isSolid ? [...solidProps, ...tentative] : solidProps;
+        const checkClutter = isSolid ? clutterProps : [...clutterProps, ...tentative];
+        if (!isClearOfProps(pos, propRadius, tier, checkSolids, breakableProps, checkClutter, radius)) {
+          continue;
+        }
+
+        tentative.push(
+          makeChunkProp({
+            chunkId,
+            tier,
+            tierIndex: targetList.length + tentative.length,
+            biome: 'managed-farmland',
+            kind: cls.kind,
+            asset,
+            pos,
+            yaw: rowYaw,
+            scale,
+            propRadius,
+          }),
+        );
+      }
+
+      if (tentative.length >= 2) {
+        for (let i = 0; i < tentative.length; i++) {
+          targetList.push(tentative[i]);
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (primaryBiome === 'managed-farmland' && solidTarget >= 2) {
+    const useOrchard = rand() < 0.6;
+    const rowLen = Math.min(solidTarget, rand() < 0.5 ? 2 : 3);
+    placeFarmlandAlignedRow(
+      'solid',
+      useOrchard ? FARMLAND_ORCHARD_ASSETS : FARMLAND_FENCE_ASSETS,
+      useOrchard ? 8.4 : 7.6,
+      rowLen,
+      solidInsetU,
+      solidInsetV,
+    );
+  }
+
+  while (solidProps.length < solidTarget) {
     const p = placeProp('solid', solidProps.length);
-    if (p) solidProps.push(p);
+    if (!p) break;
+    solidProps.push(p);
   }
-  for (let i = 0; i < breakableTarget; i++) {
-    const p = placeProp('breakable', breakableProps.length);
-    if (p) breakableProps.push(p);
+
+  // Place chunk breakables in small natural clusters (2-3 props grouped around
+  // an anchor with ~1.4-2.4 m local spacing) instead of scattering every prop solo.
+  while (breakableProps.length < breakableTarget) {
+    const anchor = placeProp('breakable', breakableProps.length);
+    if (!anchor) break;
+    breakableProps.push(anchor);
+
+    const remaining = breakableTarget - breakableProps.length;
+    if (remaining <= 0) break;
+    const extraCount = Math.min(remaining, rand() < 0.5 ? 1 : 2);
+    const aFrame = localFrame(anchor.pos, anchor.forward);
+
+    for (let s = 0; s < extraCount; s++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const ang = rand() * Math.PI * 2;
+        const localDist = 1.4 + rand() * 1.0;
+        const disp = {
+          x: (aFrame.forward.x * Math.cos(ang) + aFrame.right.x * Math.sin(ang)) * localDist,
+          y: (aFrame.forward.y * Math.cos(ang) + aFrame.right.y * Math.sin(ang)) * localDist,
+          z: (aFrame.forward.z * Math.cos(ang) + aFrame.right.z * Math.sin(ang)) * localDist,
+        };
+        const pos = moveOnSphere(anchor.pos, disp, radius);
+        const biome = sampleBiome(normalizedSeed, pos).primary;
+        const catalog = BIOME_ASSETS[biome];
+        const asset = catalog.breakables[Math.floor(rand() * catalog.breakables.length)];
+        const spec = BREAKABLE_PROP_SPECS[asset];
+        const kind = spec?.kind ?? 'crate';
+        const scale = spec?.scale ?? 1.0;
+        const propRadius = spec?.radius ?? 0.85;
+        const tint = spec?.tint ?? 0xd97706;
+
+        if (!isCandidateClearOfLayout(pos, propRadius, 'breakable', ctx, radius)) continue;
+        if (!isClearOfProps(pos, propRadius, 'breakable', solidProps, breakableProps, clutterProps, radius)) {
+          continue;
+        }
+
+        breakableProps.push(
+          makeChunkProp({
+            chunkId,
+            tier: 'breakable',
+            tierIndex: breakableProps.length,
+            biome,
+            kind,
+            asset,
+            pos,
+            yaw: rand() * Math.PI * 2,
+            scale,
+            propRadius,
+            tint,
+          }),
+        );
+        break;
+      }
+    }
   }
-  for (let i = 0; i < clutterTarget; i++) {
+
+  if (primaryBiome === 'managed-farmland' && clutterTarget >= 3) {
+    placeFarmlandAlignedRow('clutter', FARMLAND_CROP_ASSETS, 2.8, 3, 0.08, 0.08);
+  }
+
+  while (clutterProps.length < clutterTarget) {
     const p = placeProp('clutter', clutterProps.length);
-    if (p) clutterProps.push(p);
+    if (!p) break;
+    clutterProps.push(p);
   }
 
   const props = [...solidProps, ...breakableProps, ...clutterProps];

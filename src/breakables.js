@@ -79,7 +79,7 @@ export const BREAKABLE_PROP_SPECS = {
     scale: 1.0,
     tint: 0x92400e,
     slowdownFactor: 0.93,
-    canDropCoin: true,
+    canDropCoin: false,
   },
 };
 
@@ -106,24 +106,25 @@ export function isBreakableBroken(state, propId) {
   return Boolean(state?.brokenIds?.has(propId));
 }
 
+function forEachActiveBreakable(state, extraProps, visitor) {
+  if (!state) return;
+  const lists = [state.props, extraProps];
+  for (let l = 0; l < lists.length; l++) {
+    const list = lists[l];
+    if (!Array.isArray(list)) continue;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p && !state.brokenIds.has(p.id)) visitor(p);
+    }
+  }
+}
+
 /**
  * Return all currently unbroken props (combining `state.props` and optional `extraProps`).
  */
 export function getActiveBreakables(state, extraProps = null) {
-  if (!state) return [];
   const out = [];
-  if (Array.isArray(state.props)) {
-    for (let i = 0; i < state.props.length; i++) {
-      const p = state.props[i];
-      if (p && !state.brokenIds.has(p.id)) out.push(p);
-    }
-  }
-  if (Array.isArray(extraProps)) {
-    for (let i = 0; i < extraProps.length; i++) {
-      const p = extraProps[i];
-      if (p && !state.brokenIds.has(p.id)) out.push(p);
-    }
-  }
+  forEachActiveBreakable(state, extraProps, (p) => out.push(p));
   return out;
 }
 
@@ -133,20 +134,10 @@ export function getActiveBreakables(state, extraProps = null) {
  * breakables are destroyed across the Run.
  */
 export function countActiveBreakables(state, extraProps = null) {
-  if (!state) return 0;
   let count = 0;
-  if (Array.isArray(state.props)) {
-    for (let i = 0; i < state.props.length; i++) {
-      const p = state.props[i];
-      if (p && !state.brokenIds.has(p.id)) count += 1;
-    }
-  }
-  if (Array.isArray(extraProps)) {
-    for (let i = 0; i < extraProps.length; i++) {
-      const p = extraProps[i];
-      if (p && !state.brokenIds.has(p.id)) count += 1;
-    }
-  }
+  forEachActiveBreakable(state, extraProps, () => {
+    count += 1;
+  });
   return count;
 }
 

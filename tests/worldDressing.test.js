@@ -152,6 +152,12 @@ describe('Inter-Town Road-shoulder dressing (ticket #90)', () => {
             greatCircleDistance(prop.pos, fh.gatePos, PLANET_RADIUS),
           ).toBeGreaterThanOrEqual(prop.radius + 12);
           expect(overlapsYardFootprint(fh, prop.pos, prop.radius + 1, PLANET_RADIUS)).toBe(false);
+          if (fh.roadApproachPos) {
+            expect(
+              greatCircleDistance(prop.pos, fh.roadApproachPos, PLANET_RADIUS),
+              `${prop.id} overlaps ${fh.id} roadApproachPos`,
+            ).toBeGreaterThanOrEqual(prop.radius + 7.5);
+          }
         }
         for (const fc of layout.foundCars) {
           expect(
@@ -349,6 +355,26 @@ describe('Town, Restaurant, and Farmhouse dressing expansion (ticket #90)', () =
               greatCircleDistance(prop.pos, fg.pos, PLANET_RADIUS),
             ).toBeGreaterThanOrEqual(prop.radius + 5.0);
           }
+          for (const lm of layout.countrysideLandmarks) {
+            for (const lp of lm.props ?? []) {
+              expect(
+                greatCircleDistance(prop.pos, lp.pos, PLANET_RADIUS),
+                `${prop.id} overlaps landmark prop ${lp.id}`,
+              ).toBeGreaterThanOrEqual(prop.radius + (lp.radius ?? 1.5) + 1.5);
+            }
+          }
+          for (const bp of layout.breakableProps) {
+            expect(
+              greatCircleDistance(prop.pos, bp.pos, PLANET_RADIUS),
+              `${prop.id} overlaps breakable ${bp.id}`,
+            ).toBeGreaterThanOrEqual(prop.radius + (bp.radius ?? 0.85) + 1.0);
+          }
+          for (const sp of layout.roadShoulderProps) {
+            expect(
+              greatCircleDistance(prop.pos, sp.pos, PLANET_RADIUS),
+              `${prop.id} overlaps road shoulder prop ${sp.id}`,
+            ).toBeGreaterThanOrEqual(prop.radius + (sp.radius ?? 1.0) + 1.0);
+          }
         }
       }
     }
@@ -479,6 +505,30 @@ describe('155 m horizon density and Biome balance across Seeds (ticket #90)', ()
       expect(used.has(key), `${key} not embedded in standalone bundle`).toBe(true);
       expect(preloadedSet.has(key), `${key} missing from ALL_TOWN_PROP_ASSETS preload`).toBe(true);
       expect(() => ASSET_INDEX.resolve(key)).not.toThrow();
+    }
+  });
+
+  it('keeps active chunk instanced batch count bounded well within budget across 360 m rings', () => {
+    const { terrain, layout } = getCachedPlanet(42);
+    const stream = createChunkPropStream({ seed: 42, layout, terrain });
+    const viewpoints = [
+      { x: 0, y: 1, z: 0 },
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: -1, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ];
+    for (const vp of viewpoints) {
+      const { active } = updateChunkRing(new Set(), vp, PLANET_RADIUS);
+      syncChunkPropStream(stream, active);
+      const { solidProps, clutterProps, breakableProps } = collectActiveChunkProps(stream);
+      const distinctAssetKeys = new Set([
+        ...solidProps.map((p) => p.asset),
+        ...clutterProps.map((p) => p.asset),
+        ...breakableProps.map((p) => p.asset),
+      ]);
+      // Distinct instanced asset batches in a 360 m ring stay bounded well below 120.
+      expect(distinctAssetKeys.size).toBeGreaterThan(5);
+      expect(distinctAssetKeys.size).toBeLessThanOrEqual(110);
     }
   });
 });

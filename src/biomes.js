@@ -4,6 +4,7 @@
 
 import { BIOME_IDS } from './biomeAssets.js';
 import { PLANET_RADIUS, localFrame, normalize } from './sphere.js';
+import { mulberry32 } from './terrain.js';
 
 export { BIOME_IDS };
 
@@ -25,16 +26,6 @@ function hexToLinearRgb(hex) {
   const g = srgbChannelToLinear(((n >> 8) & 255) / 255);
   const b = srgbChannelToLinear((n & 255) / 255);
   return { r, g, b };
-}
-
-function createRng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 /**
@@ -118,7 +109,7 @@ function buildBiomeField(seed) {
   const cached = fieldCache.get(normalizedSeed);
   if (cached) return cached;
 
-  const rand = createRng((normalizedSeed ^ BIOME_SEED_SALT) >>> 0);
+  const rand = mulberry32((normalizedSeed ^ BIOME_SEED_SALT) >>> 0);
   const { u1, u2, u3 } = randomRotationBasis(rand);
 
   // Balanced biome deck: equal count of sites per Biome so all 5 Biomes always
