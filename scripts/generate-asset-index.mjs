@@ -28,6 +28,7 @@ const OUT_FILE = join(ASSETS_DIR, 'asset-index.json');
 // than its node-graph bounds, so its target (1.47) is calibrated to land
 // the RENDERED height at the 1.8m human reference.
 const KIT_SCALE_TARGETS = {
+  'animated-characters-survivors': { reference: 'zombie-a', targetMeters: 1.8, axis: 'y' },
   'blocky-characters': { reference: 'character-a', targetMeters: 1.47, axis: 'y' },
   'city-kit-suburban': { reference: 'building-type-a', targetMeters: 7, axis: 'y' },
   'toy-car-kit': { reference: 'vehicle-suv', targetMeters: 4, axis: 'z' },
