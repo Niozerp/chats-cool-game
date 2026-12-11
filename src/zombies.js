@@ -171,7 +171,7 @@ export function spawnRateForTime(runTime) {
  */
 export function healthScaleForTime(runTime) {
   if (runTime <= 0) return 1;
-  return 1 + runTime / HEALTH_SCALE_DOUBLE_SECONDS;
+  return Math.pow(2, runTime / HEALTH_SCALE_DOUBLE_SECONDS);
 }
 
 function pickZombieType(rand, runTime) {

@@ -1662,6 +1662,7 @@ const beaconOuterMat = new THREE.MeshBasicMaterial({
   color: 0xf59e0b,
   transparent: true,
   opacity: 0.42,
+  blending: THREE.AdditiveBlending,
   side: THREE.DoubleSide,
   depthWrite: false,
   fog: false,
@@ -1672,12 +1673,14 @@ const beaconCoreMat = new THREE.MeshBasicMaterial({
   color: 0xfef08a,
   transparent: true,
   opacity: 0.85,
+  blending: THREE.AdditiveBlending,
   side: THREE.DoubleSide,
   depthWrite: false,
   fog: false,
 });
 const beaconGroup = new THREE.Group();
-beaconGroup.add(new THREE.Mesh(beaconOuterGeo, beaconOuterMat));
+const beaconOuterMesh = new THREE.Mesh(beaconOuterGeo, beaconOuterMat);
+beaconGroup.add(beaconOuterMesh);
 beaconGroup.add(new THREE.Mesh(beaconCoreGeo, beaconCoreMat));
 beaconGroup.visible = false;
 scene.add(beaconGroup);
@@ -1695,6 +1698,12 @@ function updateBeaconVisibility(focusPos, camAltitude) {
     planet.radius,
     BEACON_HEIGHT,
   );
+  if (beaconGroup.visible) {
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.0045);
+    beaconOuterMat.opacity = 0.32 + pulse * 0.22;
+    const s = 0.94 + pulse * 0.14;
+    beaconOuterMesh.scale.set(s, 1, s);
+  }
 }
 
 function syncDeliveryMarkers() {
@@ -1829,11 +1838,13 @@ const _zDummy = new THREE.Object3D();
 const _zShambleQ = new THREE.Quaternion();
 const _zShambleEuler = new THREE.Euler();
 const _zColor = new THREE.Color();
+const _zLastTints = new Int32Array(ZOMBIE_CAP).fill(-1);
 
 function updateZombieMesh() {
   if (!zombieMesh) return;
   const list = zombieSwarm.zombies;
   const count = Math.min(list.length, ZOMBIE_CAP);
+  let colorDirty = false;
   for (let i = 0; i < count; i++) {
     const z = list[i];
     const bob = Math.abs(Math.sin(z.shamblePhase)) * 0.14 * z.scale;
@@ -1844,11 +1855,15 @@ function updateZombieMesh() {
     _zDummy.scale.setScalar(z.scale * zombieBaseScale);
     _zDummy.updateMatrix();
     zombieMesh.setMatrixAt(i, _zDummy.matrix);
-    zombieMesh.setColorAt(i, _zColor.setHex(z.tint));
+    if (_zLastTints[i] !== z.tint) {
+      zombieMesh.setColorAt(i, _zColor.setHex(z.tint));
+      _zLastTints[i] = z.tint;
+      colorDirty = true;
+    }
   }
   zombieMesh.count = count;
   zombieMesh.instanceMatrix.needsUpdate = true;
-  if (zombieMesh.instanceColor) zombieMesh.instanceColor.needsUpdate = true;
+  if (colorDirty && zombieMesh.instanceColor) zombieMesh.instanceColor.needsUpdate = true;
 }
 
 loadScaled(ZOMBIE_ASSET, (gltf, scale) => {
@@ -2154,7 +2169,7 @@ function awardXpAndCheckLevelUp(amount) {
     menu = openLevelUp(menu);
     renderPerkModal();
     renderMenu();
-    sfx.gateOpen();
+    sfx.levelUp();
   }
 }
 
@@ -2416,7 +2431,10 @@ function frame(now) {
       sfx.hit();
     };
     const handleKilledZombies = (killedList) => {
+      if (killedList.length > 0) sfx.zombiePop();
       for (const z of killedList) {
+        const zpt = terrainSurfacePoint(planet.terrain, z.pos, 0.9);
+        particles.spawnPop(zpt.x, zpt.y, zpt.z, z.pos, z.tint, z.type === 'brute' ? 12 : 7);
         maybeDropCoin(progression, z, {
           dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
           valueMultiplier: passiveMods.coinValueMultiplier,
@@ -2482,7 +2500,9 @@ function frame(now) {
     if (coinPickup.cashEarned > 0 && deliveryState) {
       deliveryState.cash += coinPickup.cashEarned;
       runCashEarned += coinPickup.cashEarned;
-      sfx.pickup();
+      sfx.coin();
+      const cpt = terrainSurfacePoint(planet.terrain, body.pos, 0.7);
+      particles.spawnSparkle(cpt.x, cpt.y, cpt.z, body.pos, 0xfbbf24, 6);
     }
 
     // Car contact damage and Wreck ejection (ticket #50).
@@ -2493,7 +2513,7 @@ function frame(now) {
     if (carDamage.wrecked) {
       driving = false;
       resolvePlayerYardCollision(player, planet.layout.customers, planet.radius);
-      sfx.smash();
+      sfx.wreck();
       triggerCameraShake(cameraShake, 0.7, 0.35);
       const wpt = terrainSurfacePoint(planet.terrain, activeCar.pos, 0.8);
       particles.spawnSmoke(wpt.x, wpt.y, wpt.z, activeCar.pos);
@@ -2506,7 +2526,7 @@ function frame(now) {
     });
     if (heartEvent.hit) {
       if (heartEvent.attackerType) lastHitByZombieType = heartEvent.attackerType;
-      sfx.buzz();
+      sfx.heartLoss();
       triggerCameraShake(cameraShake, 0.45, 0.22);
       const hpt = terrainSurfacePoint(planet.terrain, player.pos, 1.0);
       particles.spawnSmoke(hpt.x, hpt.y, hpt.z, player.pos);
@@ -2555,7 +2575,7 @@ function frame(now) {
     if (deliveryEvent.event) {
       const isPickup = deliveryEvent.event === 'pickup';
       if (isPickup) sfx.pickup();
-      else sfx.levelComplete();
+      else sfx.delivery();
       const anchorPos = isPickup ? activeCar.pos : player.pos;
       const pt = terrainSurfacePoint(planet.terrain, anchorPos, 1.0);
       particles.spawnSmoke(pt.x, pt.y, pt.z, anchorPos);
