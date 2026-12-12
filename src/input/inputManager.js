@@ -1,9 +1,9 @@
-// Input coordinator & backend registry (ADR-0005, ticket #114).
-// Owns the keyed inputBackends / inputResetters registries, Desktop + Touch DOM
-// bindings, and formatActionHint so #129 (Gamepad) and #130 (key rebinding)
-// register cleanly without touching src/game/ or src/render/.
+// Input coordinator & backend registry (ADR-0007, tickets #114, #129).
+// Owns the keyed inputBackends / inputResetters registries, Desktop + Touch +
+// Gamepad bindings, 3-backend Auto hot-swap, and formatActionHint so #130 (key
+// rebinding) plugs in cleanly without touching src/game/ or src/render/.
 import * as THREE from 'three';
-import { normalize, intersectSphereRay } from '../game/sphere.js';
+import { intersectSphereRay, normalize } from '../game/sphere.js';
 import { sampleTerrainHeight } from '../game/terrain.js';
 import { aimStickBackend } from './aimStick.js';
 import {
@@ -13,6 +13,13 @@ import {
   resetDesktopState,
   stepDesktopState,
 } from './desktopControls.js';
+import {
+  clampGamepadDeadzone,
+  createGamepadState,
+  gamepadBackend,
+  gamepadToCommands,
+  resetGamepadState,
+} from './gamepadControls.js';
 import {
   CONTROLS_MODES,
   activeBackend as resolveActiveBackend,
@@ -34,6 +41,106 @@ import {
 
 export const PARKED_CAR_INPUT = Object.freeze({ throttle: 0, steer: 0, handbrake: false });
 
+const CONTROLS_HINT_TEXT = Object.freeze({
+  desktop: 'WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit/Swap · Esc Pause',
+  gamepad: 'L-Stick Steer/Move · RT/LT Gas/Brake · LB/A Drift · R-Stick Aim · X/Y Action · Start Pause',
+});
+
+const SCREEN_CONTAINER_IDS = Object.freeze({
+  title: 'title-screen',
+  paused: 'pause-screen',
+  settings: 'settings-screen',
+  levelUp: 'perk-screen',
+  shop: 'shop-screen',
+  runOver: 'run-over-screen',
+  spendStars: 'spend-stars-screen',
+});
+
+/**
+ * Apply discrete Gamepad menu navigation (D-pad / Left Stick focus movement,
+ * range slider stepping, A confirm, B back/cancel) to the active menu screen.
+ * @param {Document | any} doc
+ * @param {string} screen
+ * @param {{ dx: number, dy: number, confirm: boolean, cancel: boolean }} nav
+ * @param {Record<string, Function>} [actions]
+ */
+export function applyGamepadMenuNav(doc, screen, nav, actions = {}) {
+  if (!doc || !nav) return false;
+  if (nav.cancel) {
+    if (screen === 'paused') {
+      actions?.resumeFromPause?.();
+      return true;
+    }
+    if (screen === 'settings') {
+      actions?.closeSettingsMenu?.();
+      return true;
+    }
+    if (screen === 'shop') {
+      actions?.closeGunShop?.();
+      return true;
+    }
+    if (screen === 'spendStars') {
+      actions?.closeSpendStarsScreen?.();
+      return true;
+    }
+    return false;
+  }
+  const containerId = SCREEN_CONTAINER_IDS[screen];
+  const container = containerId ? doc.getElementById?.(containerId) : null;
+  if (!container || container.hidden) return false;
+  const candidates = Array.from(
+    container.querySelectorAll?.('button, input:not([type="hidden"]), textarea') ?? [],
+  ).filter((el) => {
+    if (!el || el.hidden || el.disabled) return false;
+    if (typeof el.closest === 'function' && el.closest('[hidden]')) return false;
+    return true;
+  });
+  if (candidates.length === 0) return false;
+
+  const active = doc.activeElement;
+  const currentIdx = candidates.indexOf(active);
+
+  // Horizontal input on a focused range slider adjusts its value directly.
+  if (
+    nav.dx !== 0 &&
+    currentIdx >= 0 &&
+    active?.tagName === 'INPUT' &&
+    active?.type === 'range'
+  ) {
+    const step = Number(active.step) || 1;
+    const min = active.min !== '' && active.min !== undefined ? Number(active.min) : -Infinity;
+    const max = active.max !== '' && active.max !== undefined ? Number(active.max) : Infinity;
+    const cur = Number(active.value) || 0;
+    const next = Math.max(min, Math.min(max, cur + nav.dx * step));
+    if (next !== cur) {
+      active.value = String(next);
+      const evt = typeof Event === 'function' ? new Event('input', { bubbles: true }) : { type: 'input' };
+      active.dispatchEvent?.(evt);
+    }
+    return true;
+  }
+
+  const delta = nav.dy !== 0 ? nav.dy : nav.dx;
+  if (delta !== 0) {
+    const nextIdx =
+      currentIdx < 0
+        ? delta > 0
+          ? 0
+          : candidates.length - 1
+        : (currentIdx + delta + candidates.length) % candidates.length;
+    candidates[nextIdx]?.focus?.();
+    return true;
+  }
+
+  if (nav.confirm) {
+    const target = currentIdx >= 0 ? candidates[currentIdx] : candidates[0];
+    target?.focus?.();
+    target?.click?.();
+    return true;
+  }
+  return false;
+}
+
 /**
  * Format a contextual action prompt or button hint for the active Input backend.
  * Single seam for #129 (Gamepad glyphs) and #130 (rebound Desktop key labels).
@@ -43,11 +150,16 @@ export const PARKED_CAR_INPUT = Object.freeze({ throttle: 0, steer: 0, handbrake
  */
 export function formatActionHint(action, activeBackend, ctx = {}) {
   const isDesktop = activeBackend === 'desktop';
+  const isGamepad = activeBackend === 'gamepad';
   if (action === 'enterCar') {
-    return isDesktop ? '[E] Enter' : '';
+    if (isDesktop) return '[E] Enter';
+    if (isGamepad) return '[X] Enter';
+    return '';
   }
   if (action === 'leaveShop') {
-    return isDesktop ? 'Leave Shop (Esc)' : 'Leave Shop';
+    if (isDesktop) return 'Leave Shop (Esc)';
+    if (isGamepad) return 'Leave Shop (B)';
+    return 'Leave Shop';
   }
   if (action === 'shopChoice') {
     const name = ctx.name ?? '';
@@ -57,13 +169,17 @@ export function formatActionHint(action, activeBackend, ctx = {}) {
 }
 
 /**
- * Create the input manager wiring Desktop & Touch backends and keyed registries.
+ * Create the input manager wiring Desktop, Touch, and Gamepad backends.
  * @param {{
  *   state: ReturnType<import('../game/runState.js').createRunState>,
  *   domElement: HTMLElement,
  *   camera: THREE.Camera,
  *   win?: Window & typeof globalThis,
  *   doc?: Document,
+ *   onGamepadPause?: () => void,
+ *   onGamepadDisconnect?: (info: { index: number | null, id: string, wasActive: boolean, shouldAutoPause: boolean }) => void,
+ *   onGamepadMenuNav?: (nav: { dx: number, dy: number, confirm: boolean, cancel: boolean }) => void,
+ *   onGamepadStatusChange?: (status: { connected: boolean, nonStandard: boolean, id: string }) => void,
  * }} options
  */
 export function createInputManager({
@@ -72,31 +188,55 @@ export function createInputManager({
   camera,
   win = globalThis,
   doc = document,
+  onGamepadPause = null,
+  onGamepadDisconnect = null,
+  onGamepadMenuNav = null,
+  onGamepadStatusChange = null,
 }) {
   const desktopState = createDesktopState();
   const touchState = createTouchState();
+  const gamepadState = createGamepadState();
+  const initialControlsSetting = state?.settings?.controls ?? loadControlsSetting();
   const inputSelector = createInputSelector({
     initialCoarse: win.matchMedia?.('(pointer: coarse)')?.matches ?? false,
-    setting: loadControlsSetting(),
+    setting: initialControlsSetting,
   });
   let activeBackend = resolveActiveBackend(inputSelector);
   const controlsOptionEls = Array.from(doc.querySelectorAll('[data-controls-mode]'));
+  const controlsHintEl = doc.getElementById('controls-hint');
+
+  const callbacks = {
+    onGamepadPause,
+    onGamepadDisconnect,
+    onGamepadMenuNav,
+    onGamepadStatusChange,
+  };
 
   /** @type {Record<string, () => void>} */
   const inputResetters = {
     desktop: () => {},
     touch: () => {},
+    gamepad: () => {},
   };
 
   let desktopHandle = null;
   let touchStickHandle = null;
   let handbrakeHandle = null;
   let aimStickHandle = null;
+  let gamepadHandle = null;
+
+  function getTouchSize() {
+    return state?.settings?.touchSize === 'large' ? 'large' : 'medium';
+  }
 
   function syncBackendUi() {
     activeBackend = resolveActiveBackend(inputSelector);
     doc.body.dataset.inputBackend = activeBackend;
     doc.body.dataset.controlsSetting = inputSelector.setting;
+    doc.body.dataset.touchSize = getTouchSize();
+    if (controlsHintEl && CONTROLS_HINT_TEXT[activeBackend]) {
+      controlsHintEl.textContent = CONTROLS_HINT_TEXT[activeBackend];
+    }
     for (const btn of controlsOptionEls) {
       const selected = btn.dataset.controlsMode === inputSelector.setting;
       btn.classList.toggle('active', selected);
@@ -142,6 +282,16 @@ export function createInputManager({
     document: doc,
     isPlaying: () => state.menu.screen === 'playing',
     onActivity: () => onInputActivity('desktop'),
+  });
+
+  gamepadHandle = gamepadBackend(gamepadState, win, {
+    document: doc,
+    onActivity: () => onInputActivity('gamepad'),
+    onStatusChange: (status) => callbacks.onGamepadStatusChange?.(status),
+    onDisconnect: (info) => {
+      const shouldAutoPause = activeBackend === 'gamepad' && state.menu.screen === 'playing';
+      callbacks.onGamepadDisconnect?.({ ...info, shouldAutoPause });
+    },
   });
 
   const stickEl = doc.getElementById('stick');
@@ -195,8 +345,9 @@ export function createInputManager({
       onActivity: () => onInputActivity('touch'),
       onPlace(x, y) {
         if (aimBaseEl) {
-          aimBaseEl.style.left = `${x - 62}px`;
-          aimBaseEl.style.top = `${y - 62}px`;
+          const half = getTouchSize() === 'large' ? 74 : 62;
+          aimBaseEl.style.left = `${x - half}px`;
+          aimBaseEl.style.top = `${y - half}px`;
           aimBaseEl.style.display = 'block';
         }
         if (aimKnobEl) aimKnobEl.style.transform = 'translate(0px, 0px)';
@@ -227,6 +378,10 @@ export function createInputManager({
       aimStickHandle?.reset?.();
       resetTouchState(touchState);
     },
+    gamepad: () => {
+      gamepadHandle?.reset?.({ preservePrevButtons: true });
+      resetGamepadState(gamepadState, { preservePrevButtons: true });
+    },
   });
 
   const aimRaycaster = new THREE.Raycaster();
@@ -244,6 +399,26 @@ export function createInputManager({
       hit = intersectSphereRay(aimRaycaster.ray.origin, aimRaycaster.ray.direction, refinedR) ?? hit;
     }
     desktopState.aimPoint = hit;
+  }
+
+  /**
+   * Poll Gamepad every frame (regardless of activeBackend or menu screen) so
+   * 0.25 Auto hot-swap, Start pause/resume, and D-pad/stick menu nav always fire.
+   */
+  function pollGamepad() {
+    const res = gamepadHandle.poll({
+      deadzone: clampGamepadDeadzone(state?.settings?.gamepadDeadzone),
+    });
+    if (res.pausePressed && (state.menu.screen === 'playing' || state.menu.screen === 'paused')) {
+      callbacks.onGamepadPause?.();
+    }
+    if (state.menu.screen !== 'playing') {
+      const nav = res.menuNav;
+      if (nav && (nav.dx !== 0 || nav.dy !== 0 || nav.confirm || nav.cancel)) {
+        callbacks.onGamepadMenuNav?.(nav);
+      }
+    }
+    return res;
   }
 
   // Keyed adapter table so the frame loop reads shared commands without
@@ -271,18 +446,35 @@ export function createInputManager({
       },
       showActionButton: true,
     },
+    gamepad: {
+      preFrame: () => {},
+      step: () => {},
+      commands: () => gamepadToCommands(gamepadState),
+      clearAction: () => {
+        gamepadState.action = false;
+      },
+      clearJump: () => {
+        gamepadState.jump = false;
+      },
+      showActionButton: false,
+    },
   };
 
   return {
     desktopState,
     touchState,
+    gamepadState,
     inputSelector,
     inputBackends,
     inputResetters,
     formatActionHint,
+    pollGamepad,
     registerBackend(name, adapter, resetter) {
       inputBackends[name] = adapter;
       if (typeof resetter === 'function') inputResetters[name] = resetter;
+    },
+    setCallbacks(nextCallbacks = {}) {
+      Object.assign(callbacks, nextCallbacks);
     },
     getActiveBackend() {
       return activeBackend;
@@ -293,12 +485,28 @@ export function createInputManager({
     getControlsSetting() {
       return inputSelector.setting;
     },
+    getGamepadStatus() {
+      return {
+        connected: gamepadState.connected,
+        nonStandard: gamepadState.nonStandard,
+        id: gamepadState.gamepadId,
+        activeIndex: gamepadState.activeIndex,
+      };
+    },
     getSettings() {
-      return { controls: inputSelector.setting };
+      return {
+        controls: inputSelector.setting,
+        gamepadDeadzone: clampGamepadDeadzone(state?.settings?.gamepadDeadzone),
+        touchSize: getTouchSize(),
+        aimAssist: state?.settings?.aimAssist !== false,
+        rumble: state?.settings?.rumble !== false,
+      };
     },
     applySettings(nextSettings) {
       if (nextSettings?.controls && CONTROLS_MODES.includes(nextSettings.controls)) {
         applyControlsSetting(nextSettings.controls);
+      } else {
+        syncBackendUi();
       }
     },
     applyControlsSetting,
@@ -309,6 +517,31 @@ export function createInputManager({
     onInputActivity,
     getDesktopHandle() {
       return desktopHandle;
+    },
+    getGamepadHandle() {
+      return gamepadHandle;
+    },
+    bindUiLifecycle({ getSim, modals }) {
+      Object.assign(callbacks, {
+        onGamepadPause() {
+          const sim = getSim?.();
+          if (state.menu.screen === 'playing') sim?.openPauseMenu?.();
+          else if (state.menu.screen === 'paused') sim?.resumeFromPause?.();
+        },
+        onGamepadDisconnect({ shouldAutoPause }) {
+          if (shouldAutoPause) {
+            getSim?.()?.openPauseMenu?.();
+            modals?.setPauseNotice?.('Controller disconnected — game paused.');
+          }
+          modals?.syncControlsSettingsUi?.();
+        },
+        onGamepadMenuNav(nav) {
+          applyGamepadMenuNav(doc, state.menu.screen, nav, getSim?.());
+        },
+        onGamepadStatusChange() {
+          modals?.syncControlsSettingsUi?.();
+        },
+      });
     },
   };
 }

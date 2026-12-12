@@ -19,6 +19,7 @@ import {
   setCameraShakeEnabled,
   setSoundEnabled,
 } from '../game/settings.js';
+import { clampGamepadDeadzone } from '../input/gamepadControls.js';
 import { bindHudButtonClick } from '../input/input.js';
 import { formatActionHint } from '../input/inputManager.js';
 import { driveAgain, play } from './menus.js';
@@ -27,6 +28,8 @@ export function createModals({
   state,
   getActions,
   getActiveBackend,
+  getGamepadStatus = null,
+  onControlsSettingsChange = null,
   sfx,
   onPwaReload,
   onGraphicsQualityChange = null,
@@ -50,6 +53,7 @@ export function createModals({
   const spendStarsCareerEl = doc.getElementById('spend-stars-career');
   const spendStarsChoicesEl = doc.getElementById('spend-stars-choices');
   const pauseScreenEl = doc.getElementById('pause-screen');
+  const pauseNoticeEl = doc.getElementById('pause-notice');
   const settingsScreenEl = doc.getElementById('settings-screen');
   const pauseBtnEl = doc.getElementById('pause-btn');
   const pauseResumeEl = doc.getElementById('pause-resume');
@@ -57,6 +61,12 @@ export function createModals({
   const pauseAbandonEl = doc.getElementById('pause-abandon');
   const titleSettingsEl = doc.getElementById('title-settings');
   const settingsCloseEl = doc.getElementById('settings-close');
+  const settingDeadzoneEl = doc.getElementById('setting-deadzone');
+  const settingDeadzoneValueEl = doc.getElementById('setting-deadzone-value');
+  const touchSizeOptionEls = Array.from(doc.querySelectorAll('[data-touch-size]'));
+  const settingAimAssistEl = doc.getElementById('setting-aim-assist');
+  const settingRumbleEl = doc.getElementById('setting-rumble');
+  const gamepadStatusNoticeEl = doc.getElementById('gamepad-status-notice');
   const settingSoundEl = doc.getElementById('setting-sound');
   const settingShakeEl = doc.getElementById('setting-shake');
   const settingGraphicsQualityEl = doc.getElementById('setting-graphics-quality');
@@ -143,8 +153,49 @@ export function createModals({
     }
   }
 
+  function setPauseNotice(message = '') {
+    if (!pauseNoticeEl) return;
+    if (!message) {
+      pauseNoticeEl.hidden = true;
+      pauseNoticeEl.textContent = '';
+      return;
+    }
+    pauseNoticeEl.textContent = message;
+    pauseNoticeEl.hidden = false;
+  }
+
   function syncControlsSettingsUi() {
-    // Controls mode buttons are synced by inputManager.syncBackendUi(); hook for #129/#130.
+    const dz = clampGamepadDeadzone(state.settings.gamepadDeadzone);
+    const dzPct = Math.round(dz * 100);
+    if (settingDeadzoneEl) settingDeadzoneEl.value = String(dzPct);
+    if (settingDeadzoneValueEl) settingDeadzoneValueEl.textContent = `${dzPct}%`;
+    const activeTouchSize = state.settings.touchSize === 'large' ? 'large' : 'medium';
+    for (const btn of touchSizeOptionEls) {
+      const selected = btn.dataset.touchSize === activeTouchSize;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    }
+    const aimAssist = state.settings.aimAssist !== false;
+    if (settingAimAssistEl) {
+      settingAimAssistEl.textContent = aimAssist ? 'On' : 'Off';
+      settingAimAssistEl.setAttribute('aria-pressed', String(aimAssist));
+    }
+    const rumble = state.settings.rumble !== false;
+    if (settingRumbleEl) {
+      settingRumbleEl.textContent = rumble ? 'On' : 'Off';
+      settingRumbleEl.setAttribute('aria-pressed', String(rumble));
+    }
+    if (gamepadStatusNoticeEl) {
+      const status = getGamepadStatus?.();
+      if (status?.connected && status.nonStandard) {
+        gamepadStatusNoticeEl.textContent =
+          'Non-standard controller detected — using raw axes 0–3 and buttons 0–9 fallback.';
+        gamepadStatusNoticeEl.hidden = false;
+      } else {
+        gamepadStatusNoticeEl.textContent = '';
+        gamepadStatusNoticeEl.hidden = true;
+      }
+    }
   }
 
   function setSaveDataStatus(message, isError = false) {
@@ -368,6 +419,9 @@ export function createModals({
     if (runOverEl) runOverEl.hidden = state.menu.screen !== 'runOver';
     if (spendStarsScreenEl) spendStarsScreenEl.hidden = state.menu.screen !== 'spendStars';
     if (leaveEl) leaveEl.hidden = state.menu.screen !== 'playing';
+    if (state.menu.screen !== 'paused') {
+      setPauseNotice('');
+    }
     if (state.menu.screen !== 'settings') {
       if (state.resetConfirm.pending) cancelReset(state.resetConfirm);
       if (state.importConfirm?.pending) cancelSaveImport(state.importConfirm);
@@ -460,6 +514,40 @@ export function createModals({
       saveSettings(state.settings);
       onPerfHudChange?.(state.settings.perfHud);
       syncGraphicsSettingsUi();
+    });
+  }
+  if (settingDeadzoneEl) {
+    settingDeadzoneEl.addEventListener('input', () => {
+      const pct = Number(settingDeadzoneEl.value);
+      state.settings.gamepadDeadzone = clampGamepadDeadzone(pct / 100);
+      saveSettings(state.settings);
+      onControlsSettingsChange?.();
+      syncControlsSettingsUi();
+    });
+  }
+  for (const btn of touchSizeOptionEls) {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.touchSize === 'large' ? 'large' : 'medium';
+      state.settings.touchSize = next;
+      saveSettings(state.settings);
+      onControlsSettingsChange?.();
+      syncControlsSettingsUi();
+    });
+  }
+  if (settingAimAssistEl) {
+    settingAimAssistEl.addEventListener('click', () => {
+      state.settings.aimAssist = state.settings.aimAssist === false;
+      saveSettings(state.settings);
+      onControlsSettingsChange?.();
+      syncControlsSettingsUi();
+    });
+  }
+  if (settingRumbleEl) {
+    settingRumbleEl.addEventListener('click', () => {
+      state.settings.rumble = state.settings.rumble === false;
+      saveSettings(state.settings);
+      onControlsSettingsChange?.();
+      syncControlsSettingsUi();
     });
   }
   if (settingExportSaveEl) {
@@ -604,5 +692,6 @@ export function createModals({
     setLoadingOverlayVisible,
     syncPwaUpdateBanner,
     markPwaNeedsRefresh,
+    setPauseNotice,
   };
 }

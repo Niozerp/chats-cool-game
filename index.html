@@ -137,6 +137,46 @@
       #stick { left: 12px; bottom: 20px; width: 104px; height: 104px; }
       #drift { left: 122px; bottom: 24px; width: 56px; height: 56px; font-size: 11px; }
     }
+    /* Touch Controls Size: Large scaling (ticket #129; >= 48px hit targets in all sizes). */
+    body[data-touch-size="large"] #stick,
+    body[data-touch-size="large"] #aim-base {
+      width: 148px;
+      height: 148px;
+    }
+    body[data-touch-size="large"] #stick-knob,
+    body[data-touch-size="large"] #aim-knob {
+      width: 56px;
+      height: 56px;
+      margin-left: -28px;
+      margin-top: -28px;
+    }
+    body[data-touch-size="large"] #drift {
+      left: 186px;
+      width: 88px;
+      height: 88px;
+      font-size: 15px;
+    }
+    body[data-touch-size="large"] #jump {
+      right: 138px;
+      width: 88px;
+      height: 88px;
+      font-size: 16px;
+    }
+    body[data-touch-size="large"] #action {
+      bottom: 136px;
+      width: 104px;
+      height: 104px;
+      font-size: 17px;
+    }
+    body[data-touch-size="large"] #pause-btn {
+      min-width: 58px;
+      height: 58px;
+      font-size: 21px;
+    }
+    @media (max-width: 520px) {
+      body[data-touch-size="large"] #stick { left: 12px; bottom: 18px; width: 124px; height: 124px; }
+      body[data-touch-size="large"] #drift { left: 142px; bottom: 22px; width: 70px; height: 70px; font-size: 13px; }
+    }
     /* Jump button: left of fire */
     #jump {
       position: fixed;
@@ -962,12 +1002,52 @@
     }
     .settings-row .controls-options {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       gap: 6px;
     }
     .settings-row .controls-options button {
       min-height: 48px;
-      padding: 6px 12px;
+      padding: 6px 10px;
       font-size: 13px;
+    }
+    .settings-range-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #setting-deadzone {
+      width: 118px;
+      min-height: 36px;
+      accent-color: var(--toy-green);
+      cursor: pointer;
+    }
+    #setting-deadzone-value {
+      min-width: 38px;
+      text-align: right;
+      font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      color: #fde047;
+    }
+    #gamepad-status-notice,
+    #pause-notice {
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fef3c7;
+      font: 600 13px/1.35 system-ui, sans-serif;
+      text-align: center;
+      max-width: min(360px, 88vw);
+      margin: 0;
+    }
+    #gamepad-status-notice[hidden],
+    #pause-notice[hidden] { display: none; }
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible {
+      outline: 3px solid #fbbf24;
+      outline-offset: 2px;
     }
     .screen button.settings-toggle {
       min-width: 88px;
@@ -1071,14 +1151,21 @@
       pointer-events: none; z-index: 26;
     }
     #found-gun-prompt[hidden] { display: none; }
-    /* Hide touch overlays while Desktop Input backend is active (ADR-0005, ticket #40/#41). */
+    /* Hide touch overlays while Desktop or Gamepad Input backend is active (ADR-0007, tickets #40, #41, #129). */
     body[data-input-backend="desktop"] #stick,
     body[data-input-backend="desktop"] #drift,
     body[data-input-backend="desktop"] #aim-zone,
     body[data-input-backend="desktop"] #aim-base,
     body[data-input-backend="desktop"] #jump,
     body[data-input-backend="desktop"] #action,
-    body[data-input-backend="desktop"] #pause-btn {
+    body[data-input-backend="desktop"] #pause-btn,
+    body[data-input-backend="gamepad"] #stick,
+    body[data-input-backend="gamepad"] #drift,
+    body[data-input-backend="gamepad"] #aim-zone,
+    body[data-input-backend="gamepad"] #aim-base,
+    body[data-input-backend="gamepad"] #jump,
+    body[data-input-backend="gamepad"] #action,
+    body[data-input-backend="gamepad"] #pause-btn {
       display: none !important;
     }
     body[data-input-backend="touch"] #controls-hint {
@@ -1189,11 +1276,13 @@
         <button type="button" data-controls-mode="auto">Auto</button>
         <button type="button" data-controls-mode="touch">Touch</button>
         <button type="button" data-controls-mode="desktop">Desktop</button>
+        <button type="button" data-controls-mode="gamepad">Gamepad</button>
       </div>
     </div>
   </div>
   <div id="pause-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="pause-title">
     <h2 id="pause-title">Paused</h2>
+    <p id="pause-notice" hidden role="status" aria-live="polite"></p>
     <div class="pause-actions">
       <button id="pause-resume" type="button">Resume</button>
       <button id="pause-settings" type="button">Settings</button>
@@ -1209,8 +1298,32 @@
           <button type="button" data-controls-mode="auto">Auto</button>
           <button type="button" data-controls-mode="touch">Touch</button>
           <button type="button" data-controls-mode="desktop">Desktop</button>
+          <button type="button" data-controls-mode="gamepad">Gamepad</button>
         </div>
       </div>
+      <div class="settings-row">
+        <label for="setting-deadzone">Gamepad Deadzone</label>
+        <div class="settings-range-wrap">
+          <input id="setting-deadzone" type="range" min="10" max="35" step="1" value="15" aria-label="Gamepad Deadzone" />
+          <span id="setting-deadzone-value">15%</span>
+        </div>
+      </div>
+      <div class="settings-row">
+        <span>Touch Controls Size</span>
+        <div class="controls-options" role="group" aria-label="Touch Controls Size">
+          <button type="button" data-touch-size="medium" aria-pressed="true">Normal</button>
+          <button type="button" data-touch-size="large" aria-pressed="false">Large</button>
+        </div>
+      </div>
+      <div class="settings-row">
+        <span>Aim Assist</span>
+        <button id="setting-aim-assist" type="button" class="settings-toggle" aria-pressed="true">On</button>
+      </div>
+      <div class="settings-row">
+        <span>Vibration / Rumble</span>
+        <button id="setting-rumble" type="button" class="settings-toggle" aria-pressed="true">On</button>
+      </div>
+      <div id="gamepad-status-notice" hidden role="status" aria-live="polite"></div>
       <div class="settings-row">
         <span>Sound</span>
         <button id="setting-sound" type="button" class="settings-toggle" aria-pressed="true">On</button>

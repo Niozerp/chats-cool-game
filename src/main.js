@@ -14,6 +14,7 @@ import { triggerCameraShake } from './game/settings.js';
 import { createFeedbackRouter, createSimulation } from './game/simulation.js';
 import { terrainSurfacePoint } from './game/terrain.js';
 import { createInputManager } from './input/inputManager.js';
+import { createRumbleFeedbackSubscriber } from './input/rumble.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createCarRenderer } from './render/carRenderer.js';
 import { createCombatRenderer } from './render/combatRenderer.js';
@@ -78,6 +79,8 @@ const modals = createModals({
   state,
   getActions: () => sim,
   getActiveBackend: () => inputManager.getActiveBackend(),
+  getGamepadStatus: () => inputManager.getGamepadStatus(),
+  onControlsSettingsChange: () => inputManager.applySettings(state.settings),
   sfx,
   onPwaReload: () => reloadPwa(),
   onGraphicsQualityChange: (next) => {
@@ -86,6 +89,8 @@ const modals = createModals({
   },
   onPerfHudChange: syncPerfHudVisibility,
 });
+
+inputManager.bindUiLifecycle({ getSim: () => sim, modals });
 
 const updateSW = registerSW({
   immediate: true,
@@ -144,53 +149,28 @@ async function ensureTier1BeforePlay() {
 // Semantic feedback router: decouples simulation from audio, VFX, camera shake, and UI.
 const feedback = createFeedbackRouter([
   {
-    onShot() {
-      sfx.shoot();
-    },
-    onZombieHit() {
-      sfx.hit();
-    },
-    onZombieKilled({ batchIndex }) {
-      if (batchIndex === 0) sfx.zombiePop();
-    },
-    onExplosion() {
-      sfx.smash();
-    },
-    onBreakableSmash() {
-      sfx.smash();
-    },
-    onCarWreck() {
-      sfx.wreck();
-    },
-    onHeartLoss() {
-      sfx.heartLoss();
-    },
-    onCoinPickup() {
-      sfx.coin();
-    },
-    onDeliveryEvent({ event }) {
-      if (event === 'pickup') sfx.pickup();
-      else sfx.delivery();
-    },
-    onLevelUp() {
-      sfx.levelUp();
-    },
-    onShopOpen() {
-      sfx.gateOpen();
-    },
-    onJump() {
-      sfx.jump();
-    },
-    onLand() {
-      sfx.land();
-    },
-    onFoundGunSwap() {
-      sfx.pickup();
-    },
-    onPurchase() {
-      sfx.pickup();
-    },
+    onShot: () => sfx.shoot(),
+    onZombieHit: () => sfx.hit(),
+    onZombieKilled: ({ batchIndex }) => { if (batchIndex === 0) sfx.zombiePop(); },
+    onExplosion: () => sfx.smash(),
+    onBreakableSmash: () => sfx.smash(),
+    onCarWreck: () => sfx.wreck(),
+    onHeartLoss: () => sfx.heartLoss(),
+    onCoinPickup: () => sfx.coin(),
+    onDeliveryEvent: ({ event }) => (event === 'pickup' ? sfx.pickup() : sfx.delivery()),
+    onLevelUp: () => sfx.levelUp(),
+    onShopOpen: () => sfx.gateOpen(),
+    onJump: () => sfx.jump(),
+    onLand: () => sfx.land(),
+    onFoundGunSwap: () => sfx.pickup(),
+    onPurchase: () => sfx.pickup(),
   },
+  createRumbleFeedbackSubscriber({
+    getSettings: () => state.settings,
+    getActiveBackend: () => inputManager.getActiveBackend(),
+    getGamepadIndex: () => inputManager.gamepadState.activeIndex,
+    getGamepads: () => inputManager.getGamepadHandle().getGamepads(),
+  }),
   {
     onShot({ driving }) {
       if (!driving) combatRenderer.triggerOnFootMuzzleFlash();
@@ -338,6 +318,7 @@ function frame(now) {
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
   if (state.menu.screen !== 'playing') acc = 0;
+  inputManager.pollGamepad();
   const backend = inputManager.getBackend();
   backend.preFrame();
   while (acc >= FIXED_DT) {
@@ -370,7 +351,7 @@ function frame(now) {
   carRenderer.syncCarMeshes(state, focus.pos);
 
   backend.preFrame();
-  hud.updateReticle(state, backend, sceneRig.camera);
+  hud.updateReticle(state, backend, sceneRig.camera, activeBackend);
   combatRenderer.updateShotMeshes(state);
   combatRenderer.updateZombieMesh(state);
   combatRenderer.updateCoinMesh(state, now * 0.001);

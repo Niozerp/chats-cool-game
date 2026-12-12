@@ -144,7 +144,12 @@ export function formatFoundGunPrompt(nearby, shopState, opts = {}) {
   const gun = nearby.gun;
   const backend = opts.backend ?? 'touch';
   const base = `${gun.name} · ${gun.trait}`;
-  const text = backend === 'desktop' ? `${base} · [E] Swap` : base;
+  const text =
+    backend === 'desktop'
+      ? `${base} · [E] Swap`
+      : backend === 'gamepad'
+        ? `${base} · [X] Swap`
+        : base;
   return {
     spotId: nearby.spot.id,
     gunId: gun.id,

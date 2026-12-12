@@ -284,13 +284,14 @@ export function createHud({ doc = document, win = globalThis } = {}) {
     }
 
     if (stickKnobEl) {
-      stickKnobEl.style.transform = `translate(${touchState.moveX * 36}px, ${-touchState.moveZ * 36}px)`;
+      const travel = state.settings?.touchSize === 'large' ? 42 : 36;
+      stickKnobEl.style.transform = `translate(${touchState.moveX * travel}px, ${-touchState.moveZ * travel}px)`;
     }
     if (driftEl) driftEl.style.display = state.driving ? 'block' : 'none';
     if (jumpEl) jumpEl.style.display = state.driving ? 'none' : 'block';
   }
 
-  function updateReticle(state, backend, camera) {
+  function updateReticle(state, backend, camera, activeBackend = null) {
     if (!reticleEl) return;
     const showReticle = state.menu.screen === 'playing' && state.gun.reloadTimer === 0;
     if (!showReticle) {
@@ -308,6 +309,7 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       state.liveTargets,
       state.viewForward,
       state.planet.radius,
+      { aimAssist: state.settings?.aimAssist !== false, backend: activeBackend },
     );
     const rSpherePos = rAim.targetPos ?? reticlePointOnSphere(rOrigin, rAim.dir);
     const rAlt = rAim.source === 'cursor' ? 0 : MUZZLE_HEIGHT;

@@ -704,6 +704,7 @@ export function createSimulation({
       state.liveTargets,
       state.viewForward,
       state.planet.radius,
+      { aimAssist: state.settings?.aimAssist !== false, backend: activeBackend },
     );
     if (!state.driving && aim.source !== 'heading') {
       state.player.forward = localFrame(state.player.pos, aim.dir).forward;

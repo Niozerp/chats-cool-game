@@ -52,6 +52,7 @@ export function installDebugBridge(
     shots: state.shots,
     desktopState: inputManager.desktopState,
     touchState: inputManager.touchState,
+    gamepadState: inputManager.gamepadState,
     camera: sceneRig.camera,
     get screen() {
       return state.menu.screen;
@@ -413,6 +414,17 @@ export function installDebugBridge(
     },
     get activeBackend() {
       return inputManager.getActiveBackend();
+    },
+    get gamepadState() {
+      return {
+        connected: inputManager.gamepadState.connected,
+        nonStandard: inputManager.gamepadState.nonStandard,
+        throttle: inputManager.gamepadState.throttle,
+        steer: inputManager.gamepadState.steer,
+        handbrake: inputManager.gamepadState.handbrake,
+        aimActive: inputManager.gamepadState.aimActive,
+        fire: inputManager.gamepadState.fire,
+      };
     },
     get menu() {
       return { screen: state.menu.screen };

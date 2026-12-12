@@ -68,7 +68,7 @@ export function nearestTarget(origin, targets) {
  *   targetPoint: { x: number, z: number } | null,
  * }}
  */
-export function resolveGunAim(cmd, body, origin, targets = [], viewYaw = 0) {
+export function resolveGunAim(cmd, body, origin, targets = [], viewYaw = 0, opts = {}) {
   if (cmd.aimPoint) {
     const yaw = Math.atan2(cmd.aimPoint.x - origin.x, cmd.aimPoint.z - origin.z);
     return {
@@ -90,7 +90,8 @@ export function resolveGunAim(cmd, body, origin, targets = [], viewYaw = 0) {
       targetPoint: null,
     };
   }
-  const target = nearestTarget(origin, targets);
+  const allowAimAssist = opts.aimAssist !== false && opts.backend !== 'desktop';
+  const target = allowAimAssist ? nearestTarget(origin, targets) : null;
   if (target) {
     const yaw = Math.atan2(target.x - origin.x, target.z - origin.z);
     return {
@@ -147,6 +148,7 @@ export function resolveGunAimOnSphere(
   targets = [],
   viewForward = body.forward,
   planetRadius = PLANET_RADIUS,
+  opts = {},
 ) {
   const frame = localFrame(originPos, body.forward);
   if (cmd.aimPoint) {
@@ -171,7 +173,8 @@ export function resolveGunAimOnSphere(
       targetPos: null,
     };
   }
-  const target = nearestTargetOnSphere(originPos, targets, planetRadius);
+  const allowAimAssist = opts.aimAssist !== false && opts.backend !== 'desktop';
+  const target = allowAimAssist ? nearestTargetOnSphere(originPos, targets, planetRadius) : null;
   if (target) {
     const dir = tangentDirection(originPos, target.pos) ?? frame.forward;
     return {

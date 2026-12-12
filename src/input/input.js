@@ -1,6 +1,6 @@
-// Logic layer: shared game command shape and per-backend camera presets (ADR-0005).
-// Touch and Desktop each own their own state and map into GameCommands; there is
-// no shared input state object.
+// Logic layer: shared game command shape and per-backend camera presets (ADR-0007).
+// Touch, Desktop, and Gamepad each own their own state and map into GameCommands;
+// there is no shared input state object.
 
 /**
  * @typedef {{
@@ -15,7 +15,7 @@
  * }} GameCommands
  */
 
-/** Camera height and distance per Input backend and body state (ADR-0005). */
+/** Camera height and distance per Input backend and body state (ADR-0007). */
 export const CAMERA_PRESETS = {
   desktop: {
     driving: { dist: 12, height: 8 },
@@ -24,6 +24,10 @@ export const CAMERA_PRESETS = {
   touch: {
     driving: { dist: 8, height: 5 },
     onFoot: { dist: 6, height: 3.8 },
+  },
+  gamepad: {
+    driving: { dist: 12, height: 8 },
+    onFoot: { dist: 9, height: 6 },
   },
 };
 
@@ -38,20 +42,20 @@ export function cameraOffsetFor(backend, driving) {
   return driving ? group.driving : group.onFoot;
 }
 
-/** Valid values for the Controls setting (ticket #41). */
-export const CONTROLS_MODES = ['auto', 'touch', 'desktop'];
+/** Valid values for the Controls setting (ADR-0007, tickets #41, #129). */
+export const CONTROLS_MODES = ['auto', 'touch', 'desktop', 'gamepad'];
 /** localStorage key for the saved Settings object containing Controls (ticket #115). */
 export const CONTROLS_SETTING_KEY = 'orbit_eats_settings_v2';
 /** Legacy v1 localStorage key for the Controls setting. */
 export const LEGACY_CONTROLS_SETTING_KEY = 'blink-controls-setting';
 
-const VALID_BACKENDS = new Set(['touch', 'desktop']);
+const VALID_BACKENDS = new Set(['touch', 'desktop', 'gamepad']);
 const VALID_MODES = new Set(CONTROLS_MODES);
 
 /**
- * Create the input backend selector state (ADR-0005, ticket #41).
+ * Create the input backend selector state (ADR-0007, tickets #41, #129).
  * @param {{ initialCoarse?: boolean, setting?: string }} [opts]
- * @returns {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }}
+ * @returns {{ setting: 'auto' | 'touch' | 'desktop' | 'gamepad', lastInput: 'touch' | 'desktop' | 'gamepad' }}
  */
 export function createInputSelector({ initialCoarse = false, setting = 'auto' } = {}) {
   return {
@@ -62,11 +66,11 @@ export function createInputSelector({ initialCoarse = false, setting = 'auto' } 
 
 /**
  * Resolve the currently active Input backend from selector state.
- * @param {{ setting: 'auto' | 'touch' | 'desktop', lastInput: 'touch' | 'desktop' }} selector
- * @returns {'touch' | 'desktop'}
+ * @param {{ setting: 'auto' | 'touch' | 'desktop' | 'gamepad', lastInput: 'touch' | 'desktop' | 'gamepad' }} selector
+ * @returns {'touch' | 'desktop' | 'gamepad'}
  */
 export function activeBackend(selector) {
-  if (selector.setting === 'touch' || selector.setting === 'desktop') return selector.setting;
+  if (VALID_BACKENDS.has(selector.setting)) return selector.setting;
   return selector.lastInput;
 }
 
@@ -241,6 +245,7 @@ export function syncInputForMenuTransition(prevScreen, nextScreen, resetters = {
     resetters?.desktop?.();
   }
   resetters?.touch?.();
+  resetters?.gamepad?.();
   let blurred = false;
   if (nextScreen === 'playing') {
     const activeEl = opts.document?.activeElement;

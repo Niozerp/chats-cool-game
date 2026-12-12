@@ -15,4 +15,10 @@ describe('inputManager formatActionHint seam (ticket #114)', () => {
     expect(formatActionHint('leaveShop', 'touch')).toBe('Leave Shop');
     expect(formatActionHint('shopChoice', 'touch', { index: 2, name: 'Scatter' })).toBe('Scatter');
   });
+
+  it('formats Gamepad action hints with controller glyphs', () => {
+    expect(formatActionHint('enterCar', 'gamepad')).toBe('[X] Enter');
+    expect(formatActionHint('leaveShop', 'gamepad')).toBe('Leave Shop (B)');
+    expect(formatActionHint('shopChoice', 'gamepad', { index: 1, name: 'Sniper' })).toBe('Sniper');
+  });
 });
