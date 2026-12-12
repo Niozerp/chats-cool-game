@@ -17,7 +17,7 @@ import {
 import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS } from '../game/terrain.js';
 import { ZOMBIE_ASSET, ZOMBIE_CAP } from '../game/zombies.js';
 import { createCharacterAnimator } from './animations.js';
-import { repairMaterials } from './materials.js';
+import { cloneMaterialWithHooks, repairMaterials } from './materials.js';
 import { orientOnTerrain } from './surfaceMath.js';
 
 const MUZZLE_TIME = 0.08;
@@ -36,7 +36,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   const shotMeshes = new Map();
   const boltGeo = new THREE.CapsuleGeometry(0.055, 0.3, 4, 8);
   boltGeo.rotateX(Math.PI / 2);
-  const boltMat = new THREE.MeshBasicMaterial({ color: 0x7dff5a });
+  const boltMat = new THREE.MeshBasicMaterial({ color: 0x7dff5a, toneMapped: false });
 
   const blasterPrototypes = new Map();
   let foundGunPedestalProto = null;
@@ -352,7 +352,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       blasterBaseZ = blasterPivot.position.z;
       muzzleFlash = new THREE.Mesh(
         new THREE.SphereGeometry(0.14, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.9 }),
+        new THREE.MeshBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.9, toneMapped: false }),
       );
       muzzleFlash.position.set(0, 0, 0.45);
       muzzleFlash.visible = false;
@@ -419,7 +419,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       const tpl = extractMergedTemplate(cloned, scale);
       if (!tpl) return;
       zombieBaseScale = tpl.scale;
-      const mat = tpl.material.clone();
+      const mat = cloneMaterialWithHooks(tpl.material);
       mat.color.setHex(0xffffff);
       const imesh = new THREE.InstancedMesh(tpl.geometry, mat, ZOMBIE_CAP);
       imesh.castShadow = false;

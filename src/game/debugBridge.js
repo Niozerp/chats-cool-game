@@ -32,6 +32,9 @@ export function installDebugBridge(
     combatRenderer,
     hud,
     modals,
+    qualityGovernor = null,
+    applyQualityProfile = null,
+    perfHud = null,
   },
 ) {
   target.__game = {
@@ -359,6 +362,38 @@ export function installDebugBridge(
     },
     get drawCalls() {
       return sceneRig.getDrawCalls();
+    },
+    get renderInfo() {
+      return sceneRig.getRenderInfo?.() ?? { calls: sceneRig.getDrawCalls(), triangles: 0 };
+    },
+    get qualityTier() {
+      return qualityGovernor?.getActiveTier?.() ?? null;
+    },
+    get qualitySetting() {
+      return qualityGovernor?.getSetting?.() ?? state.settings.graphicsQuality;
+    },
+    get qualityProfile() {
+      return qualityGovernor?.getProfile?.() ?? sceneRig.getQualityProfile?.() ?? null;
+    },
+    setQualitySetting: (next) => {
+      if (!qualityGovernor) return null;
+      const res = qualityGovernor.setSetting(next);
+      state.settings.graphicsQuality = qualityGovernor.getSetting();
+      applyQualityProfile?.(res.profile);
+      modals.syncGraphicsSettingsUi?.();
+      return res;
+    },
+    get perfHudVisible() {
+      return perfHud?.isVisible?.() ?? false;
+    },
+    get composerAllocated() {
+      return sceneRig.isComposerAllocated?.() ?? false;
+    },
+    get toneMapping() {
+      return sceneRig.renderer.toneMapping;
+    },
+    get shadowMapType() {
+      return sceneRig.renderer.shadowMap.type;
     },
     scene: sceneRig.scene,
   };

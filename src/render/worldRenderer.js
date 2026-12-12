@@ -6,6 +6,7 @@ import { isBreakableBroken } from '../game/breakables.js';
 import { collectActiveChunkProps, syncChunkPropStream } from '../game/chunkPropStream.js';
 import { PICKUP_RADIUS, activeDeliveryTarget } from '../game/delivery.js';
 import {
+  TOWN_BUILDING_ASSETS,
   TOWN_PAD_RADIUS,
   buildRoadRibbonData,
   buildTownStreetsData,
@@ -15,8 +16,18 @@ import { greatCircleDistance, localFrame } from '../game/sphere.js';
 import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS } from '../game/terrain.js';
 import { DROP_OFF_RADIUS } from '../game/yard.js';
 import { BEACON_HEIGHT, isBeaconVisibleOverHorizon } from '../ui/navigation.js';
-import { repairMaterials } from './materials.js';
+import { createLambertPair, repairMaterials } from './materials.js';
+import { filterClutterItems } from './qualityGovernor.js';
 import { orientOnTerrain } from './surfaceMath.js';
+
+const BUILDING_ASSET_SET = new Set([
+  ...TOWN_BUILDING_ASSETS.houses,
+  ...TOWN_BUILDING_ASSETS.farmhouses,
+  TOWN_BUILDING_ASSETS.restaurant,
+  TOWN_BUILDING_ASSETS.gunShop,
+  TOWN_BUILDING_ASSETS.garage,
+  TOWN_BUILDING_ASSETS.mechanic,
+]);
 
 const ZERO_SCALE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -74,6 +85,35 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
   const townPropTemplates = new Map();
   let townTemplatesLoaded = 0;
   let townTemplatesDirty = false;
+  let lambertStatic = false;
+  let clutterDensity = 1;
+
+  function activeRoadMat() {
+    return lambertStatic && roadMat.userData?.lambertMat ? roadMat.userData.lambertMat : roadMat;
+  }
+
+  function activeTownPadMat() {
+    return lambertStatic && townPadMat.userData?.lambertMat
+      ? townPadMat.userData.lambertMat
+      : townPadMat;
+  }
+
+  function setQualityProfile(profile) {
+    const nextLambert = Boolean(profile?.lambertStatic);
+    const nextClutter = Number.isFinite(profile?.clutterDensity) ? profile.clutterDensity : 1;
+    if (nextLambert !== lambertStatic) {
+      lambertStatic = nextLambert;
+      const nextRoadMat = activeRoadMat();
+      for (const mesh of streamedRoads.values()) {
+        mesh.material = nextRoadMat;
+      }
+      townTemplatesDirty = true;
+    }
+    if (nextClutter !== clutterDensity) {
+      clutterDensity = nextClutter;
+      townTemplatesDirty = true;
+    }
+  }
 
   // Active Delivery ground zone markers & 200 m horizon Beacon.
   const pickupRingGeo = new THREE.RingGeometry(PICKUP_RADIUS * 0.82, PICKUP_RADIUS, 36);
@@ -127,6 +167,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     side: THREE.DoubleSide,
     depthWrite: false,
     fog: false,
+    toneMapped: false,
   });
   const beaconCoreGeo = new THREE.CylinderGeometry(0.8, 1.5, BEACON_HEIGHT, 12, 1, true);
   beaconCoreGeo.translate(0, BEACON_HEIGHT / 2, 0);
@@ -138,6 +179,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     side: THREE.DoubleSide,
     depthWrite: false,
     fog: false,
+    toneMapped: false,
   });
   const beaconGroup = new THREE.Group();
   const beaconOuterMesh = new THREE.Mesh(beaconOuterGeo, beaconOuterMat);
@@ -151,7 +193,8 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       name,
       (gltf, scale) => {
         const cloned = gltf.scene.clone(true);
-        repairMaterials(cloned, { category: 'prop' });
+        const category = BUILDING_ASSET_SET.has(name) ? 'building' : 'prop';
+        repairMaterials(cloned, { category });
         const tpl = extractMergedTemplate(cloned, scale);
         if (!tpl) return;
         townPropTemplates.set(name, tpl);
@@ -251,7 +294,8 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
         matrices[i] = dummy.matrix.clone();
       }
       for (const part of parts) {
-        const imesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+        const mat = lambertStatic ? createLambertPair(part.material) : part.material;
+        const imesh = new THREE.InstancedMesh(part.geometry, mat, items.length);
         imesh.castShadow = castShadow;
         imesh.receiveShadow = true;
         for (let i = 0; i < matrices.length; i++) {
@@ -324,7 +368,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
   function buildTownInstancedEntry(terrain, town) {
     const group = new THREE.Group();
     const streetsData = buildTownStreetsData(terrain, town);
-    const streetsMesh = new THREE.Mesh(buildBufferGeometryFromData(streetsData), townPadMat);
+    const streetsMesh = new THREE.Mesh(buildBufferGeometryFromData(streetsData), activeTownPadMat());
     streetsMesh.receiveShadow = true;
     streetsMesh.castShadow = false;
     group.add(streetsMesh);
@@ -338,11 +382,12 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       if (p.solid) solidTownProps.push(p);
       else clutterTownProps.push(p);
     }
+    const keptTownClutter = filterClutterItems(clutterTownProps, clutterDensity);
     let instancedCount = addInstancedPropsToGroup(terrain, group, solidTownProps, null, {
       castShadow: true,
     });
-    if (clutterTownProps.length > 0) {
-      instancedCount += addInstancedPropsToGroup(terrain, group, clutterTownProps, null, {
+    if (keptTownClutter.length > 0) {
+      instancedCount += addInstancedPropsToGroup(terrain, group, keptTownClutter, null, {
         castShadow: false,
       });
     }
@@ -365,11 +410,12 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       if (p.solid) solidFarmProps.push(p);
       else clutterFarmProps.push(p);
     }
+    const keptFarmClutter = filterClutterItems(clutterFarmProps, clutterDensity);
     let instancedCount = addInstancedPropsToGroup(terrain, group, solidFarmProps, null, {
       castShadow: true,
     });
-    if (clutterFarmProps.length > 0) {
-      instancedCount += addInstancedPropsToGroup(terrain, group, clutterFarmProps, null, {
+    if (keptFarmClutter.length > 0) {
+      instancedCount += addInstancedPropsToGroup(terrain, group, keptFarmClutter, null, {
         castShadow: false,
       });
     }
@@ -441,7 +487,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       const existing = streamedRoads.get(road.id);
       if (!existing && dist <= CHUNK_LOAD_RADIUS) {
         const data = buildRoadRibbonData(planet.terrain, road);
-        const mesh = new THREE.Mesh(buildBufferGeometryFromData(data), roadMat);
+        const mesh = new THREE.Mesh(buildBufferGeometryFromData(data), activeRoadMat());
         mesh.receiveShadow = true;
         mesh.castShadow = false;
         worldFeaturesGroup.add(mesh);
@@ -557,9 +603,10 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
           worldFeaturesGroup.add(sGroup);
           streamedCountrysideEntry = { group: sGroup, instancedCount: sCount };
         }
-        if (visibleClutter.length > 0) {
+        const keptClutter = filterClutterItems(visibleClutter, clutterDensity);
+        if (keptClutter.length > 0) {
           const cGroup = new THREE.Group();
-          const cCount = addInstancedPropsToGroup(planet.terrain, cGroup, visibleClutter, null, {
+          const cCount = addInstancedPropsToGroup(planet.terrain, cGroup, keptClutter, null, {
             castShadow: false,
           });
           worldFeaturesGroup.add(cGroup);
@@ -641,6 +688,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     clearWorldFeatures,
     hideBreakableProp,
     syncWorldFeatures,
+    setQualityProfile,
     updateBeaconVisibility,
     syncDeliveryMarkers,
     getStreamedTownCount() {

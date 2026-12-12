@@ -975,6 +975,34 @@
       padding: 8px 16px;
       font: 800 14px system-ui, sans-serif;
     }
+    .settings-select {
+      min-width: 112px;
+      min-height: 48px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: 2px solid var(--toy-border);
+      background: rgba(15, 23, 42, 0.9);
+      color: #fff;
+      font: 800 14px system-ui, sans-serif;
+      cursor: pointer;
+    }
+    #perf-hud {
+      position: fixed;
+      top: 112px;
+      left: 24px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(14, 22, 38, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #e2e8f0;
+      font: 600 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      white-space: pre-line;
+      pointer-events: none;
+      user-select: none;
+      z-index: 30;
+    }
+    #perf-hud[hidden] { display: none; }
     .screen button.danger-btn {
       background: rgba(255, 87, 87, 0.85);
       border-color: rgba(255, 255, 255, 0.7);
@@ -1113,6 +1141,7 @@
   <button id="jump">JUMP</button>
   <button id="action"></button>
   <div id="debug-line"></div>
+  <div id="perf-hud" hidden aria-live="off"></div>
   <div id="delivery-hud" data-phase="pickup" data-modifier="plain">
     <div id="delivery-row"><span id="delivery-phase">PICK UP</span><span id="delivery-text"></span></div>
     <div id="delivery-badges" hidden><span id="delivery-modifier-badge" hidden></span><span id="hot-streak-pill" hidden></span></div>
@@ -1189,6 +1218,20 @@
       <div class="settings-row">
         <span>Camera shake</span>
         <button id="setting-shake" type="button" class="settings-toggle" aria-pressed="true">On</button>
+      </div>
+      <div class="settings-row">
+        <label for="setting-graphics-quality">Graphics quality</label>
+        <select id="setting-graphics-quality" class="settings-select" aria-label="Graphics quality">
+          <option value="auto">Auto</option>
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="ultra">Ultra</option>
+        </select>
+      </div>
+      <div class="settings-row">
+        <span>Performance HUD</span>
+        <button id="setting-perf-hud" type="button" class="settings-toggle" aria-pressed="false">Off</button>
       </div>
       <div class="settings-row">
         <span>Save data</span>

@@ -13,6 +13,18 @@ export function createTerrainRenderer({ scene, groundMat }) {
   let activeChunkIds = new Set();
   let pendingChunkQueue = [];
   let lastChunkUpdatePos = null;
+  let activeGroundMat = groundMat;
+
+  function setLambertMode(useLambert) {
+    const nextMat = useLambert && groundMat.userData?.lambertMat
+      ? groundMat.userData.lambertMat
+      : groundMat;
+    if (nextMat === activeGroundMat) return;
+    activeGroundMat = nextMat;
+    for (const mesh of chunkMeshes.values()) {
+      mesh.material = activeGroundMat;
+    }
+  }
 
   function clearTerrainChunks() {
     for (const mesh of chunkMeshes.values()) {
@@ -33,7 +45,7 @@ export function createTerrainRenderer({ scene, groundMat }) {
     geo.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
     geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, groundMat);
+    const mesh = new THREE.Mesh(geo, activeGroundMat);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     terrainGroup.add(mesh);
@@ -81,6 +93,7 @@ export function createTerrainRenderer({ scene, groundMat }) {
     terrainGroup,
     clearTerrainChunks,
     syncTerrainChunks,
+    setLambertMode,
     getChunkCount() {
       return chunkMeshes.size;
     },

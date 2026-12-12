@@ -12,8 +12,10 @@ import {
   stageSaveImport,
 } from '../game/saveData.js';
 import {
+  VALID_GRAPHICS_QUALITIES,
   cancelReset,
   requestReset,
+  saveSettings,
   setCameraShakeEnabled,
   setSoundEnabled,
 } from '../game/settings.js';
@@ -27,6 +29,8 @@ export function createModals({
   getActiveBackend,
   sfx,
   onPwaReload,
+  onGraphicsQualityChange = null,
+  onPerfHudChange = null,
   doc = document,
   win = globalThis,
 }) {
@@ -55,6 +59,8 @@ export function createModals({
   const settingsCloseEl = doc.getElementById('settings-close');
   const settingSoundEl = doc.getElementById('setting-sound');
   const settingShakeEl = doc.getElementById('setting-shake');
+  const settingGraphicsQualityEl = doc.getElementById('setting-graphics-quality');
+  const settingPerfHudEl = doc.getElementById('setting-perf-hud');
   const settingExportSaveEl = doc.getElementById('setting-export-save');
   const settingImportSaveEl = doc.getElementById('setting-import-save');
   const importPanelEl = doc.getElementById('import-panel');
@@ -123,6 +129,17 @@ export function createModals({
     if (settingShakeEl) {
       settingShakeEl.textContent = state.settings.cameraShake ? 'On' : 'Off';
       settingShakeEl.setAttribute('aria-pressed', String(state.settings.cameraShake));
+    }
+    if (settingGraphicsQualityEl) {
+      const q = VALID_GRAPHICS_QUALITIES.includes(state.settings.graphicsQuality)
+        ? state.settings.graphicsQuality
+        : 'auto';
+      settingGraphicsQualityEl.value = q;
+    }
+    if (settingPerfHudEl) {
+      const enabled = Boolean(state.settings.perfHud);
+      settingPerfHudEl.textContent = enabled ? 'On' : 'Off';
+      settingPerfHudEl.setAttribute('aria-pressed', String(enabled));
     }
   }
 
@@ -424,6 +441,25 @@ export function createModals({
     settingShakeEl.addEventListener('click', () => {
       setCameraShakeEnabled(state.settings, !state.settings.cameraShake);
       syncSettingsUi();
+    });
+  }
+  if (settingGraphicsQualityEl) {
+    settingGraphicsQualityEl.addEventListener('change', () => {
+      const next = VALID_GRAPHICS_QUALITIES.includes(settingGraphicsQualityEl.value)
+        ? settingGraphicsQualityEl.value
+        : 'auto';
+      state.settings.graphicsQuality = next;
+      saveSettings(state.settings);
+      onGraphicsQualityChange?.(next);
+      syncGraphicsSettingsUi();
+    });
+  }
+  if (settingPerfHudEl) {
+    settingPerfHudEl.addEventListener('click', () => {
+      state.settings.perfHud = !state.settings.perfHud;
+      saveSettings(state.settings);
+      onPerfHudChange?.(state.settings.perfHud);
+      syncGraphicsSettingsUi();
     });
   }
   if (settingExportSaveEl) {

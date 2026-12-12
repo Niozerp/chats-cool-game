@@ -1,15 +1,231 @@
-// Procedural surface/ground/road textures, GLB material repair, and wreck styling
-// (tickets #9, #45, #50, #114). Extensible category hook for #116 stylized PBR.
+// Procedural surface/ground/road textures, stylized PBR material repair,
+// zero-pass Fresnel rim hook, Ultra hero Car clearcoat, Low-tier Lambert pairs,
+// and wreck styling (ADR-0008, tickets #9, #45, #50, #114, #116).
 import * as THREE from 'three';
+
+export const FRESNEL_RIM_CACHE_KEY = 'orbit-eats-fresnel-rim-v1';
+export const TRIPLANAR_GROUND_CACHE_KEY = 'orbit-eats-triplanar-ground-v1';
+export const DEFAULT_RIM_STRENGTH = 0.45;
+
+// Shared Fresnel uniforms updated live across tiers and lighting phases without shader recompilation.
+export const sharedRimUniforms = {
+  uRimStrength: { value: DEFAULT_RIM_STRENGTH },
+  uRimColor: { value: new THREE.Color(0xfff5db) },
+};
+
+export const MATERIAL_CLASS_PROFILES = Object.freeze({
+  car: Object.freeze({
+    roughness: 0.4,
+    metalness: 0.08,
+    rim: true,
+    clearcoatEligible: true,
+    castShadow: true,
+    receiveShadow: true,
+  }),
+  blaster: Object.freeze({
+    roughness: 0.42,
+    metalness: 0.08,
+    rim: true,
+    clearcoatEligible: false,
+    castShadow: true,
+    receiveShadow: true,
+  }),
+  pickup: Object.freeze({
+    roughness: 0.38,
+    metalness: 0.1,
+    rim: true,
+    clearcoatEligible: false,
+    castShadow: false,
+    receiveShadow: false,
+  }),
+  zombie: Object.freeze({
+    roughness: 0.82,
+    metalness: 0,
+    rim: true,
+    clearcoatEligible: false,
+    castShadow: false,
+    receiveShadow: false,
+  }),
+  character: Object.freeze({
+    roughness: 0.72,
+    metalness: 0,
+    rim: true,
+    clearcoatEligible: false,
+    castShadow: true,
+    receiveShadow: true,
+  }),
+  building: Object.freeze({
+    roughness: 0.9,
+    metalness: 0,
+    rim: false,
+    clearcoatEligible: false,
+    castShadow: true,
+    receiveShadow: true,
+  }),
+  prop: Object.freeze({
+    roughness: 0.9,
+    metalness: 0,
+    rim: false,
+    clearcoatEligible: false,
+    castShadow: false,
+    receiveShadow: true,
+  }),
+  terrain: Object.freeze({
+    roughness: 0.94,
+    metalness: 0,
+    rim: false,
+    clearcoatEligible: false,
+    castShadow: false,
+    receiveShadow: true,
+  }),
+  road: Object.freeze({
+    roughness: 0.9,
+    metalness: 0,
+    rim: false,
+    clearcoatEligible: false,
+    castShadow: false,
+    receiveShadow: true,
+  }),
+});
+
+export function setFresnelRimEnabled(enabled, strength = DEFAULT_RIM_STRENGTH) {
+  sharedRimUniforms.uRimStrength.value = enabled ? strength : 0;
+}
+
+/**
+ * Attach zero-pass view-space Fresnel rim lighting to a MeshStandardMaterial / MeshPhysicalMaterial.
+ * Works identically on InstancedMesh and SkinnedMesh without extra draw calls.
+ */
+export function attachFresnelRim(mat) {
+  if (!mat) return mat;
+  if (mat.userData.fresnelRim && mat.customProgramCacheKey?.() === FRESNEL_RIM_CACHE_KEY) {
+    return mat;
+  }
+  mat.userData.fresnelRim = true;
+  mat.customProgramCacheKey = () => FRESNEL_RIM_CACHE_KEY;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimStrength = sharedRimUniforms.uRimStrength;
+    shader.uniforms.uRimColor = sharedRimUniforms.uRimColor;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>
+uniform float uRimStrength;
+uniform vec3 uRimColor;`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `vec3 oeRimViewDir = normalize(vViewPosition);
+float oeRimNdotV = max(dot(normalize(normal), oeRimViewDir), 0.0);
+float oeRimFactor = smoothstep(0.50, 0.92, 1.0 - oeRimNdotV) * uRimStrength;
+gl_FragColor.rgb += uRimColor * oeRimFactor;
+#include <dithering_fragment>`,
+    );
+  };
+  mat.needsUpdate = true;
+  return mat;
+}
+
+/**
+ * Clone a material while re-attaching any Fresnel rim shader hook dropped by Three's mat.clone().
+ */
+export function cloneMaterialWithHooks(mat) {
+  const cloned = mat.clone();
+  if (mat.userData?.fresnelRim) {
+    attachFresnelRim(cloned);
+  }
+  return cloned;
+}
+
+const clearcoatCache = new WeakMap();
+export function createHeroCarClearcoatMaterial(stdMat) {
+  if (!stdMat) return stdMat;
+  let phys = clearcoatCache.get(stdMat);
+  if (!phys) {
+    phys = new THREE.MeshPhysicalMaterial({
+      name: stdMat.name,
+      map: stdMat.map ?? null,
+      color: stdMat.color ? stdMat.color.clone() : new THREE.Color(0xffffff),
+      roughness: 0.36,
+      metalness: 0.08,
+      clearcoat: 0.58,
+      clearcoatRoughness: 0.16,
+      side: stdMat.side,
+      transparent: stdMat.transparent,
+      opacity: stdMat.opacity,
+    });
+    phys.userData.materialCategory = 'car';
+    phys.userData.stdMat = stdMat;
+    attachFresnelRim(phys);
+    clearcoatCache.set(stdMat, phys);
+  }
+  return phys;
+}
+
+/**
+ * Swap active hero Car meshes between clearcoat MeshPhysicalMaterial (Ultra only)
+ * and standard satin MeshStandardMaterial (Low/Medium/High). Skips wrecked meshes.
+ */
+export function applyHeroCarClearcoat(root, enabled) {
+  if (!root) return;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    if (Array.isArray(o.material)) {
+      o.material = o.material.map((m) => swapSingleClearcoat(m, enabled));
+    } else {
+      o.material = swapSingleClearcoat(o.material, enabled);
+    }
+  });
+}
+
+function swapSingleClearcoat(mat, enabled) {
+  if (!mat || mat.userData?.isWreckDarkened) return mat;
+  if (enabled) {
+    if (mat.isMeshPhysicalMaterial && mat.userData?.stdMat) return mat;
+    return createHeroCarClearcoatMaterial(mat);
+  }
+  if (mat.isMeshPhysicalMaterial && mat.userData?.stdMat) {
+    return mat.userData.stdMat;
+  }
+  return mat;
+}
+
+const lambertCache = new WeakMap();
+export function createLambertPair(pbrMat) {
+  if (!pbrMat || pbrMat.isMeshLambertMaterial) return pbrMat;
+  if (pbrMat.userData?.lambertMat) return pbrMat.userData.lambertMat;
+  let lambert = lambertCache.get(pbrMat);
+  if (!lambert) {
+    lambert = new THREE.MeshLambertMaterial({
+      name: pbrMat.name,
+      map: pbrMat.map ?? null,
+      color: pbrMat.color ? pbrMat.color.clone() : new THREE.Color(0xffffff),
+      side: pbrMat.side,
+      transparent: pbrMat.transparent,
+      opacity: pbrMat.opacity,
+      alphaTest: pbrMat.alphaTest,
+      vertexColors: pbrMat.vertexColors,
+      polygonOffset: pbrMat.polygonOffset,
+      polygonOffsetFactor: pbrMat.polygonOffsetFactor,
+      polygonOffsetUnits: pbrMat.polygonOffsetUnits,
+    });
+    lambert.userData.materialCategory = pbrMat.userData?.materialCategory ?? 'prop';
+    lambert.userData.pbrMat = pbrMat;
+    pbrMat.userData.lambertMat = lambert;
+    lambertCache.set(pbrMat, lambert);
+  }
+  return lambert;
+}
 
 const surfaceTexCache = new Map();
 export function surfaceTexFor(matName, hexColor) {
+  if (typeof document === 'undefined') return null;
   const key = `${matName}|${hexColor}`;
   if (surfaceTexCache.has(key)) return surfaceTexCache.get(key);
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
+  if (!ctx) return null;
   const name = (matName || '').toLowerCase();
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 128, 128);
@@ -50,49 +266,56 @@ export function surfaceTexFor(matName, hexColor) {
 }
 
 /**
- * Repair Kenney GLB materials (convert unlit/basic to lit MeshStandardMaterial,
- * assign procedural micro-grain textures to color-only materials).
- * Accepts optional `{ category }` tag ('car', 'blaster', 'pickup', 'zombie',
- * 'character', 'building', 'prop') as the #116 stylized PBR extension point.
+ * Repair Kenney GLB materials: convert unlit/basic to stylized MeshStandardMaterial,
+ * assign procedural micro-grain textures to color-only materials, apply class-tuned
+ * satin/matte PBR roughness, and attach zero-pass Fresnel rim on dynamic classes.
  * @param {import('three').Object3D} root
  * @param {{ category?: string }} [opts]
  */
 export function repairMaterials(root, opts = {}) {
   const category = opts?.category ?? 'prop';
+  const profile = MATERIAL_CLASS_PROFILES[category] ?? MATERIAL_CLASS_PROFILES.prop;
   root.traverse((o) => {
-    if (!o.isMesh) return;
-    o.castShadow = true;
-    o.receiveShadow = true;
+    if (!o.isMesh || !o.material) return;
+    o.castShadow = profile.castShadow;
+    o.receiveShadow = profile.receiveShadow;
     const m = o.material;
     const fallbackMap = m.map ?? surfaceTexFor(m.name, m.color ? m.color.getHexString() : 'ffffff');
+    let targetMat = m;
     if (m.isMeshBasicMaterial || m.isMeshUnlitMaterial) {
-      o.material = new THREE.MeshStandardMaterial({
+      targetMat = new THREE.MeshStandardMaterial({
         name: m.name,
         map: fallbackMap,
-        color: m.color.clone(),
-        roughness: 1,
-        metalness: 0,
+        color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+        roughness: profile.roughness,
+        metalness: profile.metalness,
         side: m.side,
       });
-      o.material.userData.materialCategory = category;
+      o.material = targetMat;
     } else {
-      if (!m.map) m.map = fallbackMap;
-      m.roughness = 1;
-      m.metalness = 0;
-      m.userData.materialCategory = category;
+      if (!m.map && fallbackMap) m.map = fallbackMap;
+      m.roughness = profile.roughness;
+      m.metalness = profile.metalness;
       m.needsUpdate = true;
+    }
+    targetMat.userData.materialCategory = category;
+    targetMat.userData.fresnelRim = Boolean(profile.rim);
+    if (profile.rim) {
+      attachFresnelRim(targetMat);
     }
   });
 }
 
 const groundTexCache = new Map();
 export function groundTexFor(hexColor, tiles = 48) {
+  if (typeof document === 'undefined') return null;
   const key = `${hexColor}|${tiles}`;
   if (groundTexCache.has(key)) return groundTexCache.get(key);
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
+  if (!ctx) return null;
   ctx.fillStyle = hexColor;
   ctx.fillRect(0, 0, 128, 128);
   const base = new THREE.Color(hexColor);
@@ -120,21 +343,16 @@ export function groundTexFor(hexColor, tiles = 48) {
 }
 
 const GROUND_TILE_SCALE = 48 / 320;
-export function createGroundMaterial(groundColor) {
-  const groundMat = new THREE.MeshStandardMaterial({
-    map: groundTexFor(groundColor, 1),
-    vertexColors: true,
-    roughness: 1,
-    metalness: 0,
-  });
-  groundMat.userData.materialCategory = 'terrain';
-  groundMat.onBeforeCompile = (shader) => {
+
+function attachTriplanarGroundHook(mat) {
+  mat.customProgramCacheKey = () => TRIPLANAR_GROUND_CACHE_KEY;
+  mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTileScale = { value: GROUND_TILE_SCALE };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-varying vec3 vPlanetWorldPos;`,
+varying highp vec3 vPlanetWorldPos;`,
       )
       .replace(
         '#include <worldpos_vertex>',
@@ -145,7 +363,7 @@ vPlanetWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       .replace(
         '#include <common>',
         `#include <common>
-varying vec3 vPlanetWorldPos;
+varying highp vec3 vPlanetWorldPos;
 uniform float uTileScale;`,
       )
       .replace(
@@ -161,14 +379,45 @@ uniform float uTileScale;`,
       #endif`,
       );
   };
-  return groundMat;
+  return mat;
+}
+
+export function createGroundMaterials(groundColor) {
+  const map = groundTexFor(groundColor, 1);
+  const groundMatPbr = new THREE.MeshStandardMaterial({
+    map,
+    vertexColors: true,
+    roughness: MATERIAL_CLASS_PROFILES.terrain.roughness,
+    metalness: 0,
+  });
+  groundMatPbr.userData.materialCategory = 'terrain';
+  groundMatPbr.userData.fresnelRim = false;
+  attachTriplanarGroundHook(groundMatPbr);
+
+  const groundMatLambert = new THREE.MeshLambertMaterial({
+    map,
+    vertexColors: true,
+  });
+  groundMatLambert.userData.materialCategory = 'terrain';
+  groundMatLambert.userData.fresnelRim = false;
+  attachTriplanarGroundHook(groundMatLambert);
+
+  groundMatPbr.userData.lambertMat = groundMatLambert;
+  groundMatLambert.userData.pbrMat = groundMatPbr;
+  return { groundMat: groundMatPbr, groundMatPbr, groundMatLambert };
+}
+
+export function createGroundMaterial(groundColor) {
+  return createGroundMaterials(groundColor).groundMatPbr;
 }
 
 export function createRoadTexture() {
+  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
+  if (!ctx) return null;
   ctx.fillStyle = '#3d4452';
   ctx.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 900; i++) {
@@ -190,32 +439,43 @@ export function createRoadTexture() {
 }
 
 export function createRoadMaterials() {
+  const roadTex = createRoadTexture();
   const roadMat = new THREE.MeshStandardMaterial({
-    map: createRoadTexture(),
-    roughness: 0.95,
+    map: roadTex,
+    roughness: MATERIAL_CLASS_PROFILES.road.roughness,
     metalness: 0,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  roadMat.userData.materialCategory = 'road';
+  roadMat.userData.fresnelRim = false;
+  const roadMatLambert = createLambertPair(roadMat);
+
   const townPadMat = new THREE.MeshStandardMaterial({
     color: 0x4b5363,
-    roughness: 0.95,
+    roughness: MATERIAL_CLASS_PROFILES.road.roughness,
     metalness: 0,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  return { roadMat, townPadMat };
+  townPadMat.userData.materialCategory = 'road';
+  townPadMat.userData.fresnelRim = false;
+  const townPadMatLambert = createLambertPair(townPadMat);
+
+  return { roadMat, townPadMat, roadMatLambert, townPadMatLambert };
 }
 
 const wreckMaterialCache = new WeakMap();
 export function darkenMaterial(mat) {
-  let darkened = wreckMaterialCache.get(mat);
+  const base = mat?.userData?.stdMat ?? mat;
+  let darkened = wreckMaterialCache.get(base);
   if (!darkened) {
-    darkened = mat.clone();
+    darkened = cloneMaterialWithHooks(base);
     if (darkened.color) darkened.color.multiplyScalar(0.32);
-    wreckMaterialCache.set(mat, darkened);
+    darkened.userData.isWreckDarkened = true;
+    wreckMaterialCache.set(base, darkened);
   }
   return darkened;
 }

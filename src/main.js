@@ -20,6 +20,11 @@ import { createCombatRenderer } from './render/combatRenderer.js';
 import { createParticleSystem } from './render/effects.js';
 import { createGroundMaterial, createRoadMaterials } from './render/materials.js';
 import {
+  createQualityGovernor,
+  detectInitialQualityTier,
+  isPerfHudEnabled,
+} from './render/qualityGovernor.js';
+import {
   INITIAL_CAMERA_ALTITUDE,
   PLANET_GROUND_COLOR,
   createSceneRig,
@@ -28,6 +33,7 @@ import { createTerrainRenderer } from './render/terrainRenderer.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
 import { createHud } from './ui/hud.js';
 import { createModals } from './ui/modals.js';
+import { createPerfHud } from './ui/perfHud.js';
 
 // Chunk-load recovery after a new deploy invalidates old hashed chunks (ADR-0010).
 window.addEventListener('vite:preloadError', () => {
@@ -56,15 +62,29 @@ const inputManager = createInputManager({
   camera: sceneRig.camera,
 });
 const hud = createHud();
+const perfHud = createPerfHud();
+const qualityGovernor = createQualityGovernor({
+  setting: state.settings.graphicsQuality,
+  initialAutoTier: detectInitialQualityTier(sceneRig.getDeviceCapabilities()),
+});
 
 let sim = null;
 let reloadPwa = () => {};
+let applyQualityProfile = () => {};
+const syncPerfHudVisibility = () => {
+  perfHud.setVisible(isPerfHudEnabled(state.settings.perfHud, window.location.search));
+};
 const modals = createModals({
   state,
   getActions: () => sim,
   getActiveBackend: () => inputManager.getActiveBackend(),
   sfx,
   onPwaReload: () => reloadPwa(),
+  onGraphicsQualityChange: (next) => {
+    const res = qualityGovernor.setSetting(next);
+    applyQualityProfile(res.profile);
+  },
+  onPerfHudChange: syncPerfHudVisibility,
 });
 
 const updateSW = registerSW({
@@ -100,6 +120,16 @@ const combatRenderer = createCombatRenderer({
   registerAssetConsumer: modelLoader.registerAssetConsumer,
   getState: () => state,
 });
+
+applyQualityProfile = (profile) => {
+  sceneRig.setQualityProfile(profile);
+  terrainRenderer.setLambertMode(profile.lambertStatic);
+  worldRenderer.setQualityProfile(profile);
+  carRenderer.setQualityProfile(profile);
+  particles.setParticleScale(profile.particleScale);
+};
+applyQualityProfile(qualityGovernor.getProfile());
+syncPerfHudVisibility();
 
 async function ensureTier1BeforePlay() {
   if (modelLoader.isTier1Ready()) return;
@@ -221,6 +251,9 @@ const feedback = createFeedbackRouter([
         void requestPersistentStorage({ userInitiated: false });
       } else if (kind === 'settings') {
         inputManager.applySettings(state.settings);
+        const res = qualityGovernor.setSetting(state.settings.graphicsQuality);
+        applyQualityProfile(res.profile);
+        syncPerfHudVisibility();
         modals.syncSettingsUi();
       } else if (kind === 'menu') {
         modals.renderMenu();
@@ -244,6 +277,8 @@ sim = createSimulation({
   ],
   onPlanetReset: [
     ({ anchorPos }) => {
+      const qReset = qualityGovernor.resetForNewRun();
+      if (qReset.changed) applyQualityProfile(qReset.profile);
       sceneRig.resetSky();
       sceneRig.resetSunReference(state.driving ? state.activeCar.forward : state.player.forward);
       combatRenderer.clearShotMeshes();
@@ -282,6 +317,9 @@ installDebugBridge(window, {
   combatRenderer,
   hud,
   modals,
+  qualityGovernor,
+  applyQualityProfile,
+  perfHud,
 });
 
 // Fixed-timestep simulation loop; render at display refresh rate.
@@ -290,8 +328,13 @@ let last = performance.now();
 
 function frame(now) {
   requestAnimationFrame(frame);
-  let elapsed = (now - last) / 1000;
+  const rawDtMs = now - last;
+  let elapsed = rawDtMs / 1000;
   last = now;
+  const govRes = qualityGovernor.recordFrame(rawDtMs, {
+    playing: state.menu.screen === 'playing',
+  });
+  if (govRes.changed) applyQualityProfile(govRes.profile);
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
   acc += elapsed;
   if (state.menu.screen !== 'playing') acc = 0;
@@ -334,7 +377,20 @@ function frame(now) {
   hud.updateHud(state);
 
   sceneRig.updateAtmosphere(elapsed, focus);
+  sceneRig.updateContactBlobs(state);
   sceneRig.render(elapsed);
+  if (perfHud.isVisible()) {
+    const info = sceneRig.getRenderInfo();
+    perfHud.update(now, {
+      ...qualityGovernor.getStats(),
+      tier: qualityGovernor.getActiveTier(),
+      setting: qualityGovernor.getSetting(),
+      drawCalls: info.calls,
+      triangles: info.triangles,
+      zombies: state.zombieSwarm.zombies.length,
+      particles: particles.getActiveCount(),
+    });
+  }
 }
 
 requestAnimationFrame(frame);

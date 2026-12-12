@@ -2,7 +2,8 @@
 // drift smoke, Zombie pop-apart pieces (no blood), coin sparkles, and confetti.
 import * as THREE from 'three';
 
-const MAX_PARTICLES = 240;
+const BASE_MAX_PARTICLES = 240;
+const ULTRA_MAX_PARTICLES = 300;
 const TOY_POP_ACCENTS = [0x8fd175, 0xfacc15, 0x38bdf8, 0xc084fc, 0xfb923c];
 
 function tangentBasis(up) {
@@ -35,7 +36,7 @@ function tangentBasis(up) {
 export function createParticleSystem(scene) {
   const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
   const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const mesh = new THREE.InstancedMesh(geo, mat, MAX_PARTICLES);
+  const mesh = new THREE.InstancedMesh(geo, mat, ULTRA_MAX_PARTICLES);
   mesh.castShadow = false;
   mesh.receiveShadow = false;
   mesh.frustumCulled = false;
@@ -45,9 +46,24 @@ export function createParticleSystem(scene) {
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
   const particles = [];
+  let particleScale = 1;
+  let maxParticles = BASE_MAX_PARTICLES;
+
+  function setParticleScale(scale) {
+    const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    particleScale = Math.max(0.4, Math.min(1.25, s));
+    maxParticles = Math.min(ULTRA_MAX_PARTICLES, Math.max(32, Math.round(BASE_MAX_PARTICLES * particleScale)));
+    if (particles.length > maxParticles) {
+      particles.splice(0, particles.length - maxParticles);
+    }
+  }
+
+  function scaledCount(count) {
+    return Math.max(2, Math.round(count * particleScale));
+  }
 
   function pushParticle(p) {
-    if (particles.length >= MAX_PARTICLES) {
+    if (particles.length >= maxParticles) {
       particles.shift();
     }
     particles.push(p);
@@ -143,7 +159,7 @@ export function createParticleSystem(scene) {
   // tinted to the Zombie's non-red toy color and bright toy accents.
   function spawnPop(x, y, z, up = { x: 0, y: 1, z: 0 }, color = 0x8fd175, count = 8) {
     spawnRadialBurst(x, y, z, up, {
-      count,
+      count: scaledCount(count),
       angleJitter: () => (Math.random() - 0.5) * 0.5,
       outMin: 3.2,
       outRange: 3.8,
@@ -161,7 +177,7 @@ export function createParticleSystem(scene) {
 
   function spawnSparkle(x, y, z, up = { x: 0, y: 1, z: 0 }, color = 0xfbbf24, count = 6) {
     spawnRadialBurst(x, y, z, up, {
-      count,
+      count: scaledCount(count),
       angleJitter: () => Math.random() * 0.4,
       outMin: 1.6,
       outRange: 1.8,
@@ -207,7 +223,7 @@ export function createParticleSystem(scene) {
       p.ry += dt * (p.spin * 1.2);
     }
 
-    const count = Math.min(particles.length, MAX_PARTICLES);
+    const count = Math.min(particles.length, maxParticles);
     for (let i = 0; i < count; i++) {
       const p = particles[i];
       const ratio = Math.max(0.08, p.life / p.maxLife);
@@ -232,6 +248,7 @@ export function createParticleSystem(scene) {
     spawnSparkle,
     spawnConfetti,
     update,
+    setParticleScale,
     getActiveCount: () => particles.length,
   };
 }

@@ -6,14 +6,29 @@ import { greatCircleDistance } from '../game/sphere.js';
 import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS, terrainSurfacePoint } from '../game/terrain.js';
 import { PARKED_CAR_INPUT } from '../input/inputManager.js';
 import { findCarWheels, updateCarVisuals } from './animations.js';
-import { darkenMaterial, repairMaterials } from './materials.js';
+import { applyHeroCarClearcoat, darkenMaterial, repairMaterials } from './materials.js';
 import { orientOnTerrain } from './surfaceMath.js';
 
 export function createCarRenderer({ scene, registerAssetConsumer, particles, getState }) {
   const carModelCache = new Map(); // asset name -> { scene, scale }
-  const carMeshEntries = new Map(); // car.id -> { group, tiltGroup, wheels, assetName, wreckedStyled }
+  const carMeshEntries = new Map(); // car.id -> { group, tiltGroup, wheels, assetName, wreckedStyled, clearcoatApplied }
   const carsGroup = new THREE.Group();
   scene.add(carsGroup);
+  let clearcoatAllowed = false;
+
+  function setQualityProfile(profile) {
+    clearcoatAllowed = Boolean(profile?.clearcoat);
+    const state = getState();
+    for (const c of state.cars) {
+      const entry = carMeshEntries.get(c.id);
+      if (!entry) continue;
+      const wantClearcoat = clearcoatAllowed && c === state.activeCar && !c.wrecked;
+      if (entry.clearcoatApplied !== wantClearcoat) {
+        applyHeroCarClearcoat(entry.tiltGroup, wantClearcoat);
+        entry.clearcoatApplied = wantClearcoat;
+      }
+    }
+  }
 
   function clearCarMeshes() {
     for (const entry of carMeshEntries.values()) {
@@ -51,8 +66,14 @@ export function createCarRenderer({ scene, registerAssetConsumer, particles, get
       wheels: findCarWheels(body),
       assetName,
       wreckedStyled: false,
+      clearcoatApplied: false,
     };
-    if (carState.wrecked) applyWreckVisual(entry);
+    if (carState.wrecked) {
+      applyWreckVisual(entry);
+    } else if (clearcoatAllowed && carState === getState().activeCar) {
+      applyHeroCarClearcoat(entry.tiltGroup, true);
+      entry.clearcoatApplied = true;
+    }
     return entry;
   }
 
@@ -87,7 +108,13 @@ export function createCarRenderer({ scene, registerAssetConsumer, particles, get
         }
         continue;
       }
-      const isActive = state.driving && c === state.activeCar;
+      const isHero = c === state.activeCar;
+      const wantClearcoat = clearcoatAllowed && isHero;
+      if (entry.clearcoatApplied !== wantClearcoat) {
+        applyHeroCarClearcoat(entry.tiltGroup, wantClearcoat);
+        entry.clearcoatApplied = wantClearcoat;
+      }
+      const isActive = state.driving && isHero;
       updateCarVisuals(
         entry.tiltGroup,
         entry.wheels,
@@ -124,5 +151,6 @@ export function createCarRenderer({ scene, registerAssetConsumer, particles, get
     syncCarMeshes,
     applyWreckVisual,
     updateCarVisualsFrame,
+    setQualityProfile,
   };
 }
