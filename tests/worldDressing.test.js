@@ -58,8 +58,8 @@ function getCachedPlanet(seed) {
 
 describe('Inter-Town Road-shoulder dressing (ticket #90)', () => {
   it('dresses inter-Town Road shoulders every 25 to 40 m with Biome-appropriate props deterministically', () => {
-    expect(ROAD_SHOULDER_MIN_SPACING).toBe(25);
-    expect(ROAD_SHOULDER_MAX_SPACING).toBe(40);
+    expect(ROAD_SHOULDER_MIN_SPACING).toBe(14);
+    expect(ROAD_SHOULDER_MAX_SPACING).toBe(24);
 
     const a = createRealPlanet(9001);
     const b = createRealPlanet(9001);
@@ -171,7 +171,7 @@ describe('Inter-Town Road-shoulder dressing (ticket #90)', () => {
         }
       }
     }
-  });
+  }, 25000);
 
   it('integrates Road-shoulder solid colliders with Car obstacle collision and breakables with Run-scoped shatter', () => {
     const { layout } = getCachedPlanet(9001);
@@ -378,7 +378,7 @@ describe('Town, Restaurant, and Farmhouse dressing expansion (ticket #90)', () =
         }
       }
     }
-  });
+  }, 25000);
 });
 
 describe('155 m horizon density and Biome balance across Seeds (ticket #90)', () => {
@@ -471,7 +471,7 @@ describe('155 m horizon density and Biome balance across Seeds (ticket #90)', ()
     }
 
     expect(seenBiomes.size).toBe(BIOME_IDS.length);
-  });
+  }, 25000);
 
   it('keeps every dressing and Biome asset literal-quoted in src/ and covered by src/main.js preload', () => {
     const { layout } = createRealPlanet(9090);

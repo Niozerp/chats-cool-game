@@ -22,9 +22,9 @@ import {
 import { overlapsYardFootprint } from './yard.js';
 
 /** Minimum target props per open 130x130 m chunk (ADR-0006). */
-export const CHUNK_PROP_MIN = 25;
+export const CHUNK_PROP_MIN = 85;
 /** Maximum target props per open 130x130 m chunk (ADR-0006). */
-export const CHUNK_PROP_MAX = 55;
+export const CHUNK_PROP_MAX = 155;
 /** Minimum center-to-center distance (meters) between any two solid obstacles. */
 export const SOLID_MIN_CENTER_SPACING = 7.0;
 /** Minimum collider edge-to-edge gap (meters) between any two solid obstacles (3.6 m Car weave gap). */
@@ -35,7 +35,7 @@ const CHUNK_PROPS_SEED_SALT = 0x2f6e2b1d;
 // dividing edge inset by 0.84 guarantees perpendicular edge distance even at face corners.
 const CUBE_CORNER_SIN_GUARD = 0.84;
 const SOLID_EDGE_SAFETY_BUFFER = 0.5;
-const MAX_SOLID_PROP_RADIUS = 3.0;
+const MAX_BUILDINGS_PER_CHUNK = 3;
 
 const FARMLAND_ORCHARD_ASSETS = [
   'tree_oak',
@@ -92,27 +92,39 @@ export function computeChunkBounds(id, radius = PLANET_RADIUS) {
   return { center, minSpanU, minSpanV, boundingRadius };
 }
 
+function isLargeBuildingAsset(asset) {
+  return asset.startsWith('building-');
+}
+
 function classifySolidAsset(asset) {
+  // Real GLB half-diagonals: suburban building-type-a..t up to 9.46 m,
+  // industrial building-a..t up to 8.57 m. Use true footprint radii so
+  // buildings never overhang Roads or overlap neighboring obstacles.
+  if (asset.startsWith('building-type-')) {
+    return { kind: 'structure', baseRadius: 7.6, scaleMin: 0.92, scaleMax: 1.02 };
+  }
+  if (asset.startsWith('building-')) {
+    return { kind: 'structure', baseRadius: 6.6, scaleMin: 0.92, scaleMax: 1.02 };
+  }
   if (
-    asset.startsWith('building-') ||
     asset.startsWith('pitsGarage') ||
     asset === 'pitsOffice' ||
     asset === 'water-tower' ||
-    asset === 'windmill-low'
+    asset === 'windmill-low' ||
+    asset.startsWith('chimney-')
   ) {
-    return { kind: 'structure', baseRadius: 2.8, scaleMin: 0.95, scaleMax: 1.05 };
+    return { kind: 'structure', baseRadius: 3.6, scaleMin: 0.94, scaleMax: 1.05 };
   }
   if (
     asset.startsWith('shipping-container') ||
     asset.startsWith('detail-tank') ||
-    asset.startsWith('chimney-') ||
     asset.startsWith('billboard') ||
     asset.startsWith('bannerTower') ||
     asset.startsWith('solar-panel') ||
     asset.startsWith('tent_') ||
     asset === 'radarEquipment'
   ) {
-    return { kind: 'structure', baseRadius: 1.9, scaleMin: 0.92, scaleMax: 1.08 };
+    return { kind: 'structure', baseRadius: 2.2, scaleMin: 0.92, scaleMax: 1.08 };
   }
   if (
     asset.startsWith('fence') ||
@@ -575,45 +587,84 @@ export function generateChunkProps(seed, chunkId, layout = null, terrain = null)
   const solidProps = [];
   const breakableProps = [];
   const clutterProps = [];
+  let placedBuildings = 0;
 
-  const solidRequiredEdge =
-    Math.max(SOLID_MIN_CENTER_SPACING * 0.5, MAX_SOLID_PROP_RADIUS + SOLID_MIN_EDGE_GAP * 0.5) +
-    SOLID_EDGE_SAFETY_BUFFER;
-  const solidInsetU = Math.min(0.42, solidRequiredEdge / (minSpanU * CUBE_CORNER_SIN_GUARD));
-  const solidInsetV = Math.min(0.42, solidRequiredEdge / (minSpanV * CUBE_CORNER_SIN_GUARD));
+  // Per-prop chunk-border inset guarantees cross-chunk edge gap >= SOLID_MIN_EDGE_GAP
+  // for any pair of props (dA + dB >= rA + rB + SOLID_MIN_EDGE_GAP) without forcing
+  // small trees away from chunk borders because of large building radii.
+  const solidInsetForRadius = (propRadius) => {
+    const req =
+      Math.max(SOLID_MIN_CENTER_SPACING * 0.5, propRadius + SOLID_MIN_EDGE_GAP * 0.5) +
+      SOLID_EDGE_SAFETY_BUFFER;
+    return {
+      u: Math.min(0.42, req / (minSpanU * CUBE_CORNER_SIN_GUARD)),
+      v: Math.min(0.42, req / (minSpanV * CUBE_CORNER_SIN_GUARD)),
+    };
+  };
+  const farmlandRowInset = solidInsetForRadius(1.6);
   // Inset breakable cluster anchors so 2.4 m cluster satellites stay strictly inside the chunk.
   const brkInsetU = Math.min(0.18, 4.2 / minSpanU);
   const brkInsetV = Math.min(0.18, 4.2 / minSpanV);
 
   const placeProp = (tier, tierIndex) => {
-    const maxAttempts = tier === 'solid' ? 14 : 10;
+    const maxAttempts = tier === 'solid' ? 22 : 12;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       let tu = rand();
       let tv = rand();
-      if (tier === 'solid') {
-        tu = solidInsetU + tu * (1 - 2 * solidInsetU);
-        tv = solidInsetV + tv * (1 - 2 * solidInsetV);
-      } else if (tier === 'breakable') {
+      if (tier === 'breakable') {
         tu = brkInsetU + tu * (1 - 2 * brkInsetU);
         tv = brkInsetV + tv * (1 - 2 * brkInsetV);
       }
 
-      const pos = chunkPointAt(chunkId, tu, tv, CHUNKS_PER_FACE);
-      const biome = sampleBiome(normalizedSeed, pos).primary;
-      const catalog = BIOME_ASSETS[biome];
+      const probePos = chunkPointAt(chunkId, tu, tv, CHUNKS_PER_FACE);
+      const probeBiome = sampleBiome(normalizedSeed, probePos).primary;
+      const catalog = BIOME_ASSETS[probeBiome];
 
       let asset;
       let kind;
       let scale;
       let propRadius;
       let tint = null;
+      let pos = probePos;
+      let biome = probeBiome;
 
       if (tier === 'solid') {
-        asset = catalog.solid[Math.floor(rand() * catalog.solid.length)];
-        const cls = classifySolidAsset(asset);
+        const pickSolidPool = (cat) => {
+          if (placedBuildings >= MAX_BUILDINGS_PER_CHUNK) {
+            const nonBuildings = cat.solid.filter((a) => !isLargeBuildingAsset(a));
+            if (nonBuildings.length > 0) return nonBuildings;
+          }
+          return cat.solid;
+        };
+        const pool = pickSolidPool(catalog);
+        asset = pool[Math.floor(rand() * pool.length)];
+        let cls = classifySolidAsset(asset);
         kind = cls.kind;
         scale = cls.scaleMin + rand() * (cls.scaleMax - cls.scaleMin);
         propRadius = cls.baseRadius * scale;
+        const inset = solidInsetForRadius(propRadius);
+        const clampedU = inset.u + tu * (1 - 2 * inset.u);
+        const clampedV = inset.v + tv * (1 - 2 * inset.v);
+        pos = chunkPointAt(chunkId, clampedU, clampedV, CHUNKS_PER_FACE);
+        biome = sampleBiome(normalizedSeed, pos).primary;
+        if (biome !== probeBiome) {
+          // Clamping crossed a Biome boundary; re-pick from the destination Biome's catalog.
+          const destPool = pickSolidPool(BIOME_ASSETS[biome]);
+          asset = destPool[Math.floor(rand() * destPool.length)];
+          cls = classifySolidAsset(asset);
+          kind = cls.kind;
+          scale = cls.scaleMin + rand() * (cls.scaleMax - cls.scaleMin);
+          propRadius = cls.baseRadius * scale;
+          const destInset = solidInsetForRadius(propRadius);
+          if (
+            clampedU < destInset.u ||
+            clampedU > 1 - destInset.u ||
+            clampedV < destInset.v ||
+            clampedV > 1 - destInset.v
+          ) {
+            continue;
+          }
+        }
       } else if (tier === 'breakable') {
         asset = catalog.breakables[Math.floor(rand() * catalog.breakables.length)];
         const spec = BREAKABLE_PROP_SPECS[asset];
@@ -632,6 +683,10 @@ export function generateChunkProps(seed, chunkId, layout = null, terrain = null)
       if (!isCandidateClearOfLayout(pos, propRadius, tier, ctx, radius)) continue;
       if (!isClearOfProps(pos, propRadius, tier, solidProps, breakableProps, clutterProps, radius)) {
         continue;
+      }
+
+      if (tier === 'solid' && isLargeBuildingAsset(asset)) {
+        placedBuildings++;
       }
 
       return makeChunkProp({
@@ -722,8 +777,8 @@ export function generateChunkProps(seed, chunkId, layout = null, terrain = null)
       useOrchard ? FARMLAND_ORCHARD_ASSETS : FARMLAND_FENCE_ASSETS,
       useOrchard ? 8.4 : 7.6,
       rowLen,
-      solidInsetU,
-      solidInsetV,
+      farmlandRowInset.u,
+      farmlandRowInset.v,
     );
   }
 

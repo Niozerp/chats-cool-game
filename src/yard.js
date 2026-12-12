@@ -3,6 +3,7 @@
 
 import {
   PLANET_RADIUS,
+  dot,
   localFrame,
   advanceOnSphere,
   rotateInTangentPlane,
@@ -207,6 +208,7 @@ export function toYardLocal(yard, pos, radius = PLANET_RADIUS) {
  * Return true when `pos` lies inside the fenced Yard rectangle.
  */
 export function isInsideYard(yard, pos, radius = PLANET_RADIUS) {
+  if (dot(pos, yard.center) <= 0) return false;
   const { lx, lz } = toYardLocal(yard, pos, radius);
   return Math.abs(lx) < yard.halfWidth && Math.abs(lz) < yard.halfDepth;
 }
@@ -215,6 +217,7 @@ export function isInsideYard(yard, pos, radius = PLANET_RADIUS) {
  * Return true when `pos` overlaps the fenced Yard or house footprint within `margin` meters.
  */
 export function overlapsYardFootprint(yard, pos, margin = 5, radius = PLANET_RADIUS) {
+  if (dot(pos, yard.center) <= 0) return false;
   if (greatCircleDistance(pos, yard.housePos, radius) < 15) return true;
   const { lx, lz } = toYardLocal(yard, pos, radius);
   return (

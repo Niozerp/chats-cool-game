@@ -4,6 +4,6 @@ The Planet's 28.27 km² surface cannot be densely populated with a single pre-ge
 
 ## Consequences
 
-- The same Seed still reproduces the exact same Planet everywhere (ADR-0002), while supporting 25 to 55 instanced props per chunk across 5 seeded Biomes without startup stalls.
+- The same Seed still reproduces the exact same Planet everywhere (ADR-0002), while supporting 85 to 155 instanced props per chunk across 5 seeded Biomes without startup stalls.
 - Solid collision queries (`querySolidObstacles`) and breakable checks inspect only the active chunks around the Car or Zombies, keeping frame times within Mobile-first budgets.
 - Breakable prop destruction tracks cleared prop IDs in a Run-scoped Set so destroyed crates, cones, and barriers stay broken when a chunk streams out and back in.
