@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orbit Eats — Look-Dev Prototype (Throwaway #109)</title>
+  <style>
+    :root {
+      --navy: rgba(14, 21, 38, 0.84);
+      --navy-solid: #11192e;
+      --border: rgba(255, 255, 255, 0.16);
+      --amber: #ffb830;
+      --coral: #ff5c5c;
+      --mint: #38e08c;
+      --text: #f4f7ff;
+      --muted: #9aa8c7;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0d1426;
+      color: var(--text);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    }
+    #canvas-host {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    /* Top-left title & telemetry pill */
+    #hud-top {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .badge-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .title-pill {
+      background: var(--navy);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      border-radius: 12px;
+      padding: 8px 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+    .title-pill strong {
+      font-size: 14px;
+      letter-spacing: 0.02em;
+      color: var(--amber);
+    }
+    .proto-tag {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      background: rgba(255, 92, 92, 0.2);
+      color: #ff9c9c;
+      border: 1px solid rgba(255, 92, 92, 0.45);
+      border-radius: 999px;
+      padding: 2px 7px;
+    }
+    #telemetry {
+      background: var(--navy);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font: 600 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #d7e2ff;
+      max-width: 460px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+    }
+    #telemetry .k { color: var(--muted); }
+    #telemetry .v { color: #ffffff; }
+    #telemetry .accent { color: var(--mint); }
+
+    /* Right collapsible look-dev panel */
+    #panel {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 10;
+      width: 278px;
+      max-height: calc(100vh - 92px);
+      overflow-y: auto;
+      background: var(--navy);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    #panel.collapsed {
+      width: auto;
+      padding: 8px 10px;
+    }
+    #panel.collapsed .panel-body {
+      display: none;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .panel-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .group {
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+      padding-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .group-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    .btn-row {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    button {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font: 700 11px/1.1 inherit;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    button:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+    button.active {
+      background: var(--amber);
+      color: #101626;
+      border-color: var(--amber);
+    }
+    button.active-mint {
+      background: var(--mint);
+      color: #0b1a14;
+      border-color: var(--mint);
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      gap: 8px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--amber);
+      cursor: pointer;
+    }
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .slider-row header {
+      display: flex;
+      justify-content: space-between;
+    }
+    .slider-row strong { color: var(--text); }
+
+    /* Floating bottom bar for fast Tier & Phase switching */
+    #bottom-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: calc(100vw - 24px);
+      background: var(--navy);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      border-radius: 14px;
+      padding: 8px 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    .bar-section {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .bar-title {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+    .divider {
+      width: 1px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+    #loading-banner {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      background: var(--navy-solid);
+      border: 1px solid var(--amber);
+      border-radius: 12px;
+      padding: 12px 18px;
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--amber);
+    }
+    #loading-banner[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div id="canvas-host"></div>
+  <div id="loading-banner">Loading Kenney GLB look-dev scene…</div>
+
+  <div id="hud-top">
+    <div class="badge-row">
+      <div class="title-pill">
+        <strong>ORBIT EATS</strong>
+        <span class="proto-tag">Look-Dev Prototype #109</span>
+      </div>
+    </div>
+    <div id="telemetry">Initializing renderer…</div>
+  </div>
+
+  <aside id="panel">
+    <div class="panel-head">
+      <h2>Look-Dev Controls</h2>
+      <button id="btn-collapse" type="button">Hide</button>
+    </div>
+    <div class="panel-body">
+      <div class="group">
+        <div class="group-label"><span>Camera Presets</span></div>
+        <div class="btn-row" id="cam-buttons">
+          <button type="button" data-cam="hero" class="active">Hero Car</button>
+          <button type="button" data-cam="follow">Follow Cam</button>
+          <button type="button" data-cam="vertical">Vertical 3-Story</button>
+          <button type="button" data-cam="swarm">Swarm Rim</button>
+          <button type="button" data-cam="town">Town &amp; Dusk</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-label"><span>Skybox (Kenney Space)</span></div>
+        <div class="btn-row" id="sky-buttons">
+          <button type="button" data-sky="auto" class="active">Auto</button>
+          <button type="button" data-sky="day">Day</button>
+          <button type="button" data-sky="band">Band</button>
+          <button type="button" data-sky="nebula">Nebula</button>
+          <button type="button" data-sky="galaxy">Galaxy</button>
+          <button type="button" data-sky="dark">Dark</button>
+          <button type="button" data-sky="shader">Shader</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-label"><span>Tone Mapping (A/B)</span></div>
+        <div class="btn-row" id="tm-buttons">
+          <button type="button" data-tm="neutral" class="active">Neutral</button>
+          <button type="button" data-tm="aces">ACES (Old)</button>
+          <button type="button" data-tm="agx">AgX</button>
+        </div>
+        <div class="slider-row">
+          <header><span>Exposure</span><strong id="val-exposure">1.10</strong></header>
+          <input id="sl-exposure" type="range" min="0.7" max="1.5" step="0.02" value="1.10" />
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-label"><span>Materials &amp; Fresnel Rim</span></div>
+        <div class="toggle-row">
+          <span>Class-tuned PBR Roughness</span>
+          <button id="btn-pbr" type="button" class="active-mint">Tuned</button>
+        </div>
+        <div class="slider-row">
+          <header><span>Fresnel Rim Strength</span><strong id="val-rim">0.45</strong></header>
+          <input id="sl-rim" type="range" min="0" max="1.0" step="0.05" value="0.45" />
+        </div>
+        <div class="toggle-row">
+          <span>Hero Car Clearcoat (Ultra)</span>
+          <button id="btn-clearcoat" type="button">Off</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-label"><span>Post-Processing (High/Ultra)</span></div>
+        <div class="slider-row">
+          <header><span>Bloom Strength</span><strong id="val-bloom">0.36</strong></header>
+          <input id="sl-bloom" type="range" min="0" max="1.2" step="0.02" value="0.36" />
+        </div>
+        <div class="slider-row">
+          <header><span>Bloom Threshold</span><strong id="val-threshold">0.92</strong></header>
+          <input id="sl-threshold" type="range" min="0.4" max="1.4" step="0.02" value="0.92" />
+        </div>
+        <div class="toggle-row">
+          <span>GTAO Ambient Occlusion (Ultra)</span>
+          <button id="btn-gtao" type="button">Off</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-label"><span>5-Phase Lighting Cycle</span></div>
+        <div class="toggle-row">
+          <span>Auto-Cycle Time</span>
+          <button id="btn-cycle" type="button">Paused</button>
+        </div>
+        <div class="toggle-row">
+          <span>Scene Animations</span>
+          <button id="btn-anim" type="button" class="active-mint">Playing</button>
+        </div>
+        <div class="slider-row">
+          <header><span>Cycle Scrub</span><strong id="val-time">Morning</strong></header>
+          <input id="sl-time" type="range" min="0" max="5" step="0.01" value="0" />
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <nav id="bottom-bar" aria-label="Quality Tier and Lighting Phase">
+    <div class="bar-section" id="tier-buttons">
+      <span class="bar-title">Tier</span>
+      <button type="button" data-tier="low">Low</button>
+      <button type="button" data-tier="medium">Medium</button>
+      <button type="button" data-tier="high" class="active">High</button>
+      <button type="button" data-tier="ultra">Ultra</button>
+    </div>
+    <div class="divider"></div>
+    <div class="bar-section" id="phase-buttons">
+      <span class="bar-title">Phase</span>
+      <button type="button" data-phase="0" class="active">Morning</button>
+      <button type="button" data-phase="1">Golden</button>
+      <button type="button" data-phase="2">Coral</button>
+      <button type="button" data-phase="3">Dusk</button>
+      <button type="button" data-phase="4">Dawn</button>
+    </div>
+  </nav>
+
+  <script type="module" src="/src/lookdev-prototype.js"></script>
+</body>
+</html>
