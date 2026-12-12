@@ -1,7 +1,27 @@
-// Semantic feedback router subscriber and per-frame vehicle telemetry adapter
-// keeping src/main.js thin and well under 400 lines (ADR-0009, ticket #127).
+// Semantic feedback router subscriber, per-frame vehicle telemetry adapter, and
+// adaptive music state router keeping src/main.js thin (ADR-0009, tickets #127, #128).
 
 import { isOnRoad } from '../game/planetGenerator.js';
+import { getMusicIntensitySignals } from '../game/runEvents.js';
+import { resolveMusicState } from './musicSequencer.js';
+
+/**
+ * Resolve the current 5-state adaptive soundtrack state from Run state and forward
+ * it to the sound engine's lookahead music sequencer.
+ */
+export function updateMusicFromState(sfx, state, screenOverride = null) {
+  if (!sfx?.setMusicState || !state) return null;
+  const signals = getMusicIntensitySignals(state.runEvents, state.zombieSwarm);
+  const nextState = resolveMusicState({
+    screen: screenOverride ?? state.menu?.screen ?? 'title',
+    driving: Boolean(state.driving),
+    isDinnerRushActive: signals.isDinnerRushActive,
+    hasActiveBoss: signals.hasActiveBoss,
+    inOvertime: signals.inOvertime,
+  });
+  sfx.setMusicState(nextState);
+  return nextState;
+}
 
 /**
  * Create the audio subscriber for `createFeedbackRouter` in `src/main.js`.
@@ -29,9 +49,13 @@ export function createAudioFeedbackSubscriber(sfx, state) {
     onCarCollision({ speed } = {}) {
       sfx.collision(speed);
     },
+    onCarEnterExit() {
+      updateMusicFromState(sfx, state);
+    },
     onCarWreck() {
       sfx.wreck();
       sfx.muteVehicle?.();
+      sfx.playStinger?.('wreck');
     },
     onHeartLoss() {
       sfx.heartLoss();
@@ -42,15 +66,25 @@ export function createAudioFeedbackSubscriber(sfx, state) {
     onCoinPickup() {
       sfx.coin();
     },
-    onDeliveryEvent({ event } = {}) {
-      if (event === 'pickup') sfx.pickup();
-      else sfx.delivery();
+    onDeliveryEvent({ event, hotStreak } = {}) {
+      if (event === 'pickup') {
+        sfx.pickup();
+      } else {
+        sfx.delivery();
+        if ((hotStreak ?? 0) >= 2) {
+          sfx.playStinger?.('hotStreak', { streak: hotStreak });
+        } else {
+          sfx.playStinger?.('deliveryComplete');
+        }
+      }
     },
     onLevelUp() {
       sfx.levelUp();
+      sfx.playStinger?.('levelUp');
     },
     onSynergyActivated() {
       (sfx.levelComplete ?? sfx.levelUp)?.();
+      sfx.playStinger?.('synergy');
     },
     onShopOpen() {
       sfx.gateOpen();
@@ -73,6 +107,10 @@ export function createAudioFeedbackSubscriber(sfx, state) {
     },
     onDinnerRush({ active = true } = {}) {
       if (active) sfx.dinnerRush?.();
+      updateMusicFromState(sfx, state);
+    },
+    onBossSpawn() {
+      updateMusicFromState(sfx, state);
     },
     onBossSlam({ radius } = {}) {
       sfx.explosion?.(radius ?? 6);
@@ -80,12 +118,19 @@ export function createAudioFeedbackSubscriber(sfx, state) {
     onBossDefeated() {
       sfx.explosion?.(8);
       sfx.shiftComplete?.();
+      sfx.playStinger?.('bossDefeated');
+      updateMusicFromState(sfx, state);
     },
     onShiftComplete() {
       sfx.shiftComplete?.();
+      sfx.playStinger?.('shiftComplete');
     },
-    onScreenChange({ next } = {}) {
+    onScreenChange({ prev, next } = {}) {
       if (next !== 'playing') sfx.muteVehicle?.();
+      updateMusicFromState(sfx, state, next);
+      if (next === 'runOver' && prev !== 'runOver' && prev !== 'spendStars') {
+        sfx.playStinger?.('runOver');
+      }
     },
   };
 }

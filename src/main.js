@@ -8,6 +8,7 @@ import { createModelLoader } from './assets/modelLoader.js';
 import { createSoundEngine } from './audio/audio.js';
 import {
   createAudioFeedbackSubscriber,
+  updateMusicFromState,
   updateVehicleAudioFromState,
 } from './audio/audioWiring.js';
 import { loadCheckpoint } from './game/checkpoint.js';
@@ -355,6 +356,7 @@ function frame(now) {
   combatRenderer.updatePlayerAndGunVisuals(state, frameCmd, elapsed);
   carRenderer.updateCarVisualsFrame(state, frameCmd, elapsed);
   updateVehicleAudioFromState(sfx, state, frameCmd);
+  updateMusicFromState(sfx, state);
   particles.update(elapsed);
 
   const { focus, camAltitude } = cameraRig.updateCamera(state, activeBackend, elapsed);
