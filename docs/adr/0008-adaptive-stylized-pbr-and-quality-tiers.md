@@ -1,0 +1,17 @@
+# Adaptive 4-tier stylized PBR rendering and gameplay-parity invariant
+
+Orbit Eats needs a punchy Saturday-morning toy-box look on desktop GPUs while holding a steady frame rate on 2021 mid-range mobile GPUs (Adreno 619/620, Mali-G57/G68, Apple A13/A14) with 150 active Zombies. We decided to build an adaptive 4-tier stylized PBR pipeline (`Low`, `Medium`, `High`, `Ultra` plus `Auto` with cold-start capability detection and rolling `p90` frame-time step-down) using `THREE.NeutralToneMapping`, class-tuned satin/matte roughness, a zero-pass view-space Fresnel rim hook, a single texel-snapped `THREE.PCFShadowMap` directional shadow map, a 5-phase atmospheric lighting cycle backed by Kenney CC0 Skyboxes Space + lazy PMREM IBL, and direct forward rendering on Low/Medium with `EffectComposer` post-processing unlocked only on High/Ultra.
+
+## Considered Options
+
+- `MeshToonMaterial` with `OutlineEffect` or `OutlinePass`: rejected. `MeshToonMaterial` ignores `scene.environment` PMREM IBL and flattens shaded faces; `OutlineEffect` omits `instanceMatrix` (broken on `InstancedMesh`) and doubles draw calls; `OutlinePass` allocates 7 render targets with 2 scene re-renders and merges entire instanced swarms into one silhouette.
+- Run `EffectComposer` post-processing on all tiers including mobile: rejected. On mobile TBDR GPUs, default-framebuffer 4x MSAA resolves inline in on-chip tile memory (~500 MB/s at 1080p60), whereas offscreen MSAA render targets force `glBlitFramebuffer` external-RAM resolves (~3.9 GB/s), triggering thermal throttling.
+- Adopt `CSM.js` cascaded shadow maps or keep `PCFSoftShadowMap`: rejected. `PCFSoftShadowMap` was removed in Three.js r186; `CSM.js` hardcodes `_up = (0, 1, 0)` causing polar gimbal flips on the spherical Planet, multiplies shadow draw calls 2–3x, and clashes with custom `onBeforeCompile` hooks.
+- Depend on `WEBGL_debug_renderer_info` or `EXT_disjoint_timer_query_webgl2` for auto-quality: rejected. Browsers mask renderer strings for privacy (e.g., generic `"Apple GPU"`) and WebGL2 GPU timer queries are unavailable on Safari and restricted across browsers.
+
+## Consequences
+
+- **Strict gameplay-parity invariant:** quality tiers may only scale render path, DPR cap, shadows, shaders (Lambert vs PBR, Fresnel rim, Ultra hero Car clearcoat), post-processing (`UnrealBloomPass` on High/Ultra, `GTAOPass` on Ultra), particle budgets, and non-colliding clutter — never solid obstacles, collision radii, the 150-Zombie cap, physics, or gameplay-critical visual cues.
+- Mobile devices cold-start on `Medium` (`<= 160` draw calls, DPR `<= 1.5`, direct forward inline MSAA, 1024x1024 `PCFShadowMap`, Fresnel rim) or `Low` (`<= 100` draw calls, DPR `1.0`, `MeshLambertMaterial` on terrain/static, shadows off + contact blob decal); desktop starts on `High` (`<= 300` draw calls, `EffectComposer` `HalfFloatType` 4x MSAA, 2048x2048 shadows, subtle half-res bloom) and allows `Ultra` (`<= 450` draw calls, `+ GTAOPass` + optional hero Car clearcoat).
+- In `Auto` mode, a rolling 120-frame `p90` governor steps down one tier if sustained frame time exceeds `22 ms` and never steps up mid-Run, preventing shader recompilation or FBO reallocation hitches during play.
+- The 5-phase lighting cycle (`Morning`, `Golden Hour`, `Coral Sunset`, `Twilight Dusk`, `Dawn`) illuminates emissive Dusk headlights, streetlights, Restaurant awnings, and Customer porches so visibility stays high and Car physics remain unchanged.
