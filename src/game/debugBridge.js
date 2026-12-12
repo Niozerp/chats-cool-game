@@ -24,7 +24,13 @@ import { greatCircleDistance } from './sphere.js';
 import { formatHealthHud, isCarInWreckWarning } from './survival.js';
 import { sampleTerrainHeight } from './terrain.js';
 import { isInDropOffZone } from './yard.js';
-import { getActiveBomberFuses, getActiveSpitterTelegraphs, spawnZombie } from './zombies.js';
+import { formatBossHud, formatDinnerRushHud, getMusicIntensitySignals } from './runEvents.js';
+import {
+  getActiveBomberFuses,
+  getActiveBossTelegraphs,
+  getActiveSpitterTelegraphs,
+  spawnZombie,
+} from './zombies.js';
 
 export function installDebugBridge(
   target,
@@ -402,6 +408,37 @@ export function installDebugBridge(
     get bomberFuses() {
       return getActiveBomberFuses(state.zombieSwarm);
     },
+    get bossTelegraphs() {
+      return getActiveBossTelegraphs(state.zombieSwarm);
+    },
+    get runEvents() {
+      return state.runEvents ?? null;
+    },
+    get dinnerRush() {
+      return state.runEvents?.dinnerRush ?? null;
+    },
+    get dinnerRushHud() {
+      return formatDinnerRushHud(state.runEvents);
+    },
+    get overtime() {
+      return state.runEvents?.overtime ?? null;
+    },
+    get shiftComplete() {
+      return state.runEvents?.shiftComplete ?? null;
+    },
+    get musicIntensity() {
+      return getMusicIntensitySignals(state.runEvents, state.zombieSwarm);
+    },
+    get boss() {
+      return state.zombieSwarm?.zombies?.find((z) => z.type === 'boss' && z.health > 0) ?? null;
+    },
+    get bossHud() {
+      const pos = state.driving ? state.activeCar?.pos : state.player?.pos;
+      return formatBossHud(state.zombieSwarm, pos, state.planet?.radius);
+    },
+    spawnBoss: (opts) => sim.spawnBossNow?.(opts) ?? null,
+    cashOutShift: () => sim.cashOutShiftAction?.() ?? false,
+    enterOvertime: () => sim.enterOvertimeAction?.() ?? false,
     get chunkPropStream() {
       return state.chunkPropStream;
     },

@@ -1309,9 +1309,94 @@
     body:not([data-screen="playing"]) #controls-hint,
     body:not([data-screen="playing"]) #found-car-prompt,
     body:not([data-screen="playing"]) #found-gun-prompt,
+    body:not([data-screen="playing"]) #dinner-rush-banner,
+    body:not([data-screen="playing"]) #boss-hud,
     body:not([data-screen="playing"]) #mute-btn,
     body:not([data-screen="playing"]) #pause-btn {
       display: none !important;
+    }
+    #dinner-rush-banner {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: rgba(255, 87, 87, 0.92);
+      border: 2px solid #fbbf24;
+      color: #fff;
+      font: 800 14px/1.2 system-ui, sans-serif;
+      letter-spacing: 0.05em;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+      z-index: 28;
+      white-space: nowrap;
+    }
+    #dinner-rush-banner[data-mode="overtime"] {
+      background: rgba(14, 22, 38, 0.88);
+      border-color: #38e07b;
+      color: #fef3c7;
+    }
+    #dinner-rush-banner[hidden] { display: none; }
+    #boss-hud {
+      position: fixed;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(320px, calc(100vw - 48px));
+      padding: 6px 12px;
+      border-radius: 12px;
+      background: rgba(14, 22, 38, 0.88);
+      border: 2px solid #fbbf24;
+      color: #fef3c7;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+      z-index: 27;
+    }
+    #boss-hud[hidden] { display: none; }
+    .boss-hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font: 800 12px/1.2 system-ui, sans-serif;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+    #boss-hp-text {
+      font-variant-numeric: tabular-nums;
+      color: #fde047;
+    }
+    #boss-hp-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+    }
+    #boss-hp-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff5757, #fbbf24);
+      transition: width 80ms linear;
+    }
+    #shift-complete-stats {
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: rgba(14, 22, 38, 0.78);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fef3c7;
+      font: 700 15px/1.35 system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+      max-width: min(440px, 90vw);
+    }
+    .screen button.overtime-btn {
+      background: linear-gradient(135deg, #fbbf24, #ff5757);
+      border-color: rgba(255, 255, 255, 0.75);
+      color: #0e1626;
     }
     #found-car-prompt {
       position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%);
@@ -1440,6 +1525,11 @@
     <span id="level-text">0 / 100 XP</span>
   </div>
   <div id="gun-hud" aria-label="Equipped Gun"><span id="gun-label">GUN</span><span id="gun-name">Dart</span></div>
+  <div id="dinner-rush-banner" hidden role="status" aria-live="polite" data-mode="none"><span id="dinner-rush-text"></span></div>
+  <div id="boss-hud" hidden aria-label="Boss Zombie Health">
+    <div class="boss-hud-row"><span id="boss-name">BOSS ZOMBIE</span><span id="boss-hp-text">90 / 90</span></div>
+    <div id="boss-hp-track"><div id="boss-hp-fill"></div></div>
+  </div>
   <div id="found-car-prompt" hidden aria-live="polite"></div>
   <div id="found-gun-prompt" hidden aria-live="polite"></div>
   <div id="controls-hint"></div>
@@ -1611,8 +1701,18 @@
     <div id="shop-choices" class="shop-choices"></div>
     <button id="shop-close" type="button">Leave Shop</button>
   </div>
+  <div id="shift-complete-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="shift-complete-title">
+    <h1 id="shift-complete-title">Shift Complete!</h1>
+    <p id="shift-complete-subtitle" class="subtitle">10 Deliveries Completed! Bonus +5 ★ awarded.</p>
+    <div id="shift-complete-stats"></div>
+    <p class="subtitle">Cash out with your full victory haul, or push into escalating Overtime (+25% Zombie HP, +0.25x Delivery Cash every 2 min, Bosses every 3:00, +1 ★ per 2 Deliveries).</p>
+    <div class="run-over-actions">
+      <button id="shift-cash-out" type="button">Cash Out</button>
+      <button id="shift-enter-overtime" type="button" class="overtime-btn">Enter Overtime</button>
+    </div>
+  </div>
   <div id="run-over-screen" class="screen" hidden>
-    <h1>Run Over</h1>
+    <h1 id="run-over-title">Run Over</h1>
     <dl id="run-over-list" class="run-over-list"></dl>
     <div class="run-over-actions">
       <button id="spend-stars" type="button">Spend Stars</button>

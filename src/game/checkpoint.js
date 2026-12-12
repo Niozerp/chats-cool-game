@@ -6,6 +6,7 @@ import { mulberry32 } from './terrain.js';
 import { CAR_VARIANTS, createCarOnSphere } from './carModel.js';
 import { resolveGunId } from './shop.js';
 import { serializeFoundGunOverrides, sanitizeFoundGunOverrides } from './foundGuns.js';
+import { serializeRunEvents } from './runEvents.js';
 import {
   PICKUP_RADIUS,
   DELIVERY_FOODS,
@@ -52,6 +53,7 @@ export function createCheckpointSnapshot({
   shop = null,
   foundGuns = null,
   foundGunOverrides = null,
+  runEvents = null,
 }) {
   const cur = delivery?.current ?? null;
   return {
@@ -141,6 +143,7 @@ export function createCheckpointSnapshot({
     foundGunOverrides: foundGuns
       ? serializeFoundGunOverrides(foundGuns)
       : sanitizeFoundGunOverrides(foundGunOverrides),
+    runEvents: runEvents ? serializeRunEvents(runEvents) : null,
   };
 }
 
@@ -197,6 +200,11 @@ export function normalizeCheckpoint(data) {
     };
   }
   normalized.foundGunOverrides = sanitizeFoundGunOverrides(normalized.foundGunOverrides);
+  if (normalized.runEvents && typeof normalized.runEvents === 'object') {
+    normalized.runEvents = serializeRunEvents(normalized.runEvents);
+  } else {
+    normalized.runEvents = null;
+  }
   return normalized;
 }
 

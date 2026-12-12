@@ -22,6 +22,7 @@ import {
   ZOMBIE_ASSET,
   ZOMBIE_CAP,
   getActiveBomberFuses,
+  getActiveBossTelegraphs,
   getActiveSpitterTelegraphs,
 } from '../game/zombies.js';
 import { createCharacterAnimator } from './animations.js';
@@ -41,6 +42,7 @@ const MAX_CASH_CRATES_PER_ASSET = 96;
 const MAX_SPITTER_TELEGRAPHS = 32;
 const MAX_GOO_BLOBS = 32;
 const MAX_BOMBER_FUSES = 16;
+const MAX_BOSS_TELEGRAPHS = 4;
 /** HDR linear RGB multiplier for crisp white Zombie hit-flash over textured GLBs. */
 export const ZOMBIE_HIT_FLASH_RGB = 2.4;
 
@@ -151,10 +153,22 @@ export function emitZombieKillPop(particles, terrain, { zombie, pos, dir = null,
   });
   if (cfg.sparkCount > 0) {
     particles.spawnSparks(zpt.x, zpt.y, zpt.z, pos, {
-      color: zombie.type === 'brute' || zombie.type === 'boss' ? 0xc084fc : 0xfbbf24,
+      color: zombie.type === 'boss' ? 0xfbbf24 : zombie.type === 'brute' ? 0xc084fc : 0xfbbf24,
       count: cfg.sparkCount,
       speed: cfg.impulseSpeed,
       dir,
+      critical: true,
+    });
+  }
+  if (zombie.type === 'boss') {
+    // Celebratory Boss defeat confetti/gold explosion fanfare.
+    particles.spawnSparkle(zpt.x, zpt.y, zpt.z, pos, 0xfbbf24, 14, { gravity: -1.8, life: 0.75, critical: true });
+    particles.spawnDecalRing(zpt.x, zpt.y, zpt.z, pos, {
+      color: 0xfbbf24,
+      startRadius: 1.5,
+      endRadius: 8.5,
+      life: 0.55,
+      hdrScale: 1.8,
       critical: true,
     });
   }
@@ -374,7 +388,38 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   const bomberFuseRingMesh = new THREE.InstancedMesh(unitRingGeo, bomberRingMat, MAX_BOMBER_FUSES);
   const bomberFuseFillMesh = new THREE.InstancedMesh(unitFillGeo, bomberFillMat, MAX_BOMBER_FUSES);
 
-  for (const m of [spitterRingMesh, spitterFillMesh, bomberFuseRingMesh, bomberFuseFillMesh]) {
+  const bossRingMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xfbbf24).multiplyScalar(1.65),
+    transparent: true,
+    opacity: 0.94,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const bossFillMat = new THREE.MeshBasicMaterial({
+    color: 0xff5757,
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const bossTelegraphRingMesh = new THREE.InstancedMesh(unitRingGeo, bossRingMat, MAX_BOSS_TELEGRAPHS);
+  const bossTelegraphFillMesh = new THREE.InstancedMesh(unitFillGeo, bossFillMat, MAX_BOSS_TELEGRAPHS);
+
+  for (const m of [
+    spitterRingMesh,
+    spitterFillMesh,
+    bomberFuseRingMesh,
+    bomberFuseFillMesh,
+    bossTelegraphRingMesh,
+    bossTelegraphFillMesh,
+  ]) {
     m.castShadow = false;
     m.receiveShadow = false;
     m.frustumCulled = false;
@@ -695,6 +740,26 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     bomberFuseFillMesh.count = fuseCount;
     bomberFuseRingMesh.instanceMatrix.needsUpdate = true;
     bomberFuseFillMesh.instanceMatrix.needsUpdate = true;
+
+    // 5. Optional Boss Zombie 1.1 s ground slam & charge telegraph rings.
+    const bossRings = getActiveBossTelegraphs(state.zombieSwarm);
+    const bossRingCount = Math.min(bossRings.length, MAX_BOSS_TELEGRAPHS);
+    for (let i = 0; i < bossRingCount; i++) {
+      const ring = bossRings[i];
+      const frame = localFrame(ring.pos);
+      orientOnTerrain(_hazDummy, terrain, ring.pos, frame.forward, 0.18, false);
+      _hazDummy.scale.set(ring.radius, 1, ring.radius);
+      _hazDummy.updateMatrix();
+      bossTelegraphRingMesh.setMatrixAt(i, _hazDummy.matrix);
+      const fillR = ring.radius * (0.16 + 0.84 * ring.progress);
+      _hazDummy.scale.set(fillR, 1, fillR);
+      _hazDummy.updateMatrix();
+      bossTelegraphFillMesh.setMatrixAt(i, _hazDummy.matrix);
+    }
+    bossTelegraphRingMesh.count = bossRingCount;
+    bossTelegraphFillMesh.count = bossRingCount;
+    bossTelegraphRingMesh.instanceMatrix.needsUpdate = true;
+    bossTelegraphFillMesh.instanceMatrix.needsUpdate = true;
   }
 
   function updateCoinMesh(state, timeSec = 0) {

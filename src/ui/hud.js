@@ -20,7 +20,8 @@ import { formatGunHud } from '../game/shop.js';
 import { greatCircleDistance } from '../game/sphere.js';
 import { formatHealthHud } from '../game/survival.js';
 import { terrainSurfacePoint } from '../game/terrain.js';
-import { RADAR_RANGE, ZOMBIE_TYPES, computeRadarBlips } from '../game/zombies.js';
+import { formatBossHud, formatDinnerRushHud } from '../game/runEvents.js';
+import { RADAR_RANGE, computeRadarBlips, getZombieSpec } from '../game/zombies.js';
 import { resolveGunAimOnSphere } from '../input/aim.js';
 import { formatActionHint } from '../input/inputManager.js';
 import { getPrimaryKeyLabel } from '../input/keybindings.js';
@@ -138,6 +139,12 @@ export function createHud({ doc = document, win = globalThis } = {}) {
   const radarCanvasEl = doc.getElementById('radar-canvas');
   const radarCtx = radarCanvasEl ? radarCanvasEl.getContext('2d') : null;
   const actionEl = doc.getElementById('action');
+  const dinnerRushBannerEl = doc.getElementById('dinner-rush-banner');
+  const dinnerRushTextEl = doc.getElementById('dinner-rush-text');
+  const bossHudEl = doc.getElementById('boss-hud');
+  const bossNameEl = doc.getElementById('boss-name');
+  const bossHpFillEl = doc.getElementById('boss-hp-fill');
+  const bossHpTextEl = doc.getElementById('boss-hp-text');
   const foundCarPromptEl = doc.getElementById('found-car-prompt');
   const foundGunPromptEl = doc.getElementById('found-gun-prompt');
   const stickKnobEl = doc.getElementById('stick-knob');
@@ -204,14 +211,29 @@ export function createHud({ doc = document, win = globalThis } = {}) {
     radarCtx.lineTo(cx, cy + r);
     radarCtx.stroke();
     for (const b of blips) {
-      const spec = ZOMBIE_TYPES[b.type];
+      const spec = getZombieSpec(b.type);
       const bx = cx + b.nx * r;
       const by = cy + b.ny * r;
       const rad = spec?.radarRadius ?? 2.8;
       const shape = b.shape ?? spec?.radarShape ?? 'circle';
       radarCtx.fillStyle = b.color ?? spec?.radarColor ?? '#f87171';
       radarCtx.beginPath();
-      if (shape === 'triangle') {
+      if (shape === 'crown') {
+        // Distinct gold Boss crown silhouette drawn on top of ordinary threat blips.
+        radarCtx.moveTo(bx - rad * 1.05, by + rad * 0.72);
+        radarCtx.lineTo(bx - rad * 1.15, by - rad * 0.55);
+        radarCtx.lineTo(bx - rad * 0.42, by + rad * 0.05);
+        radarCtx.lineTo(bx, by - rad * 1.05);
+        radarCtx.lineTo(bx + rad * 0.42, by + rad * 0.05);
+        radarCtx.lineTo(bx + rad * 1.15, by - rad * 0.55);
+        radarCtx.lineTo(bx + rad * 1.05, by + rad * 0.72);
+        radarCtx.closePath();
+        radarCtx.fill();
+        radarCtx.strokeStyle = '#0e1626';
+        radarCtx.lineWidth = 1.4;
+        radarCtx.stroke();
+        continue;
+      } else if (shape === 'triangle') {
         radarCtx.moveTo(bx, by - rad * 1.15);
         radarCtx.lineTo(bx + rad, by + rad * 0.9);
         radarCtx.lineTo(bx - rad, by + rad * 0.9);
@@ -370,6 +392,21 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       }
     } else {
       latestCompass = null;
+    }
+    if (dinnerRushBannerEl) {
+      const rushHud = formatDinnerRushHud(state.runEvents);
+      dinnerRushBannerEl.hidden = !rushHud.visible;
+      dinnerRushBannerEl.dataset.mode = rushHud.mode;
+      if (dinnerRushTextEl) dinnerRushTextEl.textContent = rushHud.text;
+    }
+    if (bossHudEl) {
+      const bossHud = formatBossHud(state.zombieSwarm, activePos, state.planet.radius);
+      bossHudEl.hidden = !bossHud.visible;
+      if (bossHud.visible) {
+        if (bossNameEl) bossNameEl.textContent = bossHud.name;
+        if (bossHpFillEl) bossHpFillEl.style.width = `${Math.round(bossHud.fraction * 100)}%`;
+        if (bossHpTextEl) bossHpTextEl.textContent = bossHud.text;
+      }
     }
     latestRadarBlips = computeRadarBlips(activePos, state.viewForward, state.zombieSwarm.zombies, {
       range: RADAR_RANGE,

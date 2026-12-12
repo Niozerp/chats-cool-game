@@ -16,7 +16,12 @@ import {
 } from './sphere.js';
 import { mulberry32 } from './terrain.js';
 import { querySolidObstacles } from './survival.js';
-import { resolveCircleYardCollision, YARD_BROADPHASE_RADIUS } from './yard.js';
+import {
+  overlapsYardFootprint,
+  resolveBossYardExclusion,
+  resolveCircleYardCollision,
+  YARD_BROADPHASE_RADIUS,
+} from './yard.js';
 
 /** Logical asset name from Kenney's Animated Characters Survivors kit. */
 export const ZOMBIE_ASSET = 'zombie-a';
@@ -120,6 +125,39 @@ export const ZOMBIE_BODY_RADIUS = 0.45;
 export const ZOMBIE_PLAYER_MIN_DIST = 0.95;
 /** Minimum solid separation (meters) between a Zombie and a Car hull when not rammed. */
 export const ZOMBIE_CAR_MIN_DIST = 2.0;
+/** Optional Boss Zombie combat & clearance constants (ticket #125). */
+export const BOSS_BODY_RADIUS = ZOMBIE_BODY_RADIUS * 2.4;
+export const BOSS_SLAM_TRIGGER_RANGE = 6.5;
+export const BOSS_SLAM_TELEGRAPH_SECONDS = 1.1;
+export const BOSS_SLAM_RADIUS = 6.0;
+export const BOSS_SLAM_CAR_DAMAGE = 25;
+export const BOSS_SLAM_KNOCKBACK_SPEED = 9.0;
+export const BOSS_CHARGE_MIN_RANGE = 10;
+export const BOSS_CHARGE_MAX_RANGE = 22;
+export const BOSS_CHARGE_TELEGRAPH_SECONDS = 1.1;
+export const BOSS_CHARGE_DURATION = 0.9;
+export const BOSS_CHARGE_SPEED = 7.5;
+export const BOSS_CHARGE_HIT_RADIUS = 2.6;
+export const BOSS_CHARGE_CAR_DAMAGE = 20;
+export const BOSS_ATTACK_COOLDOWN_SECONDS = 2.6;
+export const BOSS_YARD_GATE_EXCLUSION_RADIUS = 7.0;
+export const BOSS_YARD_SPAWN_GATE_CLEARANCE = 18.0;
+export const BOSS_RESTAURANT_SPAWN_CLEARANCE = 16.0;
+
+/** Dedicated optional Boss Zombie archetype (kept outside ordinary 5-type swarm pool). */
+export const BOSS_ZOMBIE_SPEC = Object.freeze({
+  type: 'boss',
+  speed: 2.6,
+  baseHealth: 90,
+  rammable: false,
+  isBoss: true,
+  scale: 2.4,
+  tint: 0xfbbf24,
+  radarColor: '#fbbf24',
+  radarShape: 'crown',
+  radarRadius: 5.2,
+  introTime: Infinity,
+});
 
 const SWARM_SEED_SALT = 0x51f15e1d;
 
@@ -328,9 +366,24 @@ export function createZombieSwarm(seed = 1) {
  * @param {{ x: number, y: number, z: number }} pos
  * @param {{ forward?: { x: number, y: number, z: number }, healthScale?: number }} [opts]
  */
+/** Resolve spec for ordinary Zombie types or the optional Boss Zombie. */
+export function getZombieSpec(type) {
+  if (type === 'boss') return BOSS_ZOMBIE_SPEC;
+  return ZOMBIE_TYPES[type] ?? null;
+}
+
+/** Return true when a live optional Boss Zombie is currently on the Planet. */
+export function hasActiveBoss(swarm) {
+  const list = swarm?.zombies ?? [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && list[i].type === 'boss' && list[i].health > 0) return true;
+  }
+  return false;
+}
+
 export function spawnZombie(swarm, type, pos, opts = {}) {
   if (swarm.zombies.length >= ZOMBIE_CAP) return null;
-  const spec = ZOMBIE_TYPES[type];
+  const spec = getZombieSpec(type);
   if (!spec) throw new RangeError(`Unknown Zombie type: ${type}`);
   const healthScale = opts.healthScale ?? 1;
   const maxHealth = Math.max(1, Math.ceil(spec.baseHealth * healthScale));
@@ -344,6 +397,7 @@ export function spawnZombie(swarm, type, pos, opts = {}) {
     health: maxHealth,
     maxHealth,
     rammable: spec.rammable,
+    isBoss: Boolean(spec.isBoss),
     scale: spec.scale,
     tint: spec.tint,
     shamblePhase: swarm._rand() * Math.PI * 2,
@@ -354,6 +408,17 @@ export function spawnZombie(swarm, type, pos, opts = {}) {
       : {}),
     ...(spec.type === 'bomber'
       ? { fuseActive: false, fuseTimer: 0, fuseDuration: BOMBER_FUSE_SECONDS }
+      : {}),
+    ...(spec.type === 'boss'
+      ? {
+          bossState: 'chase',
+          bossTimer: 0,
+          bossAttackCooldown: 1.4,
+          bossNextAttack: 'slam',
+          bossSlamPos: null,
+          bossChargeDir: null,
+          bossChargeHitApplied: false,
+        }
       : {}),
   };
   swarm.zombies.push(zombie);
@@ -380,16 +445,26 @@ export function healthScaleForTime(runTime) {
   return Math.pow(2, runTime / HEALTH_SCALE_DOUBLE_SECONDS);
 }
 
-function pickZombieType(rand, runTime) {
+function pickZombieType(rand, runTime, dinnerRushActive = false) {
   const minutes = Math.max(0, (runTime - GRACE_PERIOD_SECONDS) / 60);
+  const eliteScale = dinnerRushActive ? 0.55 : 1;
   const bruteChance =
-    runTime >= BRUTE_INTRO_SECONDS ? Math.min(0.12, 0.05 + Math.max(0, (runTime - BRUTE_INTRO_SECONDS) / 60) * 0.02) : 0;
+    runTime >= BRUTE_INTRO_SECONDS
+      ? Math.min(0.12, 0.05 + Math.max(0, (runTime - BRUTE_INTRO_SECONDS) / 60) * 0.02) * eliteScale
+      : 0;
   const bomberChance =
-    runTime >= BOMBER_INTRO_SECONDS ? Math.min(0.13, 0.07 + Math.max(0, (runTime - BOMBER_INTRO_SECONDS) / 60) * 0.02) : 0;
+    runTime >= BOMBER_INTRO_SECONDS
+      ? Math.min(0.13, 0.07 + Math.max(0, (runTime - BOMBER_INTRO_SECONDS) / 60) * 0.02) * eliteScale
+      : 0;
   const spitterChance =
-    runTime >= SPITTER_INTRO_SECONDS ? Math.min(0.16, 0.09 + Math.max(0, (runTime - SPITTER_INTRO_SECONDS) / 60) * 0.02) : 0;
-  const runnerChance =
+    runTime >= SPITTER_INTRO_SECONDS
+      ? Math.min(0.16, 0.09 + Math.max(0, (runTime - SPITTER_INTRO_SECONDS) / 60) * 0.02) * eliteScale
+      : 0;
+  const baseRunnerChance =
     runTime >= RUNNER_INTRO_SECONDS ? Math.min(0.28, 0.16 + minutes * 0.025) : 0;
+  const runnerChance = dinnerRushActive
+    ? Math.min(0.42, baseRunnerChance + 0.12)
+    : baseRunnerChance;
   const r = rand();
   let acc = bruteChance;
   if (r < acc) return 'brute';
@@ -415,7 +490,8 @@ function makeRoomForCrowd(swarm, needed, anchorPos, radius) {
   const overflow = swarm.zombies.length + needed - ZOMBIE_CAP;
   if (overflow <= 0) return;
   const ranked = swarm.zombies
-    .map((z, idx) => ({ idx, dist: greatCircleDistance(anchorPos, z.pos, radius) }))
+    .map((z, idx) => ({ idx, isBoss: z.type === 'boss', dist: greatCircleDistance(anchorPos, z.pos, radius) }))
+    .filter((entry) => !entry.isBoss)
     .sort((a, b) => b.dist - a.dist)
     .slice(0, overflow)
     .map((entry) => entry.idx)
@@ -423,6 +499,71 @@ function makeRoomForCrowd(swarm, needed, anchorPos, radius) {
   for (const idx of ranked) {
     swarm.zombies.splice(idx, 1);
   }
+}
+
+function isBossSpawnPositionClear(pos, ctx, radius) {
+  const yards = ctx.yards ?? ctx.layout?.customers ?? ctx.customers ?? [];
+  for (let i = 0; i < yards.length; i++) {
+    const y = yards[i];
+    if (!y) continue;
+    if (y.center && typeof y.halfWidth === 'number' && overlapsYardFootprint(y, pos, 6, radius)) {
+      return false;
+    }
+    if (y.gatePos && greatCircleDistance(pos, y.gatePos, radius) < BOSS_YARD_SPAWN_GATE_CLEARANCE) {
+      return false;
+    }
+    if (y.doorPos && greatCircleDistance(pos, y.doorPos, radius) < BOSS_YARD_SPAWN_GATE_CLEARANCE) {
+      return false;
+    }
+  }
+  const towns = ctx.layout?.towns ?? [];
+  for (let i = 0; i < towns.length; i++) {
+    const rest = towns[i]?.restaurant;
+    if (rest?.pickupPos && greatCircleDistance(pos, rest.pickupPos, radius) < BOSS_RESTAURANT_SPAWN_CLEARANCE) {
+      return false;
+    }
+  }
+  if (ctx.layout || ctx.solidObstacles) {
+    const nearby = querySolidObstacles(pos, 16, ctx.layout ?? null, ctx.solidObstacles ?? null, radius);
+    for (let i = 0; i < nearby.length; i++) {
+      const obs = nearby[i];
+      if (greatCircleDistance(pos, obs.pos, radius) < obs.radius + BOSS_BODY_RADIUS + 2.0) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Spawn one optional Boss Zombie near the forward horizon, recycling 1 farthest
+ * ordinary Zombie if at ZOMBIE_CAP (150) and guaranteeing full clearance from
+ * Yards, Yard gates, Restaurant pickups, and solid obstacles (ticket #125).
+ */
+export function spawnBossZombie(swarm, ctx = {}) {
+  if (!swarm || hasActiveBoss(swarm)) return null;
+  const radius = ctx.radius ?? PLANET_RADIUS;
+  const focusPos = ctx.focusPos ?? ctx.carPos ?? ctx.playerPos ?? { x: 0, y: 1, z: 0 };
+  const travelForward = ctx.travelForward ?? localFrame(focusPos).forward;
+  const horizonDist = ctx.horizonDist ?? 110;
+  const healthScale =
+    healthScaleForTime(swarm.runTime) * Math.max(0.1, Number(ctx.healthScaleMultiplier) || 1);
+
+  let chosenPos = null;
+  // Try deterministic candidates near the forward horizon, widening arc if blocked.
+  for (let attempt = 0; attempt < 28; attempt++) {
+    const spread = attempt < 10 ? SPAWN_AHEAD_HALF_ANGLE * 0.55 : attempt < 20 ? Math.PI * 0.75 : Math.PI;
+    const angle = (swarm._rand() * 2 - 1) * spread;
+    const dist = horizonDist + 8 + swarm._rand() * 16;
+    const candidate = offsetOnSphere(focusPos, travelForward, angle, dist, radius);
+    if (isBossSpawnPositionClear(candidate, ctx, radius)) {
+      chosenPos = candidate;
+      break;
+    }
+  }
+  if (!chosenPos) return null;
+  makeRoomForCrowd(swarm, 1, focusPos, radius);
+  return spawnZombie(swarm, 'boss', chosenPos, { healthScale });
 }
 
 /**
@@ -453,7 +594,8 @@ export function seedCustomerCrowd(swarm, customer, opts = {}) {
   if (crowded && deliveryId != null) {
     swarm.seededCrowdedDeliveryIds?.add(deliveryId);
   }
-  const healthScale = healthScaleForTime(swarm.runTime);
+  const healthScale =
+    healthScaleForTime(swarm.runTime) * Math.max(0.1, Number(opts.healthScaleMultiplier) || 1);
   const eliteTypes = ZOMBIE_TYPES.spitter ? ['runner', 'spitter'] : ['runner'];
   const guaranteeElite = crowded && swarm.runTime >= CROWDED_YARD_ELITE_MIN_RUN_TIME;
   const spawned = [];
@@ -536,22 +678,27 @@ export function stepZombies(swarm, dt, ctx) {
             radius,
             crowded: isCrowdedTarget,
             deliveryId: isCrowdedTarget ? crowdedYard.deliveryId : null,
+            healthScaleMultiplier: ctx.healthScaleMultiplier,
           }),
         );
       }
     }
   }
 
+  const healthScaleMultiplier = Math.max(0.1, Number(ctx.healthScaleMultiplier) || 1);
+  const spawnRateMultiplier = Math.max(0, Number(ctx.spawnRateMultiplier ?? 1));
+  const dinnerRushActive = Boolean(ctx.dinnerRushActive);
+
   // Endless horizon-biased spawning after the grace period.
   // Walkers arrive in tight crowds; Runners and Brutes arrive individually.
-  const rate = spawnRateForTime(swarm.runTime);
+  const rate = spawnRateForTime(swarm.runTime) * spawnRateMultiplier;
   if (rate > 0 && swarm.zombies.length < ZOMBIE_CAP) {
     swarm.spawnBudget += rate * dt;
-    const healthScale = healthScaleForTime(swarm.runTime);
+    const healthScale = healthScaleForTime(swarm.runTime) * healthScaleMultiplier;
     while (swarm.spawnBudget >= 1 && swarm.zombies.length < ZOMBIE_CAP) {
       swarm.spawnBudget -= 1;
       const anchor = pickHorizonSpawnPos(focusPos, travelForward, horizonDist, swarm._rand, radius);
-      const type = pickZombieType(swarm._rand, swarm.runTime);
+      const type = pickZombieType(swarm._rand, swarm.runTime, dinnerRushActive);
       if (type === 'walker') {
         const crowdSize = WALKER_CROWD_MIN + Math.floor(swarm._rand() * (WALKER_CROWD_MAX - WALKER_CROWD_MIN + 1));
         for (let i = 0; i < crowdSize && swarm.zombies.length < ZOMBIE_CAP; i++) {
@@ -572,9 +719,12 @@ export function stepZombies(swarm, dt, ctx) {
   }
 
   if (!Array.isArray(swarm.gooProjectiles)) swarm.gooProjectiles = [];
+  const bossSlams = [];
+  const bossChargeHits = [];
   // Converge every live Zombie on the resolved target at its per-type speed,
   // or slide outward when under a Heart-hit pushback impulse. Spitters stop at
   // SPITTER_STOP_RANGE (14 m), telegraph for 0.85 s, then lob a goo arc.
+  // Optional Boss Zombies alternate telegraphed 1.1 s ground slams and short charges.
   for (const z of swarm.zombies) {
     if (z.pushback && z.pushback.time > 0) {
       const frac = z.pushback.time / Math.max(1e-6, z.pushback.duration);
@@ -658,6 +808,135 @@ export function stepZombies(swarm, dt, ctx) {
               z.spitTimer = SPITTER_TELEGRAPH_SECONDS;
               z.spitTargetPos = { x: targetPos.x, y: targetPos.y, z: targetPos.z };
             }
+          }
+        }
+      }
+    } else if (z.type === 'boss') {
+      z.bossAttackCooldown = Math.max(0, (z.bossAttackCooldown ?? 0) - dt);
+      const dist = greatCircleDistance(z.pos, targetPos, radius);
+      if (z.bossState === 'slamTelegraph') {
+        const aimDir = tangentDirection(z.pos, z.bossSlamPos ?? targetPos);
+        if (aimDir) z.forward = aimDir;
+        z.bossTimer = (z.bossTimer ?? 0) - dt;
+        if (z.bossTimer <= 0) {
+          const slamCenter = z.bossSlamPos ? { ...z.bossSlamPos } : { ...z.pos };
+          const carHit = Boolean(
+            ctx.driving &&
+              ctx.car &&
+              !ctx.car.wrecked &&
+              ctx.car.pos &&
+              greatCircleDistance(ctx.car.pos, slamCenter, radius) <= BOSS_SLAM_RADIUS,
+          );
+          const playerHit = Boolean(
+            !ctx.driving &&
+              ctx.playerPos &&
+              greatCircleDistance(ctx.playerPos, slamCenter, radius) <= BOSS_SLAM_RADIUS,
+          );
+          if (carHit && ctx.car) {
+            const carFrame = localFrame(ctx.car.pos, ctx.car.forward ?? null);
+            const knockDir =
+              tangentDirection(slamCenter, ctx.car.pos) ?? {
+                x: -carFrame.forward.x,
+                y: -carFrame.forward.y,
+                z: -carFrame.forward.z,
+              };
+            if (typeof ctx.car.vf === 'number') {
+              ctx.car.vf += dot(knockDir, carFrame.forward) * BOSS_SLAM_KNOCKBACK_SPEED;
+            }
+            if (typeof ctx.car.vl === 'number') {
+              ctx.car.vl -= dot(knockDir, carFrame.right) * BOSS_SLAM_KNOCKBACK_SPEED;
+            }
+          }
+          bossSlams.push({
+            zombieId: z.id,
+            pos: slamCenter,
+            radius: BOSS_SLAM_RADIUS,
+            carHit,
+            carDamage: carHit ? BOSS_SLAM_CAR_DAMAGE : 0,
+            playerHit,
+            attackerType: 'boss',
+          });
+          z.bossState = 'chase';
+          z.bossTimer = 0;
+          z.bossSlamPos = null;
+          z.bossAttackCooldown = BOSS_ATTACK_COOLDOWN_SECONDS;
+          z.bossNextAttack = 'charge';
+        }
+      } else if (z.bossState === 'chargeTelegraph') {
+        if (z.bossChargeDir) z.forward = localFrame(z.pos, z.bossChargeDir).forward;
+        z.bossTimer = (z.bossTimer ?? 0) - dt;
+        if (z.bossTimer <= 0) {
+          z.bossState = 'charging';
+          z.bossTimer = BOSS_CHARGE_DURATION;
+          z.bossChargeHitApplied = false;
+        }
+      } else if (z.bossState === 'charging') {
+        const dir = z.bossChargeDir ?? tangentDirection(z.pos, targetPos) ?? localFrame(z.pos, z.forward).forward;
+        const step = BOSS_CHARGE_SPEED * dt;
+        if (step > 1e-6 && dir) {
+          const moved = advanceOnSphere(
+            z.pos,
+            { x: dir.x * step, y: dir.y * step, z: dir.z * step },
+            [dir],
+            radius,
+          );
+          z.pos = moved.pos;
+          z.forward = moved.vectors[0];
+          z.bossChargeDir = moved.vectors[0];
+        }
+        if (!z.bossChargeHitApplied) {
+          const hitDist = greatCircleDistance(z.pos, targetPos, radius);
+          if (hitDist <= BOSS_CHARGE_HIT_RADIUS) {
+            z.bossChargeHitApplied = true;
+            bossChargeHits.push({
+              zombieId: z.id,
+              pos: { ...z.pos },
+              carHit: Boolean(ctx.driving && ctx.car && !ctx.car.wrecked),
+              carDamage: ctx.driving && ctx.car && !ctx.car.wrecked ? BOSS_CHARGE_CAR_DAMAGE : 0,
+              playerHit: Boolean(!ctx.driving && ctx.playerPos),
+              attackerType: 'boss',
+            });
+          }
+        }
+        z.bossTimer = (z.bossTimer ?? 0) - dt;
+        if (z.bossTimer <= 0) {
+          z.bossState = 'chase';
+          z.bossTimer = 0;
+          z.bossChargeDir = null;
+          z.bossAttackCooldown = BOSS_ATTACK_COOLDOWN_SECONDS;
+          z.bossNextAttack = 'slam';
+        }
+      } else {
+        if (z.bossAttackCooldown <= 0 && dist <= BOSS_SLAM_TRIGGER_RANGE) {
+          const aimDir = tangentDirection(z.pos, targetPos);
+          if (aimDir) z.forward = aimDir;
+          z.bossState = 'slamTelegraph';
+          z.bossTimer = BOSS_SLAM_TELEGRAPH_SECONDS;
+          z.bossSlamPos = { x: z.pos.x, y: z.pos.y, z: z.pos.z };
+        } else if (
+          z.bossAttackCooldown <= 0 &&
+          dist >= BOSS_CHARGE_MIN_RANGE &&
+          dist <= BOSS_CHARGE_MAX_RANGE
+        ) {
+          const lockDir = tangentDirection(z.pos, targetPos);
+          if (lockDir) {
+            z.forward = lockDir;
+            z.bossChargeDir = { ...lockDir };
+            z.bossState = 'chargeTelegraph';
+            z.bossTimer = BOSS_CHARGE_TELEGRAPH_SECONDS;
+          }
+        } else if (dist > 0.25) {
+          const dir = tangentDirection(z.pos, targetPos);
+          if (dir) {
+            const step = Math.min(dist, z.speed * dt);
+            const moved = advanceOnSphere(
+              z.pos,
+              { x: dir.x * step, y: dir.y * step, z: dir.z * step },
+              [dir],
+              radius,
+            );
+            z.pos = moved.pos;
+            z.forward = moved.vectors[0];
           }
         }
       }
@@ -875,7 +1154,18 @@ export function stepZombies(swarm, dt, ctx) {
     }
     if (nearbyYards.length > 0) {
       for (let i = 0; i < swarm.zombies.length; i++) {
-        resolveCircleYardCollision(swarm.zombies[i], nearbyYards, ZOMBIE_BODY_RADIUS, radius);
+        const z = swarm.zombies[i];
+        if (z.type === 'boss') {
+          resolveBossYardExclusion(
+            z,
+            nearbyYards,
+            BOSS_BODY_RADIUS,
+            BOSS_YARD_GATE_EXCLUSION_RADIUS,
+            radius,
+          );
+        } else {
+          resolveCircleYardCollision(z, nearbyYards, ZOMBIE_BODY_RADIUS, radius);
+        }
       }
     }
   }
@@ -936,7 +1226,52 @@ export function stepZombies(swarm, dt, ctx) {
     spitterCarHits,
     spitterPlayerHits,
     bomberDetonations,
+    bossSlams,
+    bossChargeHits,
   };
+}
+
+/**
+ * Return all active Boss ground-slam and charge telegraphs for ground-ring rendering.
+ * @param {ReturnType<typeof createZombieSwarm>} swarm
+ */
+export function getActiveBossTelegraphs(swarm) {
+  const rings = [];
+  if (!swarm) return rings;
+  const list = swarm.zombies ?? [];
+  for (let i = 0; i < list.length; i++) {
+    const z = list[i];
+    if (!z || z.type !== 'boss' || z.health <= 0) continue;
+    if (z.bossState === 'slamTelegraph' && z.bossSlamPos) {
+      const progress = Math.max(
+        0,
+        Math.min(1, 1 - (z.bossTimer ?? 0) / BOSS_SLAM_TELEGRAPH_SECONDS),
+      );
+      rings.push({
+        id: `boss-slam-${z.id}`,
+        zombieId: z.id,
+        kind: 'slam',
+        pos: z.bossSlamPos,
+        radius: BOSS_SLAM_RADIUS,
+        progress,
+      });
+    } else if (z.bossState === 'chargeTelegraph') {
+      const progress = Math.max(
+        0,
+        Math.min(1, 1 - (z.bossTimer ?? 0) / BOSS_CHARGE_TELEGRAPH_SECONDS),
+      );
+      rings.push({
+        id: `boss-charge-${z.id}`,
+        zombieId: z.id,
+        kind: 'charge',
+        pos: z.pos,
+        dir: z.bossChargeDir ?? z.forward,
+        radius: 2.4,
+        progress,
+      });
+    }
+  }
+  return rings;
 }
 
 /**
@@ -1081,21 +1416,25 @@ export function computeRadarBlips(originPos, viewForward, zombies, opts = {}) {
   if (!zombies || zombies.length === 0 || range <= 0) return [];
   const frame = localFrame(originPos, viewForward);
   const blips = [];
+  const bossBlips = [];
   for (const z of zombies) {
+    const isBoss = z.type === 'boss';
     const distance = greatCircleDistance(originPos, z.pos, radius);
-    if (distance > range) continue;
-    const frac = distance / range;
-    const spec = ZOMBIE_TYPES[z.type];
+    const maxDist = isBoss ? range * 2 : range;
+    if (distance > maxDist) continue;
+    const frac = Math.min(1, distance / range);
+    const spec = getZombieSpec(z.type);
     const shape = spec?.radarShape ?? 'circle';
     const color = spec?.radarColor ?? '#f87171';
     const dir = tangentDirection(originPos, z.pos);
+    const targetList = isBoss ? bossBlips : blips;
     if (!dir) {
-      blips.push({ id: z.id, type: z.type, shape, color, nx: 0, ny: 0, distance });
+      targetList.push({ id: z.id, type: z.type, shape, color, nx: 0, ny: 0, distance, isBoss });
       continue;
     }
     const rightDot = dot(dir, frame.right);
     const forwardDot = dot(dir, frame.forward);
-    blips.push({
+    targetList.push({
       id: z.id,
       type: z.type,
       shape,
@@ -1103,7 +1442,9 @@ export function computeRadarBlips(originPos, viewForward, zombies, opts = {}) {
       nx: rightDot * frac,
       ny: -forwardDot * frac,
       distance,
+      isBoss,
     });
   }
+  if (bossBlips.length > 0) blips.push(...bossBlips);
   return blips;
 }

@@ -12,6 +12,7 @@ import { createImportConfirmation } from './saveData.js';
 import { createCameraShake, createResetConfirmation, loadSettings } from './settings.js';
 import { createShopState } from './shop.js';
 import { localFrame, moveOnSphere } from './sphere.js';
+import { createRunEventsState } from './runEvents.js';
 import { createZombieSwarm } from './zombies.js';
 import { createMenuState } from '../ui/menus.js';
 
@@ -84,6 +85,7 @@ export function createRunState(options = {}) {
     shots: [],
     zombieSwarm,
     liveTargets: zombieSwarm.zombies,
+    runEvents: createRunEventsState(planet.seed),
     deliveryState: null,
     progression: createProgressionState(planet.seed),
     shopState: createShopState(planet.seed),

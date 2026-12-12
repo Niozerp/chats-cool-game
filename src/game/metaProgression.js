@@ -253,6 +253,8 @@ export function formatCauseOfDeath(cause) {
   if (cause === 'spitter') return 'Melted by a Spitter';
   if (cause === 'bomber') return 'Blasted by a Bomber';
   if (cause === 'brute') return 'Crushed by a Brute';
+  if (cause === 'boss') return 'Flattened by a Boss Zombie';
+  if (cause === 'shiftComplete') return 'Shift Complete — Cashed Out';
   if (cause === 'abandoned') return 'Run abandoned';
   if (typeof cause === 'string' && cause.trim().length > 0) return cause.trim();
   return 'Overrun by Zombies';
@@ -281,6 +283,10 @@ export function buildRunSummary(stats) {
     { key: 'starsEarned', label: 'Stars Earned', value: `★ ${starsEarned}` },
     { key: 'causeOfDeath', label: 'Cause of Death', value: causeOfDeath },
   ];
+  const victory = Boolean(stats?.victory || stats?.causeOfDeath === 'shiftComplete');
+  const shiftCompleted = Boolean(stats?.shiftCompleted || victory);
+  const bossesDefeated = Math.max(0, Math.floor(Number(stats?.bossesDefeated) || 0));
+  const overtimeTime = Math.max(0, Number(stats?.overtimeTime) || 0);
   return {
     deliveriesCompleted,
     distanceDriven,
@@ -289,6 +295,10 @@ export function buildRunSummary(stats) {
     driverLevel,
     starsEarned,
     causeOfDeath,
+    victory,
+    shiftCompleted,
+    bossesDefeated,
+    overtimeTime,
     items,
   };
 }

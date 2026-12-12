@@ -6,12 +6,14 @@ import {
   abandonRun,
   closeLevelUp,
   closeSettings,
+  closeShiftComplete,
   closeShop,
   closeSpendStars,
   endRun,
   leavePlay,
   openLevelUp,
   openSettings,
+  openShiftComplete,
   openShop,
   openSpendStars,
   pause,
@@ -122,11 +124,24 @@ import {
   resolveChainExplosions,
 } from './hazards.js';
 import {
+  cashOutShift,
+  createRunEventsState,
+  enterOvertime,
+  getRunEventModifiers,
+  markBossSpawned,
+  recordBossDefeated,
+  recordOvertimeDelivery,
+  restoreRunEvents,
+  stepRunEvents,
+} from './runEvents.js';
+import {
   BOMBER_BLAST_DAMAGE,
   BOMBER_BLAST_RADIUS,
   GUN_BASE_DAMAGE,
   applyGunHitsToZombies,
   createZombieSwarm,
+  hasActiveBoss,
+  spawnBossZombie,
   stepZombies,
 } from './zombies.js';
 
@@ -152,6 +167,12 @@ const FEEDBACK_EVENTS = [
   'onScreenChange',
   'onEquippedGunChange',
   'onPurchase',
+  'onDinnerRush',
+  'onBossSpawn',
+  'onBossDefeated',
+  'onBossSlam',
+  'onShiftComplete',
+  'onOvertimeWave',
   'onUiRefresh',
 ];
 
@@ -257,12 +278,20 @@ export function createSimulation({
   function finalizeRunSummary(causeOfDeath) {
     const delivered = state.deliveryState?.completedCount ?? 0;
     const starsEarned = state.deliveryState?.stars ?? 0;
+    const bossesDefeated = state.runEvents?.boss?.defeatedCount ?? 0;
+    const shiftCompleted = Boolean(state.runEvents?.shiftComplete?.triggered);
+    const overtimeTime = state.runEvents?.overtime?.elapsed ?? 0;
     recordRunCareer(
       state.metaState,
       {
         deliveriesCompleted: delivered,
         runTime: state.zombieSwarm?.runTime ?? 0,
         zombiesDestroyed: state.zombieSwarm?.killedCount ?? 0,
+        distanceDriven: state.runDistanceDriven ?? 0,
+        bestHotStreak: state.deliveryState?.bestHotStreak ?? 0,
+        bossesDefeated,
+        shiftsCompleted: shiftCompleted ? 1 : 0,
+        overtimeTime,
       },
       storage,
     );
@@ -274,6 +303,10 @@ export function createSimulation({
       driverLevel: state.progression?.level ?? 1,
       starsEarned,
       causeOfDeath,
+      victory: causeOfDeath === 'shiftComplete',
+      shiftCompleted,
+      bossesDefeated,
+      overtimeTime,
     });
     feedback.emit('onUiRefresh', { kind: 'runOver', summary: state.lastRunSummary });
   }
@@ -293,6 +326,7 @@ export function createSimulation({
       progression: state.progression,
       shop: state.shopState,
       foundGuns: state.foundGunsState,
+      runEvents: state.runEvents,
     });
     return saveCheckpoint(snapshot, storage);
   }
@@ -305,6 +339,9 @@ export function createSimulation({
     state.lastCarCollision = null;
     state.zombieSwarm = createZombieSwarm(state.planet.seed);
     state.liveTargets = state.zombieSwarm.zombies;
+    state.runEvents = checkpoint?.runEvents
+      ? restoreRunEvents(checkpoint.runEvents, state.planet.seed)
+      : createRunEventsState(state.planet.seed);
     state.progression = createProgressionState(state.planet.seed, {
       perkOfferCount: passiveMods.perkOfferCount,
     });
@@ -575,7 +612,12 @@ export function createSimulation({
     if (state.progression.activeOffer) {
       feedback.emit('onUiRefresh', { kind: 'perk' });
     } else if (state.menu.screen === 'levelUp') {
-      state.menu = closeLevelUp(state.menu);
+      if (state.runEvents?.shiftComplete?.triggered && state.runEvents.shiftComplete.choice === null) {
+        state.menu = openShiftComplete(state.menu);
+        feedback.emit('onUiRefresh', { kind: 'shiftComplete' });
+      } else {
+        state.menu = closeLevelUp(state.menu);
+      }
       notifyScreenChange();
     }
     feedback.emit('onUiRefresh', { kind: 'hud' });
@@ -639,6 +681,7 @@ export function createSimulation({
       seen.add(z.id);
       unique.push(z);
     }
+    const eventMods = getRunEventModifiers(state.runEvents);
     for (let i = 0; i < unique.length; i++) {
       const z = unique[i];
       feedback.emit('onZombieKilled', {
@@ -649,12 +692,93 @@ export function createSimulation({
         batchIndex: i,
         batchSize: unique.length,
       });
-      maybeDropCoin(state.progression, z, {
-        dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
-        valueMultiplier: passiveMods.coinValueMultiplier,
-      });
-      awardXpAndCheckLevelUp(xpForZombieKill(z.type));
+      if (z.type === 'boss') {
+        const reward = recordBossDefeated(state.runEvents);
+        const bossCash = Math.round(reward.cash * eventMods.killCashMultiplier);
+        if (state.deliveryState) {
+          state.deliveryState.cash += bossCash;
+          state.deliveryState.stars += reward.stars;
+        }
+        state.runCashEarned += bossCash;
+        earnStars(state.metaState, reward.stars, storage);
+        feedback.emit('onBossDefeated', {
+          zombie: z,
+          pos: z.pos,
+          cash: bossCash,
+          stars: reward.stars,
+          xp: reward.xp,
+        });
+        awardXpAndCheckLevelUp(reward.xp);
+      } else {
+        maybeDropCoin(state.progression, z, {
+          dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
+          valueMultiplier: passiveMods.coinValueMultiplier * eventMods.killCashMultiplier,
+        });
+        awardXpAndCheckLevelUp(xpForZombieKill(z.type));
+      }
     }
+  }
+
+  function handleShiftCompleteTrigger(shiftRes) {
+    if (!shiftRes?.shiftCompleted) return false;
+    const bonusStars = shiftRes.shiftBonusStars ?? 0;
+    if (bonusStars > 0) {
+      earnStars(state.metaState, bonusStars, storage);
+      if (state.deliveryState) state.deliveryState.stars += bonusStars;
+    }
+    feedback.emit('onShiftComplete', {
+      bonusStars,
+      reason: shiftRes.shiftTriggerReason,
+      deliveriesCompleted: state.deliveryState?.completedCount ?? 0,
+      runTime: state.zombieSwarm?.runTime ?? 0,
+    });
+    persistRunCheckpoint();
+    if (state.menu.screen === 'playing') {
+      state.menu = openShiftComplete(state.menu);
+      feedback.emit('onUiRefresh', { kind: 'shiftComplete' });
+      notifyScreenChange();
+    }
+    return true;
+  }
+
+  function enterOvertimeAction() {
+    if (state.menu.screen !== 'shiftComplete') return false;
+    enterOvertime(state.runEvents, state.zombieSwarm?.runTime ?? 0);
+    state.menu = closeShiftComplete(state.menu);
+    persistRunCheckpoint();
+    notifyScreenChange();
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+    return true;
+  }
+
+  function cashOutShiftAction() {
+    if (state.menu.screen !== 'shiftComplete') return false;
+    cashOutShift(state.runEvents);
+    clearCheckpoint(storage);
+    state.menu = endRun(state.menu);
+    finalizeRunSummary('shiftComplete');
+    notifyScreenChange();
+    return true;
+  }
+
+  function spawnBossNow(opts = {}) {
+    if (!state.zombieSwarm || !state.planet) return null;
+    const focusPos = opts.focusPos ?? (state.driving ? state.activeCar.pos : state.player.pos);
+    const travelForward = opts.travelForward ?? (state.driving ? state.activeCar.forward : state.viewForward);
+    const eventMods = getRunEventModifiers(state.runEvents);
+    const boss = spawnBossZombie(state.zombieSwarm, {
+      focusPos,
+      travelForward,
+      horizonDist: opts.horizonDist ?? getHorizonDist(),
+      layout: state.planet.layout,
+      radius: state.planet.radius,
+      healthScaleMultiplier: eventMods.zombieHealthMultiplier,
+    });
+    if (boss) {
+      markBossSpawned(state.runEvents, state.zombieSwarm.runTime);
+      feedback.emit('onBossSpawn', { zombie: boss, pos: boss.pos });
+    }
+    return boss;
   }
 
   function runChainExplosions(initialBlasts, initialDeadZombieIds, passiveMods) {
@@ -1032,6 +1156,29 @@ export function createSimulation({
       activeDelivery.customer
         ? { customerId: activeDelivery.customer.id, deliveryId: activeDelivery.id }
         : null;
+    const runEventStep = stepRunEvents(state.runEvents, dt, {
+      runTime: state.zombieSwarm.runTime + dt,
+      deliveriesCompleted: state.deliveryState?.completedCount ?? 0,
+      hasActiveBoss: hasActiveBoss(state.zombieSwarm),
+    });
+    if (runEventStep.dinnerRushStarted) {
+      feedback.emit('onDinnerRush', {
+        active: true,
+        count: state.runEvents.dinnerRush.count,
+        remaining: state.runEvents.dinnerRush.remaining,
+      });
+    } else if (runEventStep.dinnerRushEnded) {
+      feedback.emit('onDinnerRush', {
+        active: false,
+        count: state.runEvents.dinnerRush.count,
+        nextAt: state.runEvents.dinnerRush.nextAt,
+      });
+    }
+    if (runEventStep.overtimeWaveAdvanced != null) {
+      feedback.emit('onOvertimeWave', { wave: runEventStep.overtimeWaveAdvanced });
+    }
+    const eventMods = getRunEventModifiers(state.runEvents);
+
     const zombieEvents = stepZombies(state.zombieSwarm, dt, {
       driving: state.driving,
       car: state.activeCar,
@@ -1044,7 +1191,13 @@ export function createSimulation({
       radius: state.planet.radius,
       ramSpeedLossMultiplier: gearMods.ramSpeedLossMultiplier * carPassives.ramSpeedLossMultiplier,
       ramBonusDamage: gearMods.ramBonusDamage,
+      spawnRateMultiplier: eventMods.spawnRateMultiplier,
+      healthScaleMultiplier: eventMods.zombieHealthMultiplier,
+      dinnerRushActive: eventMods.dinnerRushActive,
     });
+    if (runEventStep.shouldSpawnBoss) {
+      spawnBossNow({ focusPos: body.pos, travelForward });
+    }
     for (const z of zombieEvents.rammed) {
       feedback.emit('onZombieHit', {
         zombie: z,
@@ -1100,6 +1253,25 @@ export function createSimulation({
     for (const hit of zombieEvents.spitterPlayerHits ?? []) {
       if (!state.driving) {
         const hRes = handlePlayerHazardHeartHit(hit.attackerType ?? 'spitter');
+        if (hRes.died) return { halted: true };
+      }
+    }
+
+    for (const slam of zombieEvents.bossSlams ?? []) {
+      feedback.emit('onBossSlam', slam);
+      feedback.emit('onExplosion', { pos: slam.pos, radius: slam.radius, source: 'boss-slam' });
+      if (slam.carHit && state.driving) {
+        handleCarHazardDamage(slam.carDamage);
+      } else if (slam.playerHit && !state.driving) {
+        const hRes = handlePlayerHazardHeartHit('boss');
+        if (hRes.died) return { halted: true };
+      }
+    }
+    for (const hit of zombieEvents.bossChargeHits ?? []) {
+      if (hit.carHit && state.driving) {
+        handleCarHazardDamage(hit.carDamage);
+      } else if (hit.playerHit && !state.driving) {
+        const hRes = handlePlayerHazardHeartHit('boss');
         if (hRes.died) return { halted: true };
       }
     }
@@ -1230,13 +1402,24 @@ export function createSimulation({
           perkMods.freshnessDecayMultiplier *
           gearMods.freshnessDecayMultiplier *
           passiveMods.freshnessDecayMultiplier,
-        cashMultiplier: perkMods.cashMultiplier * passiveMods.deliveryPayMultiplier,
+        cashMultiplier:
+          perkMods.cashMultiplier * passiveMods.deliveryPayMultiplier * eventMods.deliveryCashMultiplier,
       },
       state.planet.layout,
     );
     if (deliveryEvent.event) {
       const isPickup = deliveryEvent.event === 'pickup';
       const anchorPos = isPickup ? state.activeCar.pos : state.player.pos;
+      if (deliveryEvent.event === 'completed' && state.runEvents?.overtime?.active) {
+        const otDelivery = recordOvertimeDelivery(state.runEvents);
+        if (otDelivery.bonusStars > 0) {
+          earnStars(state.metaState, otDelivery.bonusStars, storage);
+          if (state.deliveryState) state.deliveryState.stars += otDelivery.bonusStars;
+          if (deliveryEvent.payout) {
+            deliveryEvent.payout.overtimeBonusStars = otDelivery.bonusStars;
+          }
+        }
+      }
       feedback.emit('onDeliveryEvent', {
         event: deliveryEvent.event,
         payout: deliveryEvent.payout ?? null,
@@ -1251,6 +1434,20 @@ export function createSimulation({
       }
       if (shouldSaveCheckpointForDeliveryEvent(deliveryEvent.event)) {
         persistRunCheckpoint();
+      }
+    }
+
+    // Trigger Shift Complete once at 10 Deliveries OR 12:00 survival.
+    if (runEventStep.shiftCompleted) {
+      handleShiftCompleteTrigger(runEventStep);
+    } else if (deliveryEvent.event === 'completed' && !state.runEvents?.shiftComplete?.triggered) {
+      const postDeliveryShift = stepRunEvents(state.runEvents, 0, {
+        runTime: state.zombieSwarm.runTime,
+        deliveriesCompleted: state.deliveryState?.completedCount ?? 0,
+        hasActiveBoss: hasActiveBoss(state.zombieSwarm),
+      });
+      if (postDeliveryShift.shiftCompleted) {
+        handleShiftCompleteTrigger(postDeliveryShift);
       }
     }
     if (state.driving && state.menu.screen === 'playing') {
@@ -1292,6 +1489,9 @@ export function createSimulation({
     awardXpAndCheckLevelUp,
     selectPerk,
     buyPassiveUpgradeAction,
+    enterOvertimeAction,
+    cashOutShiftAction,
+    spawnBossNow,
     resetAllProgress,
     confirmImportedSave,
     notifyScreenChange,

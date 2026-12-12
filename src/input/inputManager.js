@@ -53,6 +53,7 @@ const SCREEN_CONTAINER_IDS = Object.freeze({
   settings: 'settings-screen',
   levelUp: 'perk-screen',
   shop: 'shop-screen',
+  shiftComplete: 'shift-complete-screen',
   runOver: 'run-over-screen',
   spendStars: 'spend-stars-screen',
 });

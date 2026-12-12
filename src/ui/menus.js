@@ -3,7 +3,7 @@
 // shell renders whatever this module decides and tests drive it headless.
 
 /**
- * @typedef {{ screen: 'title'|'playing'|'paused'|'settings'|'levelUp'|'shop'|'runOver'|'spendStars', returnTo?: 'title'|'paused'|'runOver' }} MenuState
+ * @typedef {{ screen: 'title'|'playing'|'paused'|'settings'|'levelUp'|'shop'|'shiftComplete'|'runOver'|'spendStars', returnTo?: 'title'|'paused'|'runOver' }} MenuState
  */
 
 /**
@@ -149,5 +149,21 @@ export function closeSpendStars(state) {
  * @returns {MenuState}
  */
 export function resumeRun() {
+  return { screen: 'playing' };
+}
+
+/**
+ * Reaching 10 Deliveries or 12:00 opens the Shift Complete modal (ticket #125).
+ * @returns {MenuState}
+ */
+export function openShiftComplete() {
+  return { screen: 'shiftComplete' };
+}
+
+/**
+ * Choosing Enter Overtime closes the Shift Complete modal and resumes play (ticket #125).
+ * @returns {MenuState}
+ */
+export function closeShiftComplete() {
   return { screen: 'playing' };
 }

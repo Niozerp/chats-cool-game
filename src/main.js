@@ -222,6 +222,7 @@ const feedback = createFeedbackRouter([
       if (kind === 'hud') hud.updateHud(state);
       else if (kind === 'shop') modals.renderShopModal();
       else if (kind === 'perk') modals.renderPerkModal();
+      else if (kind === 'shiftComplete') modals.renderShiftCompleteModal();
       else if (kind === 'spendStars') modals.renderSpendStarsScreen();
       else if (kind === 'runOver') {
         modals.renderRunOverSummary(summary);

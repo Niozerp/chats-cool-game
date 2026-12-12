@@ -68,8 +68,15 @@ export function createAudioFeedbackSubscriber(sfx, state) {
       if (kind === 'chargeTier') sfx.driftBoostChime?.(tier);
       else sfx.driftBoostRelease?.(tier);
     },
-    onDinnerRush() {
-      sfx.dinnerRush?.();
+    onDinnerRush({ active = true } = {}) {
+      if (active) sfx.dinnerRush?.();
+    },
+    onBossSlam({ radius } = {}) {
+      sfx.explosion?.(radius ?? 6);
+    },
+    onBossDefeated() {
+      sfx.explosion?.(8);
+      sfx.shiftComplete?.();
     },
     onShiftComplete() {
       sfx.shiftComplete?.();

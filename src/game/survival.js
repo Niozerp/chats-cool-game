@@ -56,6 +56,7 @@ export const ZOMBIE_CAR_DPS = {
   walker: 10,
   runner: 8,
   brute: 25,
+  boss: 35,
 };
 /** Car body radius (meters) added to solid obstacle radii for Car collision. */
 export const CAR_OBSTACLE_BODY_RADIUS = 1.8;
@@ -166,7 +167,9 @@ export function stepCarDamage(car, player, zombies, dt, ctx) {
   for (let i = 0; i < zombies.length; i++) {
     const z = zombies[i];
     if (greatCircleDistance(car.pos, z.pos, radius) > CAR_CONTACT_RADIUS) continue;
-    if (z.type === 'brute') {
+    if (z.type === 'boss') {
+      damage += ZOMBIE_CAR_DPS.boss * bruteMult * dt;
+    } else if (z.type === 'brute') {
       damage += ZOMBIE_CAR_DPS.brute * bruteMult * dt;
     } else if (slowEnoughForOrdinary) {
       const isLight = z.type === 'walker' || z.type === 'runner';
@@ -382,7 +385,7 @@ export function querySolidObstacles(
     for (let i = 0; i < towns.length; i++) {
       const town = towns[i];
       const broad = maxDist + (town.padRadius ?? 100) + 20;
-      if (!withinChordDistance(pos, town.center, broad, planetRadius)) continue;
+      if (!town?.center || !withinChordDistance(pos, town.center, broad, planetRadius)) continue;
       if (town.restaurant) pushIfNear(town.restaurant.pos, BUILDING_RADIUS, 'building');
       pushList(town.shops, BUILDING_RADIUS, 'building');
       pushList(town.houses, BUILDING_RADIUS, 'building', (h) => h.isCustomer);

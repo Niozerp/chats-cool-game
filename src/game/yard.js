@@ -422,3 +422,82 @@ export function resolveCircleYardCollision(
 export function resolvePlayerYardCollision(player, yards, planetRadius = PLANET_RADIUS) {
   return resolveCircleYardCollision(player, yards, PLAYER_COLLISION_RADIUS, planetRadius);
 }
+
+/**
+ * Keep optional Boss Zombies strictly outside every fenced Yard footprint AND
+ * clear of every Yard front gate so Bosses can never block Yard gates or lock
+ * Deliveries (ticket #125). Mutates `boss` in place.
+ * @param {{ pos: { x: number, y: number, z: number }, forward: { x: number, y: number, z: number }, bossState?: string }} boss
+ * @param {ReturnType<typeof createYardSpec>[]} yards
+ * @param {number} [bossRadius]
+ * @param {number} [gateClearance]
+ * @param {number} [planetRadius]
+ * @returns {{ collided: boolean, yardId: string | null }}
+ */
+export function resolveBossYardExclusion(
+  boss,
+  yards,
+  bossRadius = 1.08,
+  gateClearance = 7.0,
+  planetRadius = PLANET_RADIUS,
+) {
+  let collided = false;
+  let yardId = null;
+  if (!boss || !yards || yards.length === 0) return { collided, yardId };
+
+  for (let i = 0; i < yards.length; i++) {
+    const yard = yards[i];
+    if (!yard || !yard.center || typeof yard.halfWidth !== 'number') continue;
+    if (exceedsBroadphase(boss.pos, yard.center, planetRadius)) continue;
+
+    const backZ = yard.backFenceZ ?? (-yard.halfDepth - HOUSE_BACK_DEPTH);
+    // 1) Block the entire Yard + house box (including across the front gate line).
+    const { lx, lz, frame } = toYardLocal(yard, boss.pos, planetRadius);
+    const boxHit = circleVsBox(
+      lx,
+      lz,
+      bossRadius + FENCE_HALF_THICKNESS,
+      -yard.halfWidth,
+      yard.halfWidth,
+      backZ,
+      yard.halfDepth,
+    );
+    if (boxHit) {
+      pushBodyOutOnSphere(boss, frame, boxHit, planetRadius);
+      collided = true;
+      yardId = yard.id;
+    }
+
+    // 2) Repulse Boss outside `gateClearance` meters of the front gate opening.
+    if (yard.gatePos && gateClearance > 0) {
+      const gateDist = greatCircleDistance(boss.pos, yard.gatePos, planetRadius);
+      if (gateDist < gateClearance) {
+        const gLoc = toYardLocal(yard, boss.pos, planetRadius);
+        const dx = gLoc.lx;
+        const dz = gLoc.lz - yard.halfDepth;
+        const len = Math.hypot(dx, dz);
+        // Default push outward along the Yard's front normal (+z) so Boss never
+        // gets shoved into the Yard interior.
+        const nx = len > 1e-4 ? dx / len : 0;
+        const nz = len > 1e-4 ? Math.max(0.25, dz / len) : 1;
+        const nLen = Math.hypot(nx, nz) || 1;
+        const push = gateClearance - gateDist + 0.05;
+        pushBodyOutOnSphere(
+          boss,
+          gLoc.frame,
+          { px: (nx / nLen) * push, pz: (nz / nLen) * push },
+          planetRadius,
+        );
+        collided = true;
+        yardId = yard.id;
+      }
+    }
+  }
+
+  if (collided && boss.bossState === 'charging') {
+    boss.bossState = 'chase';
+    boss.bossChargeDir = null;
+    boss.bossTimer = 0;
+  }
+  return { collided, yardId };
+}
