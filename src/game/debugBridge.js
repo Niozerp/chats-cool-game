@@ -18,7 +18,8 @@ import {
 } from './garage.js';
 import { getPassiveModifiers } from './metaProgression.js';
 import { isOnRoad } from './planetGenerator.js';
-import { formatLevelHud, getPerkModifiers, spawnCoin } from './progression.js';
+import { formatLevelHud, getPerkModifiers, getRerollCost, spawnCoin } from './progression.js';
+import { evaluateSynergies, formatCurrentBuildSummary } from './synergies.js';
 import { formatGunHud, getEquippedGun, getGearModifiers, getShopOffers } from './shop.js';
 import { greatCircleDistance } from './sphere.js';
 import { formatHealthHud, isCarInWreckWarning } from './survival.js';
@@ -332,6 +333,32 @@ export function installDebugBridge(
     },
     addXp: (amount) => sim.awardXpAndCheckLevelUp(amount),
     choosePerk: (perkId) => sim.selectPerk(perkId),
+    rerollPerks: () => sim.rerollPerks(),
+    get rerollsUsedInRun() {
+      return state.progression?.rerollsUsedInRun ?? 0;
+    },
+    get rerollCost() {
+      return getRerollCost(state.progression?.rerollsUsedInRun ?? 0);
+    },
+    get synergies() {
+      return evaluateSynergies(state.progression, state.shopState).activeIds;
+    },
+    get synergyEffects() {
+      return evaluateSynergies(state.progression, state.shopState).effects;
+    },
+    get announcedSynergies() {
+      return [...(state.progression?.announcedSynergies ?? [])];
+    },
+    get currentBuild() {
+      return formatCurrentBuildSummary({
+        progression: state.progression,
+        shopState: state.shopState,
+        activeCar: state.activeCar,
+      });
+    },
+    get synergyBanner() {
+      return hud.getSynergyBannerState?.() ?? null;
+    },
     spawnCoin: (pos, value = 2) => {
       if (!state.progression) return null;
       const coin = spawnCoin(state.progression, pos, value);

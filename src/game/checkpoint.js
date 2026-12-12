@@ -33,6 +33,20 @@ function isValidVec3(v) {
   return Boolean(v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z));
 }
 
+function sanitizeStringArray(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 /**
  * Build a serializable checkpoint snapshot of a Run at the start of a Delivery.
  * Captures Planet Seed, player, Car, money (Cash & Stars), clock, Delivery,
@@ -124,6 +138,8 @@ export function createCheckpointSnapshot({
           xpToNext: Math.max(1, Number(progression.xpToNext) || 100),
           pendingLevels: Math.max(0, Math.trunc(Number(progression.pendingLevels) || 0)),
           perks: { ...(progression.perks ?? {}) },
+          rerollsUsedInRun: Math.max(0, Math.trunc(Number(progression.rerollsUsedInRun) || 0)),
+          announcedSynergies: sanitizeStringArray(progression.announcedSynergies),
         }
       : null,
     shop: shop
@@ -194,6 +210,14 @@ export function normalizeCheckpoint(data) {
             },
           }
         : {}),
+    };
+  }
+  if (normalized.progression && typeof normalized.progression === 'object') {
+    normalized.progression = {
+      ...normalized.progression,
+      perks: { ...(normalized.progression.perks ?? {}) },
+      rerollsUsedInRun: Math.max(0, Math.trunc(Number(normalized.progression.rerollsUsedInRun) || 0)),
+      announcedSynergies: sanitizeStringArray(normalized.progression.announcedSynergies),
     };
   }
   normalized.foundGunOverrides = sanitizeFoundGunOverrides(normalized.foundGunOverrides);

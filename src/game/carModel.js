@@ -471,6 +471,7 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
     car.vf = 0;
     car.vl = 0;
     car.drifting = false;
+    car.offRoadBypassTimer = 0;
     resetCarDriftBoost(car);
     return car;
   }
@@ -488,9 +489,14 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
       car.boostDuration = 0;
     }
   }
+  const offRoadBypassActive = (car.offRoadBypassTimer ?? 0) > 0;
+  if (offRoadBypassActive) {
+    car.offRoadBypassTimer = Math.max(0, car.offRoadBypassTimer - dt);
+  }
 
   const roadSpeedMult = opts.onRoad === true ? (opts.roadSpeedMultiplier ?? 1) : 1;
-  const maxSpeedScale = opts.onRoad === false ? OFF_ROAD_SPEED_FACTOR : roadSpeedMult;
+  const maxSpeedScale =
+    opts.onRoad === false && !offRoadBypassActive ? OFF_ROAD_SPEED_FACTOR : roadSpeedMult;
   const baseMaxSpeed = stats.maxSpeed * maxSpeedScale;
   const boostBonus = (car.boostTimer ?? 0) > 0 ? (car.boostSpeedBonus ?? 0) : 0;
   const effectiveStats = maxSpeedScale !== 1 || boostBonus > 0

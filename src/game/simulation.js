@@ -72,7 +72,14 @@ import {
 } from './metaProgression.js';
 import { createPlanet } from './planet.js';
 import { isOnRoad } from './planetGenerator.js';
-import { HEARTS_MAX, resetPlayerHearts, stepPlayerOnSphere, stepVertical } from './player.js';
+import {
+  HEARTS_MAX,
+  resetPlayerDash,
+  resetPlayerHearts,
+  stepPlayerOnSphere,
+  stepQuickDash,
+  stepVertical,
+} from './player.js';
 import {
   addXp,
   applyCarHealthPerk,
@@ -83,8 +90,19 @@ import {
   createProgressionState,
   getPerkModifiers,
   maybeDropCoin,
+  rerollPerkOffer,
   xpForZombieKill,
 } from './progression.js';
+import {
+  applyDriftShockwave,
+  applyHotDeliveryPerkEffects,
+  applyRoadRollerBruteKnockback,
+  detectNewlyActivatedSynergies,
+  evaluateSynergies,
+  getBumperBountyReward,
+  resolveChainPop,
+  stepRoofTurret,
+} from './synergies.js';
 import {
   MUZZLE_HEIGHT,
   createStarterCar,
@@ -145,6 +163,7 @@ const FEEDBACK_EVENTS = [
   'onCoinPickup',
   'onDeliveryEvent',
   'onLevelUp',
+  'onSynergyActivated',
   'onShopOpen',
   'onJump',
   'onLand',
@@ -307,7 +326,9 @@ export function createSimulation({
     state.liveTargets = state.zombieSwarm.zombies;
     state.progression = createProgressionState(state.planet.seed, {
       perkOfferCount: passiveMods.perkOfferCount,
+      metaState: state.metaState,
     });
+    state.roofTurretState = { cooldown: 0, shotSeq: 0 };
     state.breakablesState = createBreakablesState(
       [
         ...(state.planet.layout?.breakableProps ?? []),
@@ -323,6 +344,13 @@ export function createSimulation({
       state.progression.xpToNext = checkpoint.progression.xpToNext;
       state.progression.pendingLevels = checkpoint.progression.pendingLevels;
       state.progression.perks = { ...(checkpoint.progression.perks ?? {}) };
+      state.progression.rerollsUsedInRun = Math.max(
+        0,
+        Math.trunc(Number(checkpoint.progression.rerollsUsedInRun) || 0),
+      );
+      state.progression.announcedSynergies = Array.isArray(checkpoint.progression.announcedSynergies)
+        ? [...checkpoint.progression.announcedSynergies]
+        : [];
     }
     if (checkpoint?.shop) {
       state.shopState.gunId = resolveGunId(checkpoint.shop);
@@ -548,10 +576,25 @@ export function createSimulation({
     } else if (result.kind === 'gear' && result.id === 'armor') {
       applyImmediatePerkEffects();
     }
+    checkSynergyActivations();
     feedback.emit('onPurchase', { kind: result.kind, result });
     if (state.menu.screen === 'shop') feedback.emit('onUiRefresh', { kind: 'shop' });
     feedback.emit('onUiRefresh', { kind: 'hud' });
     return result;
+  }
+
+  function checkSynergyActivations() {
+    if (!state.progression || !state.shopState) return [];
+    const { newlyActivated } = detectNewlyActivatedSynergies(state.progression, state.shopState);
+    for (const syn of newlyActivated) {
+      feedback.emit('onSynergyActivated', {
+        synergy: syn,
+        id: syn.id,
+        name: syn.name,
+        description: syn.description,
+      });
+    }
+    return newlyActivated;
   }
 
   function awardXpAndCheckLevelUp(amount) {
@@ -571,6 +614,7 @@ export function createSimulation({
     if (!state.progression?.activeOffer) return false;
     choosePerk(state.progression, perkId);
     applyImmediatePerkEffects();
+    checkSynergyActivations();
     feedback.emit('onPurchase', { kind: 'perk', perkId });
     if (state.progression.activeOffer) {
       feedback.emit('onUiRefresh', { kind: 'perk' });
@@ -580,6 +624,21 @@ export function createSimulation({
     }
     feedback.emit('onUiRefresh', { kind: 'hud' });
     return true;
+  }
+
+  function rerollPerks() {
+    if (!state.progression || !state.deliveryState) {
+      return { rerolled: false, reason: 'unavailable' };
+    }
+    const res = rerollPerkOffer(state.progression, state.deliveryState, {
+      metaState: state.metaState,
+    });
+    if (res.rerolled) {
+      feedback.emit('onPurchase', { kind: 'reroll', result: res });
+      feedback.emit('onUiRefresh', { kind: 'perk' });
+      feedback.emit('onUiRefresh', { kind: 'hud' });
+    }
+    return res;
   }
 
   function buyPassiveUpgradeAction(upgradeId) {
@@ -629,9 +688,9 @@ export function createSimulation({
     return res;
   }
 
-  function handleKilledZombies(killedList, cause, passiveMods) {
+  function handleKilledZombies(killedList, cause, passiveMods, opts = {}) {
     if (!killedList || killedList.length === 0) return;
-    const seen = new Set();
+    const seen = opts.seenIds instanceof Set ? opts.seenIds : new Set();
     const unique = [];
     for (let i = 0; i < killedList.length; i++) {
       const z = killedList[i];
@@ -639,6 +698,9 @@ export function createSimulation({
       seen.add(z.id);
       unique.push(z);
     }
+    if (unique.length === 0) return;
+    const perkMods = getPerkModifiers(state.progression);
+    const bounty = cause === 'ram' ? getBumperBountyReward(perkMods) : { cash: 0, xp: 0 };
     for (let i = 0; i < unique.length; i++) {
       const z = unique[i];
       feedback.emit('onZombieKilled', {
@@ -653,7 +715,44 @@ export function createSimulation({
         dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
         valueMultiplier: passiveMods.coinValueMultiplier,
       });
-      awardXpAndCheckLevelUp(xpForZombieKill(z.type));
+      if (bounty.cash > 0 && state.deliveryState) {
+        state.deliveryState.cash += bounty.cash;
+        state.runCashEarned += bounty.cash;
+      }
+      awardXpAndCheckLevelUp(xpForZombieKill(z.type) + bounty.xp);
+    }
+    if (opts.allowChainPop !== false && perkMods.chainPop.rank >= 1) {
+      const synergies = evaluateSynergies(state.progression, state.shopState);
+      const cp = resolveChainPop({
+        killedZombies: unique,
+        swarm: state.zombieSwarm,
+        progression: state.progression,
+        synergies,
+        breakablesState: state.breakablesState,
+        extraBreakables: state.activeRoadBreakables,
+        chunkPropStream: state.chunkPropStream,
+        radius: state.planet.radius,
+        deadIds: seen,
+      });
+      if (cp.explodedBarrels.length > 0) {
+        const smashed = cp.explodedBarrels.map((prop) => ({
+          prop,
+          tint: prop.tint ?? 0xff3b30,
+          droppedCoin: null,
+          explosive: true,
+        }));
+        feedback.emit('onBreakableSmash', {
+          broken: smashed,
+          prop: smashed[0].prop,
+          tint: smashed[0].tint,
+        });
+      }
+      for (const exp of cp.explosions) {
+        feedback.emit('onExplosion', { pos: exp.pos, radius: exp.radius, source: exp.source });
+      }
+      if (cp.killed.length > 0) {
+        handleKilledZombies(cp.killed, 'chain-pop', passiveMods, { allowChainPop: false, seenIds: seen });
+      }
     }
   }
 
@@ -732,6 +831,7 @@ export function createSimulation({
     const passiveMods = getPassiveModifiers(state.metaState);
     const carPassives = getCarPassiveModifiers(state.activeCar);
     const equippedGun = getEquippedGun(state.shopState);
+    const synergyEval = evaluateSynergies(state.progression, state.shopState);
 
     if (state.driving) {
       const prevCarPos = {
@@ -761,11 +861,50 @@ export function createSimulation({
         },
       );
       if (state.activeCar.lastBoostTriggered) {
+        const boostInfo = state.activeCar.lastBoostTriggered;
         feedback.emit('onDriftBoost', {
           car: state.activeCar,
           pos: state.activeCar.pos,
-          ...state.activeCar.lastBoostTriggered,
+          ...boostInfo,
         });
+        if (perkMods.driftShockwave.rank >= 1) {
+          const shockRadius =
+            boostInfo.tier >= 2
+              ? perkMods.driftShockwave.radius
+              : boostInfo.tier === 1 && synergyEval.effects.afterburnerTier1Radius > 0
+                ? synergyEval.effects.afterburnerTier1Radius
+                : 0;
+          if (shockRadius > 0) {
+            const shock = applyDriftShockwave({
+              pos: state.activeCar.pos,
+              radius: shockRadius,
+              damage: perkMods.driftShockwave.damage,
+              swarm: state.zombieSwarm,
+              planetRadius: state.planet.radius,
+            });
+            feedback.emit('onExplosion', {
+              pos: state.activeCar.pos,
+              radius: shockRadius,
+              source: 'drift-shockwave',
+            });
+            if (shock.killed.length > 0) {
+              handleKilledZombies(shock.killed, 'shockwave', passiveMods);
+              const shockBombers = shock.killed
+                .filter((z) => z.type === 'bomber')
+                .map((z) => ({
+                  pos: z.pos,
+                  radius: BOMBER_BLAST_RADIUS,
+                  damage: BOMBER_BLAST_DAMAGE,
+                  source: 'bomber',
+                  sourceId: z.id,
+                }));
+              if (shockBombers.length > 0) {
+                runChainExplosions(shockBombers, new Set(shock.killed.map((z) => z.id)), passiveMods);
+              }
+              if (state.menu.screen !== 'playing') return { halted: true };
+            }
+          }
+        }
       }
       state.activeCar.lastWallImpact = null;
       const yardCol = resolveCarYardCollision(
@@ -839,8 +978,13 @@ export function createSimulation({
         state.planet.radius,
       );
     } else {
+      const dashRes = stepQuickDash(state.player, {
+        handbrakeHeld: Boolean(cmd.drive?.handbrake),
+        perkMods,
+        dt,
+      });
       stepPlayerOnSphere(state.player, cmd.walk, dt, state.viewForward, state.planet.radius, {
-        speedMultiplier: perkMods.onFootSpeedMultiplier,
+        speedMultiplier: perkMods.onFootSpeedMultiplier * dashRes.speedMultiplier,
       });
       resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
       const jumpNow = cmd.jump;
@@ -901,6 +1045,28 @@ export function createSimulation({
         gun: equippedGun,
         origin: muzzlePos,
         shots: fired,
+      });
+    }
+
+    const turretRes = stepRoofTurret(state.roofTurretState, {
+      driving: state.driving,
+      player: state.player,
+      car: state.activeCar,
+      zombies: state.liveTargets,
+      equippedGun,
+      perkMods,
+      synergyEffects: synergyEval.effects,
+      dt,
+      planetRadius: state.planet.radius,
+    });
+    if (turretRes.fired && turretRes.shots.length > 0) {
+      state.shots.push(...turretRes.shots);
+      feedback.emit('onShot', {
+        driving: true,
+        turret: true,
+        gun: equippedGun,
+        origin: state.activeCar.pos,
+        shots: turretRes.shots,
       });
     }
 
@@ -1042,9 +1208,19 @@ export function createSimulation({
       crowdedYard,
       layout: state.planet.layout,
       radius: state.planet.radius,
-      ramSpeedLossMultiplier: gearMods.ramSpeedLossMultiplier * carPassives.ramSpeedLossMultiplier,
+      ramSpeedLossMultiplier:
+        gearMods.ramSpeedLossMultiplier *
+        carPassives.ramSpeedLossMultiplier *
+        synergyEval.effects.ramSpeedLossMultiplier,
       ramBonusDamage: gearMods.ramBonusDamage,
     });
+    if (state.driving && synergyEval.effects.bruteKnockback) {
+      applyRoadRollerBruteKnockback(
+        state.activeCar,
+        state.zombieSwarm.zombies,
+        state.planet.radius,
+      );
+    }
     for (const z of zombieEvents.rammed) {
       feedback.emit('onZombieHit', {
         zombie: z,
@@ -1135,6 +1311,7 @@ export function createSimulation({
     const heartEvent = stepPlayerHearts(state.player, state.zombieSwarm.zombies, dt, {
       driving: state.driving,
       radius: state.planet.radius,
+      heartRefillRateMultiplier: perkMods.pitCrew.refillRateMultiplier,
     });
     if (heartEvent.hit) {
       if (heartEvent.attackerType) state.lastHitByZombieType = heartEvent.attackerType;
@@ -1183,6 +1360,7 @@ export function createSimulation({
         if (swapRes.swapped) {
           resetGunBurst(state.gun);
           if (state.driving) state.lastDrivingSwapSpotId = nearbyFoundGun.spot.id;
+          checkSynergyActivations();
           feedback.emit('onEquippedGunChange', { gun: getEquippedGun(state.shopState) });
           feedback.emit('onFoundGunSwap', { spot: nearbyFoundGun.spot });
           feedback.emit('onUiRefresh', { kind: 'hud' });
@@ -1210,6 +1388,7 @@ export function createSimulation({
           state.activeCar = nearEnterableCar;
           state.driving = true;
           state.lastDrivingSwapSpotId = null;
+          resetPlayerDash(state.player);
           feedback.emit('onCarEnterExit', {
             kind: 'enter',
             car: nearEnterableCar,
@@ -1244,6 +1423,15 @@ export function createSimulation({
         hotStreakMultiplier: deliveryEvent.hotStreakMultiplier ?? 1,
         pos: anchorPos,
       });
+      if (!isPickup && deliveryEvent.isHotDrop) {
+        applyHotDeliveryPerkEffects({
+          isHotDrop: true,
+          car: state.activeCar,
+          perkMods,
+          synergyEffects: synergyEval.effects,
+          applyHeal: deliveryEvent.event === 'completed',
+        });
+      }
       if (!isPickup && deliveryEvent.payout) {
         if (deliveryEvent.payout.cash) state.runCashEarned += deliveryEvent.payout.cash;
         if (deliveryEvent.payout.stars) earnStars(state.metaState, deliveryEvent.payout.stars, storage);
@@ -1291,6 +1479,7 @@ export function createSimulation({
     purchaseShopOffer,
     awardXpAndCheckLevelUp,
     selectPerk,
+    rerollPerks,
     buyPassiveUpgradeAction,
     resetAllProgress,
     confirmImportedSave,

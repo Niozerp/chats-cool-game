@@ -73,12 +73,12 @@ describe('Driver Level costs and Perk pool', () => {
     expect(xpForZombieKill('brute')).toBe(25);
   });
 
-  it('defines a pool of 12 Perks with max level 5 each', () => {
-    expect(PERKS).toHaveLength(12);
+  it('defines a pool of 18 Perks (12 stat max 5 + 6 Behavior max 3)', () => {
+    expect(PERKS).toHaveLength(18);
     expect(PERK_MAX_LEVEL).toBe(5);
     expect(PERK_OFFER_COUNT).toBe(3);
     const ids = new Set(PERKS.map((p) => p.id));
-    expect(ids.size).toBe(12);
+    expect(ids.size).toBe(18);
   });
 
   it('levels up on XP threshold, carries over excess XP, and offers 3 distinct Perks', () => {
@@ -104,12 +104,14 @@ describe('Driver Level costs and Perk pool', () => {
     expect(offeredIds.size).toBe(3);
   });
 
-  it('never offers a maxed Perk and stops offering once all 12 Perks are maxed', () => {
+  it('never offers a maxed Perk and stops offering once all unlocked Perks are maxed', () => {
     const prog = createProgressionState(7);
-    for (let i = 0; i < 10; i++) {
-      prog.perks[PERKS[i].id] = PERK_MAX_LEVEL;
-    }
     const remainingIds = new Set([PERKS[10].id, PERKS[11].id]);
+    for (const p of PERKS) {
+      if (!remainingIds.has(p.id)) {
+        prog.perks[p.id] = p.maxLevel;
+      }
+    }
 
     for (let step = 0; step < 20; step++) {
       addXp(prog, prog.xpToNext);

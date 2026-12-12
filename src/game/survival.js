@@ -89,8 +89,9 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
 
   if (ctx.driving) {
     let refilled = 0;
+    const refillRateMult = Math.max(0.1, Number(ctx.heartRefillRateMultiplier) || 1);
     if (player.hearts < player.maxHearts) {
-      player.heartRefillProgress = (player.heartRefillProgress ?? 0) + dt;
+      player.heartRefillProgress = (player.heartRefillProgress ?? 0) + dt * refillRateMult;
       while (player.heartRefillProgress >= HEART_REFILL_SECONDS && player.hearts < player.maxHearts) {
         player.heartRefillProgress -= HEART_REFILL_SECONDS;
         player.hearts += 1;

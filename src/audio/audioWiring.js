@@ -49,6 +49,9 @@ export function createAudioFeedbackSubscriber(sfx, state) {
     onLevelUp() {
       sfx.levelUp();
     },
+    onSynergyActivated() {
+      (sfx.levelComplete ?? sfx.levelUp)?.();
+    },
     onShopOpen() {
       sfx.gateOpen();
     },
