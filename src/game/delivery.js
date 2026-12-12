@@ -411,6 +411,7 @@ export function stepDelivery(state, pose, layout, radius = layout.radius ?? PLAN
         return {
           event: 'stop1',
           stopCustomer,
+          isHotDrop,
           freshness: dropFreshness,
           restoredFreshness: delivery.freshness,
           hotStreak: state.hotStreak,
@@ -443,6 +444,7 @@ export function stepDelivery(state, pose, layout, radius = layout.radius ?? PLAN
       return {
         event: 'completed',
         completedDelivery,
+        isHotDrop,
         payout,
         hotStreak: state.hotStreak,
         hotStreakMultiplier,

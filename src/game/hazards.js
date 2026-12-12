@@ -112,7 +112,9 @@ export function resolveChainExplosions({
   chunkPropStream = null,
   radius = PLANET_RADIUS,
   initialDeadZombieIds = null,
+  blastRadiusMultiplier = 1,
 } = {}) {
+  const chainRadiusMult = Math.max(0.1, Number(blastRadiusMultiplier) || 1);
   const killed = [];
   const damaged = [];
   const explodedBarrels = [];
@@ -173,7 +175,7 @@ export function resolveChainExplosions({
           detonatedBomberIds.add(z.id);
           queue.push({
             pos: { x: z.pos.x, y: z.pos.y, z: z.pos.z },
-            radius: BOMBER_BLAST_RADIUS,
+            radius: BOMBER_BLAST_RADIUS * chainRadiusMult,
             damage: BOMBER_BLAST_DAMAGE,
             source: 'bomber',
             sourceId: z.id,
@@ -220,7 +222,7 @@ export function resolveChainExplosions({
         explodedBarrels.push(prop);
         queue.push({
           pos: { x: prop.pos.x, y: prop.pos.y, z: prop.pos.z },
-          radius: prop.blastRadius ?? EXPLOSIVE_BARREL_BLAST_RADIUS,
+          radius: (prop.blastRadius ?? EXPLOSIVE_BARREL_BLAST_RADIUS) * chainRadiusMult,
           damage: prop.blastDamage ?? EXPLOSIVE_BARREL_BLAST_DAMAGE,
           source: 'barrel',
           sourceId: prop.id,

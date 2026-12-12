@@ -140,12 +140,58 @@ export function groundPlayer(player) {
  * Reset an On-foot player's Hearts and survival timers for a fresh Run (ticket #50).
  * @param {ReturnType<typeof createPlayerOnSphere>} player
  */
+export function resetPlayerDash(player) {
+  if (!player) return player;
+  player.dashTimer = 0;
+  player.dashCooldown = 0;
+  player.prevHandbrake = false;
+  return player;
+}
+
+/**
+ * Step the Quick Dash Behavior Perk On foot (spec #111, ticket #124).
+ * Rising edge on Handbrake triggers a 0.35 s +80% sprint burst (CD 5.0 / 3.8 / 2.6 s),
+ * plus brief invuln frames at Rank 3.
+ */
+export function stepQuickDash(player, { handbrakeHeld = false, perkMods = null, dt = 0 } = {}) {
+  const safeDt = Math.max(0, Number(dt) || 0);
+  player.dashTimer = Math.max(0, (player.dashTimer ?? 0) - safeDt);
+  player.dashCooldown = Math.max(0, (player.dashCooldown ?? 0) - safeDt);
+  const held = Boolean(handbrakeHeld);
+  const risingEdge = held && !player.prevHandbrake;
+  player.prevHandbrake = held;
+
+  const qd = perkMods?.quickDash;
+  const rank = qd?.rank ?? 0;
+  let triggered = false;
+  let invuln = false;
+  if (risingEdge && rank >= 1 && player.dashCooldown <= 0) {
+    const duration = qd.duration ?? 0.35;
+    player.dashTimer = duration;
+    player.dashCooldown = qd.cooldown ?? 5.0;
+    triggered = true;
+    if (qd.invuln) {
+      invuln = true;
+      player.hitGraceTimer = Math.max(player.hitGraceTimer ?? 0, duration);
+      player.playerInvulnTimer = Math.max(player.playerInvulnTimer ?? 0, duration);
+    }
+  }
+  const active = player.dashTimer > 0;
+  return {
+    triggered,
+    active,
+    speedMultiplier: active ? (qd?.speedMultiplier ?? 1.8) : 1,
+    invuln,
+  };
+}
+
 export function resetPlayerHearts(player) {
   player.hearts = HEARTS_MAX;
   player.maxHearts = HEARTS_MAX;
   player.hitGraceTimer = 0;
   player.heartRefillProgress = 0;
   player.dead = false;
+  resetPlayerDash(player);
   return player;
 }
 
@@ -162,7 +208,11 @@ export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 
     hearts: HEARTS_MAX,
     maxHearts: HEARTS_MAX,
     hitGraceTimer: 0,
+    playerInvulnTimer: 0,
     heartRefillProgress: 0,
+    dashTimer: 0,
+    dashCooldown: 0,
+    prevHandbrake: false,
     dead: false,
   };
 }

@@ -30,6 +30,51 @@ import { rayTargetHitOnSphere, reticlePointOnSphere } from './reticle.js';
 
 export const HEART_LOSS_FLASH_DURATION = 0.28;
 export const HEART_REFILL_PULSE_DURATION = 0.45;
+export const SYNERGY_BANNER_DURATION = 3.6;
+
+/**
+ * Pure state container for the non-blocking celebratory Synergy HUD toast banner (ticket #124).
+ */
+export function createSynergyBannerState() {
+  return { active: null, remaining: 0, queue: [] };
+}
+
+export function triggerSynergyBanner(bannerState, synergy) {
+  if (!bannerState || !synergy) return bannerState;
+  const entry = {
+    id: synergy.id ?? '',
+    name: synergy.name ?? 'Synergy',
+    description: synergy.description ?? '',
+  };
+  if (!bannerState.active) {
+    bannerState.active = entry;
+    bannerState.remaining = SYNERGY_BANNER_DURATION;
+  } else {
+    bannerState.queue.push(entry);
+  }
+  return bannerState;
+}
+
+export function resetSynergyBanner(bannerState) {
+  if (!bannerState) return bannerState;
+  bannerState.active = null;
+  bannerState.remaining = 0;
+  bannerState.queue.length = 0;
+  return bannerState;
+}
+
+export function stepSynergyBanner(bannerState, dt = 0) {
+  if (!bannerState) return { active: null, remaining: 0 };
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  if (bannerState.active && safeDt > 0) {
+    bannerState.remaining = Math.max(0, bannerState.remaining - safeDt);
+    if (bannerState.remaining <= 0) {
+      bannerState.active = bannerState.queue.shift() ?? null;
+      bannerState.remaining = bannerState.active ? SYNERGY_BANNER_DURATION : 0;
+    }
+  }
+  return { active: bannerState.active, remaining: bannerState.remaining };
+}
 
 /**
  * Create a fresh pure state container for On-foot Heart-loss flash,
@@ -147,6 +192,9 @@ export function createHud({ doc = document, win = globalThis } = {}) {
   const bossHpTextEl = doc.getElementById('boss-hp-text');
   const foundCarPromptEl = doc.getElementById('found-car-prompt');
   const foundGunPromptEl = doc.getElementById('found-gun-prompt');
+  const synergyBannerEl = doc.getElementById('synergy-banner');
+  const synergyBannerTitleEl = doc.getElementById('synergy-banner-title');
+  const synergyBannerDescEl = doc.getElementById('synergy-banner-desc');
   const stickKnobEl = doc.getElementById('stick-knob');
   const driftEl = doc.getElementById('drift');
   const jumpEl = doc.getElementById('jump');
@@ -155,6 +203,20 @@ export function createHud({ doc = document, win = globalThis } = {}) {
   let latestCompass = null;
   let latestRadarBlips = [];
   const heartCues = createHeartCueState();
+  const synergyBanner = createSynergyBannerState();
+
+  function applySynergyBannerDom() {
+    if (!synergyBannerEl) return;
+    const active = synergyBanner.active;
+    if (!active) {
+      synergyBannerEl.hidden = true;
+      return;
+    }
+    synergyBannerEl.hidden = false;
+    synergyBannerEl.dataset.synergyId = active.id;
+    if (synergyBannerTitleEl) synergyBannerTitleEl.textContent = `SYNERGY: ${active.name}`;
+    if (synergyBannerDescEl) synergyBannerDescEl.textContent = active.description;
+  }
   const _reticleVec = new THREE.Vector3();
 
   function applyHeartCueDom(visual) {
@@ -188,6 +250,10 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       reducedMotion: Boolean(state?.settings?.reducedMotion),
     });
     applyHeartCueDom(visual);
+    if ((state?.menu?.screen ?? 'playing') === 'playing') {
+      stepSynergyBanner(synergyBanner, dt);
+    }
+    applySynergyBannerDom();
     return visual;
   }
 
@@ -481,7 +547,11 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       const travel = state.settings?.touchSize === 'large' ? 42 : 36;
       stickKnobEl.style.transform = `translate(${touchState.moveX * travel}px, ${-touchState.moveZ * travel}px)`;
     }
-    if (driftEl) driftEl.style.display = state.driving ? 'block' : 'none';
+    if (driftEl) {
+      const hasDash = !state.driving && (state.progression?.perks?.quickDash ?? 0) >= 1;
+      driftEl.style.display = state.driving || hasDash ? 'block' : 'none';
+      driftEl.textContent = state.driving ? 'DRIFT' : 'DASH';
+    }
     if (jumpEl) jumpEl.style.display = state.driving ? 'none' : 'block';
   }
 
@@ -534,7 +604,16 @@ export function createHud({ doc = document, win = globalThis } = {}) {
     },
     resetHeartCues() {
       resetHeartCues(heartCues);
+      resetSynergyBanner(synergyBanner);
       applyHeartCueDom({ flashKind: null, flashOpacity: 0, vignetteOpacity: 0, lowHealthActive: false });
+      applySynergyBannerDom();
+    },
+    triggerSynergyBanner(synergy) {
+      triggerSynergyBanner(synergyBanner, synergy);
+      applySynergyBannerDom();
+    },
+    getSynergyBannerState() {
+      return { active: synergyBanner.active, remaining: synergyBanner.remaining, queued: synergyBanner.queue.length };
     },
     getHeartCueState() {
       return { ...heartCues };

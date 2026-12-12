@@ -5,6 +5,8 @@
 // so #115, #116, #127, #129, #130, and #131 edit disjoint helpers.
 import { hasCheckpoint } from '../game/checkpoint.js';
 import { formatCareerLine, getPassiveUpgradeOffers } from '../game/metaProgression.js';
+import { canRerollPerkOffer, getRerollCost } from '../game/progression.js';
+import { formatCurrentBuildSummary, getPerkSynergyHints } from '../game/synergies.js';
 import {
   cancelSaveImport,
   requestPersistentStorage,
@@ -51,7 +53,9 @@ export function createModals({
   const titleEl = doc.getElementById('title-screen');
   const perkScreenEl = doc.getElementById('perk-screen');
   const perkTitleEl = doc.getElementById('perk-title');
+  const perkCashEl = doc.getElementById('perk-cash');
   const perkChoicesEl = doc.getElementById('perk-choices');
+  const perkRerollEl = doc.getElementById('perk-reroll');
   const shopScreenEl = doc.getElementById('shop-screen');
   const shopTitleEl = doc.getElementById('shop-title');
   const shopCashEl = doc.getElementById('shop-cash');
@@ -71,6 +75,7 @@ export function createModals({
   const spendStarsChoicesEl = doc.getElementById('spend-stars-choices');
   const pauseScreenEl = doc.getElementById('pause-screen');
   const pauseNoticeEl = doc.getElementById('pause-notice');
+  const pauseBuildSummaryEl = doc.getElementById('pause-build-summary');
   const settingsScreenEl = doc.getElementById('settings-screen');
   const pauseBtnEl = doc.getElementById('pause-btn');
   const pauseResumeEl = doc.getElementById('pause-resume');
@@ -459,15 +464,21 @@ export function createModals({
 
   function renderPerkModal() {
     if (!perkChoicesEl || !state.progression?.activeOffer) return;
+    const cash = state.deliveryState?.cash ?? 0;
     if (perkTitleEl) {
       perkTitleEl.textContent = `Driver Level ${state.progression.level}`;
+    }
+    if (perkCashEl) {
+      perkCashEl.textContent = `Cash: $${cash}`;
     }
     perkChoicesEl.innerHTML = '';
     state.progression.activeOffer.forEach((offer, idx) => {
       const btn = doc.createElement('button');
       btn.type = 'button';
-      btn.className = 'perk-card';
+      const isBehavior = offer.category === 'behavior';
+      btn.className = isBehavior ? 'perk-card is-behavior' : 'perk-card';
       btn.dataset.perkId = offer.id;
+      btn.dataset.perkCategory = offer.category ?? 'stat';
       btn.dataset.perkIndex = String(idx + 1);
       const header = doc.createElement('div');
       header.className = 'perk-card-header';
@@ -479,14 +490,90 @@ export function createModals({
       lvlEl.textContent = `Lv ${offer.currentLevel} -> ${offer.nextLevel}/${offer.maxLevel}`;
       header.appendChild(nameEl);
       header.appendChild(lvlEl);
+      const tagsEl = doc.createElement('div');
+      tagsEl.className = 'perk-card-tags';
+      const catTag = doc.createElement('span');
+      catTag.className = isBehavior ? 'perk-tag perk-tag-behavior' : 'perk-tag perk-tag-stat';
+      catTag.textContent = isBehavior ? 'BEHAVIOR' : 'STAT';
+      tagsEl.appendChild(catTag);
+      const hints = getPerkSynergyHints(offer.id, state.progression, state.shopState);
+      for (const hint of hints) {
+        const synTag = doc.createElement('span');
+        synTag.className = hint.readyNow
+          ? 'perk-tag perk-tag-synergy is-ready'
+          : 'perk-tag perk-tag-synergy';
+        synTag.textContent = hint.readyNow
+          ? `ACTIVATES: ${hint.name}`
+          : `SYNERGY: ${hint.name}`;
+        tagsEl.appendChild(synTag);
+      }
       const descEl = doc.createElement('span');
       descEl.className = 'perk-card-desc';
       descEl.textContent = offer.description;
       btn.appendChild(header);
+      btn.appendChild(tagsEl);
       btn.appendChild(descEl);
       btn.addEventListener('click', () => getActions().selectPerk(offer.id));
       perkChoicesEl.appendChild(btn);
     });
+    if (perkRerollEl) {
+      const cost = getRerollCost(state.progression.rerollsUsedInRun ?? 0);
+      perkRerollEl.textContent = `Reroll ($${cost})`;
+      perkRerollEl.disabled = !canRerollPerkOffer(state.progression, cash, {
+        metaState: state.metaState,
+      });
+    }
+  }
+
+  function renderPauseBuildSummary() {
+    if (!pauseBuildSummaryEl) return;
+    const build = formatCurrentBuildSummary({
+      progression: state.progression,
+      shopState: state.shopState,
+      activeCar: state.activeCar,
+    });
+    pauseBuildSummaryEl.innerHTML = '';
+    const title = doc.createElement('div');
+    title.className = 'pause-build-title';
+    title.textContent = 'Current Build';
+    pauseBuildSummaryEl.appendChild(title);
+
+    const addRow = (label, value, extraClass = '') => {
+      const row = doc.createElement('div');
+      row.className = extraClass ? `pause-build-row ${extraClass}` : 'pause-build-row';
+      const lbl = doc.createElement('span');
+      lbl.className = 'pause-build-label';
+      lbl.textContent = label;
+      const val = doc.createElement('span');
+      val.className = 'pause-build-value';
+      val.textContent = value;
+      row.appendChild(lbl);
+      row.appendChild(val);
+      pauseBuildSummaryEl.appendChild(row);
+    };
+
+    addRow('Car', `${build.car.name} — ${build.car.passive}`);
+    addRow('Gun', `${build.gun.name} (${build.gun.trait})`);
+    const activeGear = build.gear.filter((g) => g.tier > 0);
+    addRow(
+      'Gear',
+      activeGear.length > 0
+        ? activeGear.map((g) => `${g.name} T${g.tier}`).join(' · ')
+        : 'None',
+    );
+    addRow(
+      'Perks',
+      build.perks.length > 0
+        ? build.perks.map((p) => `${p.name} ${p.level}/${p.maxLevel}`).join(' · ')
+        : 'None yet',
+    );
+    addRow(
+      'Synergies',
+      build.synergies.length > 0
+        ? build.synergies.map((s) => s.name).join(' · ')
+        : 'None active',
+      build.synergies.length > 0 ? 'has-synergies' : '',
+    );
   }
 
   function renderShopModal() {
@@ -580,7 +667,9 @@ export function createModals({
     if (runOverEl) runOverEl.hidden = state.menu.screen !== 'runOver';
     if (spendStarsScreenEl) spendStarsScreenEl.hidden = state.menu.screen !== 'spendStars';
     if (leaveEl) leaveEl.hidden = state.menu.screen !== 'playing';
-    if (state.menu.screen !== 'paused') {
+    if (state.menu.screen === 'paused') {
+      renderPauseBuildSummary();
+    } else {
       setPauseNotice('');
     }
     if (state.menu.screen !== 'settings') {
@@ -825,6 +914,7 @@ export function createModals({
   if (settingResetConfirmEl) {
     settingResetConfirmEl.addEventListener('click', () => getActions().resetAllProgress());
   }
+  if (perkRerollEl) perkRerollEl.addEventListener('click', () => getActions().rerollPerks?.());
   if (shopCloseEl) shopCloseEl.addEventListener('click', () => getActions().closeGunShop());
   if (shiftCashOutBtnEl) {
     shiftCashOutBtnEl.addEventListener('click', () => getActions().cashOutShiftAction?.());
@@ -911,6 +1001,7 @@ export function createModals({
     renderRunOverSummary,
     renderSpendStarsScreen,
     renderPerkModal,
+    renderPauseBuildSummary,
     renderShopModal,
     syncAudioSettingsUi,
     syncGraphicsSettingsUi,

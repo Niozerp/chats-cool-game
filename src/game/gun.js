@@ -238,6 +238,15 @@ function buildVolleyOnSphere(gun, pos, dir, opts = {}) {
 }
 
 /**
+ * Fire a cover-burst volley (e.g. Roof Turret Behavior Perk) without consuming
+ * the player's own Gun cooldown or reload state.
+ */
+export function fireCoverVolleyOnSphere(turretState, pos, dir, opts = {}) {
+  const state = turretState ?? { shotSeq: 0 };
+  return buildVolleyOnSphere(state, pos, dir, opts);
+}
+
+/**
  * Attempt to fire one or more spherical projectiles with Perk modifiers
  * (fire rate, extra projectiles, piercing, shot range) and Gun catalog traits
  * (burst, twin-shot lateral offset, rotary jitter, splash) (tickets #51, #81).

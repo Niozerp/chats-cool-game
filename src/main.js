@@ -215,6 +215,7 @@ const feedback = createFeedbackRouter([
       particles.spawnSmoke(pt.x, pt.y, pt.z, pos);
       worldRenderer.syncDeliveryMarkers(state);
     },
+    onSynergyActivated({ synergy }) { hud.triggerSynergyBanner(synergy); },
     onEquippedGunChange() {
       combatRenderer.syncEquippedBlasterModel(state.shopState);
     },
