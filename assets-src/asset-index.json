@@ -7093,6 +7093,38 @@
       "scale": 12
     }
   ],
+  "skyboxes-space": [
+    {
+      "name": "skybox-space-band",
+      "path": "assets/skyboxes-space/skybox-space-band.webp",
+      "hash": "825f1797",
+      "scale": 1
+    },
+    {
+      "name": "skybox-space-dark",
+      "path": "assets/skyboxes-space/skybox-space-dark.webp",
+      "hash": "0d3c3e9b",
+      "scale": 1
+    },
+    {
+      "name": "skybox-space-day",
+      "path": "assets/skyboxes-space/skybox-space-day.webp",
+      "hash": "a2761f8d",
+      "scale": 1
+    },
+    {
+      "name": "skybox-space-galaxy",
+      "path": "assets/skyboxes-space/skybox-space-galaxy.webp",
+      "hash": "6811d432",
+      "scale": 1
+    },
+    {
+      "name": "skybox-space-nebula",
+      "path": "assets/skyboxes-space/skybox-space-nebula.webp",
+      "hash": "1b957bd9",
+      "scale": 1
+    }
+  ],
   "toy-car-kit": [
     {
       "name": "gate-finish",

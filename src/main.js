@@ -101,24 +101,20 @@ const updateSW = registerSW({
 });
 reloadPwa = () => updateSW(true);
 
+const assetBaseUrl = import.meta.env?.BASE_URL ?? '/';
 const assetIndex = await loadAssetIndex();
-const modelLoader = createModelLoader({
-  assetIndex,
-  baseUrl: import.meta.env?.BASE_URL ?? '/',
-  onProgress: modals.updateLoadingProgress,
-});
+sceneRig.setAssetIndex(assetIndex, assetBaseUrl);
+const modelLoader = createModelLoader({ assetIndex, baseUrl: assetBaseUrl, onProgress: modals.updateLoadingProgress });
 
 const worldRenderer = createWorldRenderer({
-  scene: sceneRig.scene,
-  roadMat,
-  townPadMat,
+  scene: sceneRig.scene, roadMat, townPadMat,
   registerAssetConsumer: modelLoader.registerAssetConsumer,
+  getDuskFactor: sceneRig.getDuskFactor,
 });
 const carRenderer = createCarRenderer({
-  scene: sceneRig.scene,
+  scene: sceneRig.scene, particles, getState: () => state,
   registerAssetConsumer: modelLoader.registerAssetConsumer,
-  particles,
-  getState: () => state,
+  getDuskFactor: sceneRig.getDuskFactor,
 });
 const combatRenderer = createCombatRenderer({
   scene: sceneRig.scene,
@@ -186,6 +182,7 @@ const feedback = createFeedbackRouter([
     onExplosion({ pos }) {
       const ept = terrainSurfacePoint(state.planet.terrain, pos, 0.8);
       particles.spawnPop(ept.x, ept.y, ept.z, pos, 0xf97316, 10);
+      particles.spawnDecalRing(ept.x, ept.y, ept.z, pos, { color: 0xff6b4a, endRadius: 5.5, critical: true });
     },
     onBreakableSmash({ broken }) {
       for (const hit of broken) {
@@ -259,6 +256,7 @@ sim = createSimulation({
     ({ anchorPos }) => {
       const qReset = qualityGovernor.resetForNewRun();
       if (qReset.changed) applyQualityProfile(qReset.profile);
+      particles.clear();
       sceneRig.resetSky();
       sceneRig.resetSunReference(state.driving ? state.activeCar.forward : state.player.forward);
       combatRenderer.clearShotMeshes();

@@ -36,7 +36,10 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   const shotMeshes = new Map();
   const boltGeo = new THREE.CapsuleGeometry(0.055, 0.3, 4, 8);
   boltGeo.rotateX(Math.PI / 2);
-  const boltMat = new THREE.MeshBasicMaterial({ color: 0x7dff5a, toneMapped: false });
+  const boltMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0x7dff5a).multiplyScalar(1.6),
+    toneMapped: false,
+  });
 
   const blasterPrototypes = new Map();
   let foundGunPedestalProto = null;

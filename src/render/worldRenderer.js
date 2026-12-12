@@ -12,7 +12,7 @@ import {
   buildTownStreetsData,
   distanceToRoadSegment,
 } from '../game/planetGenerator.js';
-import { greatCircleDistance, localFrame } from '../game/sphere.js';
+import { greatCircleDistance, localFrame, moveOnSphere } from '../game/sphere.js';
 import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS } from '../game/terrain.js';
 import { DROP_OFF_RADIUS } from '../game/yard.js';
 import { BEACON_HEIGHT, isBeaconVisibleOverHorizon } from '../ui/navigation.js';
@@ -41,8 +41,14 @@ function buildBufferGeometryFromData(data) {
   return geo;
 }
 
-export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetConsumer }) {
-  // Shared geometries & materials for Drop-off rings and Yard gate posts.
+export function createWorldRenderer({
+  scene,
+  roadMat,
+  townPadMat,
+  registerAssetConsumer,
+  getDuskFactor = () => 0,
+}) {
+  // Shared geometries & materials for Drop-off rings, Yard gate posts, and Dusk glow props.
   // Never dispose these inside disposeFeatureEntry (shared across all streamed Towns/Farmhouses).
   const dropOffRingGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 0.72, DROP_OFF_RADIUS, 28);
   dropOffRingGeo.rotateX(-Math.PI / 2);
@@ -71,6 +77,94 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     roughness: 0.65,
     metalness: 0,
   });
+
+  // Dusk emissive lighting props (ZERO real PointLights: toneMapped:false + additive ground pools).
+  const streetlightPoleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.2, 8);
+  streetlightPoleGeo.translate(0, 2.6, 0);
+  const streetlightPoleMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4458,
+    roughness: 0.6,
+    metalness: 0.15,
+  });
+  const streetlightBulbGeo = new THREE.SphereGeometry(0.26, 10, 8);
+  streetlightBulbGeo.translate(0, 5.15, 0);
+  const streetlightBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfff0c2,
+    emissive: new THREE.Color(0xffc864),
+    emissiveIntensity: 0,
+    roughness: 0.3,
+    toneMapped: false,
+  });
+  const streetlightPoolGeo = new THREE.CircleGeometry(3.8, 20);
+  streetlightPoolGeo.rotateX(-Math.PI / 2);
+  const streetlightPoolMat = new THREE.MeshBasicMaterial({
+    color: 0xffd17a,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const awningGeo = new THREE.BoxGeometry(5.2, 0.34, 1.8);
+  awningGeo.translate(0, 3.1, 3.6);
+  const awningMat = new THREE.MeshStandardMaterial({
+    color: 0xff6b4a,
+    emissive: new THREE.Color(0xff7d3b),
+    emissiveIntensity: 0.25,
+    roughness: 0.45,
+    toneMapped: false,
+  });
+  const awningPoolGeo = new THREE.CircleGeometry(4.2, 20);
+  awningPoolGeo.rotateX(-Math.PI / 2);
+  awningPoolGeo.translate(0, 0.15, 4.4);
+  const awningPoolMat = new THREE.MeshBasicMaterial({
+    color: 0xff9e5e,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const porchBulbGeo = new THREE.SphereGeometry(0.24, 10, 8);
+  porchBulbGeo.translate(0, 2.8, 0);
+  const porchBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c4,
+    emissive: new THREE.Color(0xffcf6e),
+    emissiveIntensity: 0,
+    roughness: 0.3,
+    toneMapped: false,
+  });
+  const porchPoolGeo = new THREE.CircleGeometry(2.8, 20);
+  porchPoolGeo.rotateX(-Math.PI / 2);
+  const porchPoolMat = new THREE.MeshBasicMaterial({
+    color: 0xffd98a,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const SHARED_GEOS = new Set([
+    dropOffRingGeo,
+    dropOffFillGeo,
+    gatePostGeo,
+    streetlightPoleGeo,
+    streetlightBulbGeo,
+    streetlightPoolGeo,
+    awningGeo,
+    awningPoolGeo,
+    porchBulbGeo,
+    porchPoolGeo,
+  ]);
 
   const worldFeaturesGroup = new THREE.Group();
   scene.add(worldFeaturesGroup);
@@ -144,6 +238,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
   pickupZoneGroup.visible = false;
   scene.add(pickupZoneGroup);
 
+  const activeDropOffBaseColor = new THREE.Color(0x38e07b);
   const activeDropOffGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 1.05, DROP_OFF_RADIUS * 1.38, 32);
   activeDropOffGeo.rotateX(-Math.PI / 2);
   const activeDropOffMat = new THREE.MeshBasicMaterial({
@@ -152,8 +247,27 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
+    toneMapped: false,
   });
-  const activeDropOffMesh = new THREE.Mesh(activeDropOffGeo, activeDropOffMat);
+  const activeDropOffPulseGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 1.15, DROP_OFF_RADIUS * 1.48, 32);
+  activeDropOffPulseGeo.rotateX(-Math.PI / 2);
+  const activeDropOffPulseMat = new THREE.MeshBasicMaterial({
+    color: 0x5bffb4,
+    transparent: true,
+    opacity: 0.35,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    toneMapped: false,
+  });
+  const activeDropOffMesh = new THREE.Group();
+  activeDropOffMesh.add(new THREE.Mesh(activeDropOffGeo, activeDropOffMat));
+  const activeDropOffPulseRing = new THREE.Mesh(activeDropOffPulseGeo, activeDropOffPulseMat);
+  activeDropOffPulseRing.position.y = 0.03;
+  activeDropOffMesh.add(activeDropOffPulseRing);
   activeDropOffMesh.visible = false;
   scene.add(activeDropOffMesh);
 
@@ -209,13 +323,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     worldFeaturesGroup.remove(entry.group);
     entry.group.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
-      else if (
-        o.isMesh &&
-        o.geometry &&
-        o.geometry !== dropOffRingGeo &&
-        o.geometry !== dropOffFillGeo &&
-        o.geometry !== gatePostGeo
-      ) {
+      else if (o.isMesh && o.geometry && !SHARED_GEOS.has(o.geometry)) {
         o.geometry.dispose();
       }
     });
@@ -323,13 +431,16 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     const dummy = new THREE.Object3D();
     const ringMesh = new THREE.InstancedMesh(dropOffRingGeo, dropOffRingMat, customers.length);
     const fillMesh = new THREE.InstancedMesh(dropOffFillGeo, dropOffFillMat, customers.length);
+    const porchBulbMesh = new THREE.InstancedMesh(porchBulbGeo, porchBulbMat, customers.length);
+    const porchPoolMesh = new THREE.InstancedMesh(porchPoolGeo, porchPoolMat, customers.length);
     const postCount = customers.reduce((sum, c) => sum + (c.gatePosts?.length ?? 0), 0);
     const postMesh =
       postCount > 0 ? new THREE.InstancedMesh(gatePostGeo, gatePostMat, postCount) : null;
-    ringMesh.castShadow = false;
-    ringMesh.receiveShadow = false;
-    fillMesh.castShadow = false;
-    fillMesh.receiveShadow = false;
+    for (const m of [ringMesh, fillMesh, porchBulbMesh, porchPoolMesh]) {
+      m.castShadow = false;
+      m.receiveShadow = false;
+    }
+    porchPoolMesh.renderOrder = 1;
     if (postMesh) {
       postMesh.castShadow = true;
       postMesh.receiveShadow = true;
@@ -342,6 +453,8 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       dummy.updateMatrix();
       ringMesh.setMatrixAt(i, dummy.matrix);
       fillMesh.setMatrixAt(i, dummy.matrix);
+      porchBulbMesh.setMatrixAt(i, dummy.matrix);
+      porchPoolMesh.setMatrixAt(i, dummy.matrix);
       if (postMesh && c.gatePosts) {
         for (const gp of c.gatePosts) {
           orientOnTerrain(dummy, terrain, gp.pos, gp.forward, 0, false);
@@ -351,18 +464,82 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
         }
       }
     }
-    ringMesh.instanceMatrix.needsUpdate = true;
-    fillMesh.instanceMatrix.needsUpdate = true;
-    ringMesh.computeBoundingSphere();
-    fillMesh.computeBoundingSphere();
-    group.add(ringMesh, fillMesh);
+    for (const m of [ringMesh, fillMesh, porchBulbMesh, porchPoolMesh]) {
+      m.instanceMatrix.needsUpdate = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
     if (postMesh) {
       postMesh.instanceMatrix.needsUpdate = true;
       postMesh.computeBoundingSphere();
       group.add(postMesh);
-      return 3;
+      return 5;
     }
-    return 2;
+    return 4;
+  }
+
+  const STREETLIGHT_OFFSETS = [
+    [-7.2, 28], [7.2, 28], [-7.2, -28], [7.2, -28],
+    [-7.2, 58], [7.2, 58], [-7.2, -58], [7.2, -58],
+    [28, -7.2], [28, 7.2], [-28, -7.2], [-28, 7.2],
+    [58, -7.2], [58, 7.2], [-58, -7.2], [-58, 7.2],
+  ];
+
+  function addTownDuskLightsToGroup(terrain, group, town) {
+    const radius = terrain.radius;
+    const frame = localFrame(town.center, town.forward);
+    const dummy = new THREE.Object3D();
+    const n = STREETLIGHT_OFFSETS.length;
+    const poleMat = lambertStatic ? createLambertPair(streetlightPoleMat) : streetlightPoleMat;
+    const poleMesh = new THREE.InstancedMesh(streetlightPoleGeo, poleMat, n);
+    const bulbMesh = new THREE.InstancedMesh(streetlightBulbGeo, streetlightBulbMat, n);
+    const poolMesh = new THREE.InstancedMesh(streetlightPoolGeo, streetlightPoolMat, n);
+    poleMesh.castShadow = false;
+    poleMesh.receiveShadow = true;
+    bulbMesh.castShadow = false;
+    bulbMesh.receiveShadow = false;
+    poolMesh.castShadow = false;
+    poolMesh.receiveShadow = false;
+    poolMesh.renderOrder = 1;
+
+    for (let i = 0; i < n; i++) {
+      const [ox, oz] = STREETLIGHT_OFFSETS[i];
+      const disp = {
+        x: frame.right.x * ox + frame.forward.x * oz,
+        y: frame.right.y * ox + frame.forward.y * oz,
+        z: frame.right.z * ox + frame.forward.z * oz,
+      };
+      const pos = moveOnSphere(town.center, disp, radius);
+      orientOnTerrain(dummy, terrain, pos, frame.forward, 0, false);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      poleMesh.setMatrixAt(i, dummy.matrix);
+      bulbMesh.setMatrixAt(i, dummy.matrix);
+      orientOnTerrain(dummy, terrain, pos, frame.forward, 0.14, false);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      poolMesh.setMatrixAt(i, dummy.matrix);
+    }
+    for (const m of [poleMesh, bulbMesh, poolMesh]) {
+      m.instanceMatrix.needsUpdate = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
+
+    let added = 3;
+    if (town.restaurant?.pos && town.restaurant?.forward) {
+      const awningMesh = new THREE.Mesh(awningGeo, awningMat);
+      orientOnTerrain(awningMesh, terrain, town.restaurant.pos, town.restaurant.forward, 0, false);
+      awningMesh.castShadow = false;
+      awningMesh.receiveShadow = false;
+      group.add(awningMesh);
+      const apronPool = new THREE.Mesh(awningPoolGeo, awningPoolMat);
+      orientOnTerrain(apronPool, terrain, town.restaurant.pos, town.restaurant.forward, 0, false);
+      apronPool.renderOrder = 1;
+      group.add(apronPool);
+      added += 2;
+    }
+    return added;
   }
 
   function buildTownInstancedEntry(terrain, town) {
@@ -392,6 +569,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       });
     }
     instancedCount += addDropOffMarkersToGroup(terrain, group, town.customers);
+    instancedCount += addTownDuskLightsToGroup(terrain, group, town);
     worldFeaturesGroup.add(group);
     return { group, instancedCount };
   }
@@ -628,7 +806,27 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     }
   }
 
+  function applyDuskGlow(duskFactor, nowMs = performance.now()) {
+    const f = Math.max(0, Math.min(1, Number(duskFactor) || 0));
+    streetlightBulbMat.emissiveIntensity = f * 3.4;
+    streetlightPoolMat.opacity = f * 0.24;
+    awningMat.emissiveIntensity = 0.25 + f * 1.95;
+    awningPoolMat.opacity = f * 0.22;
+    porchBulbMat.emissiveIntensity = f * 3.0;
+    porchPoolMat.opacity = f * 0.26;
+    activeDropOffMat.color.copy(activeDropOffBaseColor).multiplyScalar(1 + f * 0.9);
+    if (activeDropOffMesh.visible) {
+      const wave = (nowMs * 0.0009) % 1;
+      const pulseScale = 0.92 + wave * 0.42;
+      activeDropOffPulseRing.scale.set(pulseScale, 1, pulseScale);
+      activeDropOffPulseMat.opacity = (1 - wave) * (0.28 + f * 0.52);
+    }
+    return f;
+  }
+
   function updateBeaconVisibility(state, focusPos, camAltitude) {
+    const nowMs = performance.now();
+    applyDuskGlow(getDuskFactor(), nowMs);
     const target = activeDeliveryTarget(state.deliveryState?.current ?? null);
     if (!target) {
       beaconGroup.visible = false;
@@ -642,7 +840,7 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       BEACON_HEIGHT,
     );
     if (beaconGroup.visible) {
-      const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.0045);
+      const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.0045);
       beaconOuterMat.opacity = 0.32 + pulse * 0.22;
       const s = 0.94 + pulse * 0.14;
       beaconOuterMesh.scale.set(s, 1, s);
@@ -679,7 +877,9 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
               : [0x22c55e, 0xbbf7d0];
       beaconOuterMat.color.setHex(dropColors[0]);
       beaconCoreMat.color.setHex(dropColors[1]);
-      activeDropOffMat.color.setHex(dropColors[0]);
+      activeDropOffBaseColor.setHex(dropColors[0]);
+      activeDropOffMat.color.copy(activeDropOffBaseColor);
+      activeDropOffPulseMat.color.setHex(dropColors[1]);
     }
   }
 
@@ -689,8 +889,21 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
     hideBreakableProp,
     syncWorldFeatures,
     setQualityProfile,
+    applyDuskGlow,
     updateBeaconVisibility,
     syncDeliveryMarkers,
+    getDuskGlowMaterials() {
+      return {
+        streetlightBulbMat,
+        streetlightPoolMat,
+        awningMat,
+        awningPoolMat,
+        porchBulbMat,
+        porchPoolMat,
+        activeDropOffMat,
+        activeDropOffPulseMat,
+      };
+    },
     getStreamedTownCount() {
       return streamedTowns.size;
     },

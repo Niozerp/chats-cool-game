@@ -404,6 +404,16 @@ export function installDebugBridge(
     get composerAllocated() {
       return sceneRig.isComposerAllocated?.() ?? false;
     },
+    get pmremAllocated() {
+      return sceneRig.isPmremAllocated?.() ?? false;
+    },
+    get atmosphere() {
+      return sceneRig.getAtmosphereState?.() ?? null;
+    },
+    get duskFactor() {
+      return sceneRig.getDuskFactor?.() ?? 0;
+    },
+    setAtmospherePhase: (phase, opts) => sceneRig.setAtmospherePhase?.(phase, opts) ?? null,
     get toneMapping() {
       return sceneRig.renderer.toneMapping;
     },

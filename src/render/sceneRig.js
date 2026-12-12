@@ -1,6 +1,7 @@
-// Three.js scene, camera, renderer, lighting, dynamic texel-snapped PCFShadowMap,
-// Low-tier contact blobs, PMREM environment, and lazy High/Ultra EffectComposer
-// (ADR-0008, tickets #6, #9, #114, #116).
+// Three.js scene, camera, renderer, 5-phase atmospheric lighting & skyboxes,
+// dynamic texel-snapped PCFShadowMap, Low-tier contact blobs, lazy Medium+
+// PMREM environment, and lazy High/Ultra EffectComposer
+// (ADR-0008, tickets #6, #9, #114, #116, #117).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -9,7 +10,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { horizonDistance, localFrame } from '../game/sphere.js';
 import { terrainSurfacePoint } from '../game/terrain.js';
-import { setFresnelRimEnabled } from './materials.js';
+import { createAtmosphereController } from './atmosphere.js';
+import { setFresnelRimEnabled, sharedRimUniforms } from './materials.js';
 import { getQualityProfile } from './qualityGovernor.js';
 import { orientOnTerrain } from './surfaceMath.js';
 
@@ -17,7 +19,6 @@ export const PLANET_SKY_COLOR = 0x87ceeb;
 export const PLANET_GROUND_COLOR = '#e8e8e8';
 export const INITIAL_CAMERA_ALTITUDE = 8;
 
-const SUN_OFFSET = new THREE.Vector3(30, 50, 20);
 const BLOOM_STRENGTH = 0.3;
 const BLOOM_RADIUS = 0.45;
 const BLOOM_THRESHOLD = 0.92;
@@ -103,7 +104,7 @@ export function createSceneRig({
 }) {
   const initialHorizon = horizonDistance(INITIAL_CAMERA_ALTITUDE, planetRadius);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(PLANET_SKY_COLOR);
+  scene.background = null;
   scene.fog = new THREE.Fog(PLANET_SKY_COLOR, initialHorizon * 0.45, initialHorizon);
 
   const camera = new THREE.PerspectiveCamera(70, win.innerWidth / win.innerHeight, 0.1, 1500);
@@ -123,8 +124,8 @@ export function createSceneRig({
 
   const deviceCapabilities = probeDeviceCapabilities(renderer, win);
 
-  const sun = new THREE.DirectionalLight(0xfff2d0, 2.2);
-  sun.position.copy(SUN_OFFSET);
+  const sun = new THREE.DirectionalLight(0xfff7e6, 2.35);
+  sun.position.set(34, 48, 28);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -42;
@@ -138,8 +139,19 @@ export function createSceneRig({
   scene.add(sun);
   scene.add(sun.target);
 
-  const hemiLight = new THREE.HemisphereLight(0xbfe3ff, 0x8a9a6a, 1.0);
+  const hemiLight = new THREE.HemisphereLight(0xbfe5ff, 0x7ca262, 1.05);
   scene.add(hemiLight);
+
+  // 5-phase atmospheric lighting, Kenney Space skyboxes, spherical skyDome fallback, lazy PMREM.
+  const atmosphere = createAtmosphereController({
+    scene,
+    sun,
+    hemiLight,
+    camera,
+    renderer,
+    rimColorTarget: sharedRimUniforms.uRimColor.value,
+    doc,
+  });
 
   // Low-tier grounded contact shadow blobs (shown only when real shadows are disabled).
   const contactBlobTex = createContactBlobTexture(doc);
@@ -240,48 +252,24 @@ export function createSceneRig({
     return gtaoPass;
   }
 
-  // Procedural sky-to-ground gradient PMREM ambient environment (replaced cleanly in #117).
-  {
-    const c = doc.createElement('canvas');
-    c.width = 16;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    const grad = ctx.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0, '#87ceeb');
-    grad.addColorStop(0.5, '#e8f2f8');
-    grad.addColorStop(0.55, '#6f8f56');
-    grad.addColorStop(1, '#4c6b3d');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 16, 128);
-    const envTex = new THREE.CanvasTexture(c);
-    envTex.mapping = THREE.EquirectangularReflectionMapping;
-    envTex.colorSpace = THREE.SRGBColorSpace;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(envTex).texture;
-    envTex.dispose();
-    pmrem.dispose();
-  }
-
   function resetSky() {
-    scene.background = new THREE.Color(PLANET_SKY_COLOR);
+    atmosphere.reset();
   }
 
   function resetSunReference(forward) {
     sunRefForward = { ...forward };
   }
 
-  function updateShadowRig(focus) {
+  function positionSunInFrame(focus, frame, sunOffset) {
     const terrain = getTerrain();
-    const frame = localFrame(focus.pos, sunRefForward);
-    sunRefForward = frame.forward;
     hemiLight.position.set(frame.up.x, frame.up.y, frame.up.z);
     const pt = terrainSurfacePoint(terrain, focus.pos, 0);
     const sx =
-      frame.up.x * SUN_OFFSET.y + frame.forward.x * SUN_OFFSET.z - frame.right.x * SUN_OFFSET.x;
+      frame.up.x * sunOffset.y + frame.forward.x * sunOffset.z - frame.right.x * sunOffset.x;
     const sy =
-      frame.up.y * SUN_OFFSET.y + frame.forward.y * SUN_OFFSET.z - frame.right.y * SUN_OFFSET.x;
+      frame.up.y * sunOffset.y + frame.forward.y * sunOffset.z - frame.right.y * sunOffset.x;
     const sz =
-      frame.up.z * SUN_OFFSET.y + frame.forward.z * SUN_OFFSET.z - frame.right.z * SUN_OFFSET.x;
+      frame.up.z * sunOffset.y + frame.forward.z * sunOffset.z - frame.right.z * sunOffset.x;
     sun.target.position.set(pt.x, pt.y, pt.z);
     sun.position.set(pt.x + sx, pt.y + sy, pt.z + sz);
     if (!sun.castShadow) return;
@@ -303,6 +291,13 @@ export function createSceneRig({
       sun.target.position.y + sy,
       sun.target.position.z + sz,
     );
+  }
+
+  function updateShadowRig(focus) {
+    const frame = localFrame(focus.pos, sunRefForward);
+    sunRefForward = frame.forward;
+    positionSunInFrame(focus, frame, atmosphere.getSunOffset());
+    return frame;
   }
 
   function updateContactBlobs(state) {
@@ -340,9 +335,12 @@ export function createSceneRig({
     }
   }
 
-  // Extension hook for #117 5-phase lighting & skybox cycle.
-  function updateAtmosphere(_dt, focus) {
-    updateShadowRig(focus);
+  function updateAtmosphere(dt, focus) {
+    const frame = localFrame(focus.pos, sunRefForward);
+    sunRefForward = frame.forward;
+    const atm = atmosphere.update(dt, frame);
+    positionSunInFrame(focus, frame, atm.sunOffset);
+    return atm;
   }
 
   function setQualityProfile(profile) {
@@ -354,6 +352,9 @@ export function createSceneRig({
     currentDpr = Math.min(Math.max(1, Number(win.devicePixelRatio) || 1), cfg.dprCap);
     renderer.setPixelRatio(currentDpr);
     renderer.setSize(w, h);
+
+    // Lazy PMREM IBL on Medium/High/Ultra only; zero PMREM cost on Low.
+    atmosphere.setPmremEnabled(cfg.tier !== 'low');
 
     // Shadow frustum & resolution with clean map disposal on resize / disable.
     renderer.shadowMap.enabled = cfg.shadows;
@@ -444,11 +445,18 @@ export function createSceneRig({
     renderer,
     sun,
     hemiLight,
+    atmosphere,
     resetSky,
     resetSunReference,
     updateShadowRig,
     updateContactBlobs,
     updateAtmosphere,
+    setAssetIndex: (index, baseUrl) => atmosphere.setAssetIndex(index, baseUrl),
+    getDuskFactor: () => atmosphere.getDuskFactor(),
+    getAtmosphereState: () => atmosphere.getState(),
+    setAtmospherePhase: (phase, opts) => atmosphere.setPhase(phase, opts),
+    setAtmosphereCycleTime: (seconds, opts) => atmosphere.setCycleTime(seconds, opts),
+    isPmremAllocated: () => atmosphere.isPmremAllocated(),
     setQualityProfile,
     getQualityProfile() {
       return qualityProfile;

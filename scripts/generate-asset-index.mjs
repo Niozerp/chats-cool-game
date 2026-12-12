@@ -1,4 +1,4 @@
-// Scans assets-src/<kit-name>/ for GLB/gLTF files and writes
+// Scans assets-src/<kit-name>/ for GLB/gLTF/WebP files and writes
 // assets-src/asset-index.json: a manifest of kit -> asset entries with
 // logical names, loadable paths, 8-char SHA-256 content hashes, and the
 // kit's scale factor. World code resolves assets through AssetIndex
@@ -40,7 +40,7 @@ const KIT_SCALE_TARGETS = {
 };
 
 function logicalName(file) {
-  return basename(file).replace(/\.(glb|gltf)$/i, '');
+  return basename(file).replace(/\.(glb|gltf|webp)$/i, '');
 }
 
 function readGltfJson(file) {
@@ -151,7 +151,7 @@ function scan() {
     .sort((a, b) => a.name.localeCompare(b.name));
   for (const kit of kits) {
     const files = readdirSync(join(ASSETS_DIR, kit.name))
-      .filter((f) => /\.(glb|gltf)$/i.test(f))
+      .filter((f) => /\.(glb|gltf|webp)$/i.test(f))
       .sort();
     if (files.length === 0) continue;
     const scale = kitScale(kit.name);

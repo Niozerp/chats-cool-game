@@ -178,8 +178,8 @@ export function verifyDist(options = {}) {
     if (!precacheList.includes('assets/vendor-three-')) {
       errors.push('dist/sw.js does not precache the Tier 0 vendor-three chunk');
     }
-    if (/\.glb/i.test(precacheList)) {
-      errors.push('dist/sw.js precaches .glb kit assets (should be runtime CacheFirst only)');
+    if (/\.(?:glb|webp)/i.test(precacheList)) {
+      errors.push('dist/sw.js precaches .glb/.webp kit assets (should be runtime CacheFirst only)');
     }
     if (precacheList.includes('asset-index.json')) {
       errors.push('dist/sw.js precaches asset-index.json (should be NetworkFirst only)');

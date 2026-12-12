@@ -168,7 +168,7 @@ export function createHeroCarClearcoatMaterial(stdMat) {
 export function applyHeroCarClearcoat(root, enabled) {
   if (!root) return;
   root.traverse((o) => {
-    if (!o.isMesh || !o.material) return;
+    if (!o.isMesh || !o.material || o.userData?.isHeadlight) return;
     if (Array.isArray(o.material)) {
       o.material = o.material.map((m) => swapSingleClearcoat(m, enabled));
     } else {

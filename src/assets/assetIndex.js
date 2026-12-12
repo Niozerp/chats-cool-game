@@ -35,6 +35,9 @@ export function createAssetIndex(manifest) {
     }
   }
   return {
+    has(name) {
+      return byName.has(name);
+    },
     /**
      * Resolve a logical asset name to its loadable path and scale.
      * Callers never re-derive scale; the manifest's per-kit factor is the
