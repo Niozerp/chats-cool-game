@@ -18,7 +18,7 @@ import {
 } from '../src/game/planetGenerator.js';
 import { createTerrain, setTerrainPads, sampleTerrainHeight } from '../src/game/terrain.js';
 import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/game/sphere.js';
-import { ARCHETYPE_ORDER, createCarOnSphere, stepCarOnSphere } from '../src/game/carModel.js';
+import { DEFAULT_UNLOCKED_ARCHETYPES, createCarOnSphere, stepCarOnSphere } from '../src/game/carModel.js';
 import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/game/player.js';
 import {
   GATE_TO_DOOR_MIN,
@@ -203,12 +203,12 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
 
     const seenArchetypes = new Set();
     for (const fc of layout.foundCars) {
-      expect(ARCHETYPE_ORDER).toContain(fc.archetype);
+      expect(DEFAULT_UNLOCKED_ARCHETYPES).toContain(fc.archetype);
       seenArchetypes.add(fc.archetype);
       expect(len(fc.pos)).toBeCloseTo(1, 9);
       expect(dot(fc.pos, fc.forward)).toBeCloseTo(0, 9);
     }
-    expect(seenArchetypes.size).toBe(ARCHETYPE_ORDER.length);
+    expect(seenArchetypes.size).toBe(DEFAULT_UNLOCKED_ARCHETYPES.length);
   });
 
   it('keeps all Town buildings clear of incoming inter-Town Roads', () => {

@@ -328,12 +328,13 @@ export function maybeDropCoin(state, zombie, opts = {}) {
  * @param {{ x: number, y: number, z: number }} collectorPos
  * @param {number} [planetRadius]
  */
-export function collectCoins(state, collectorPos, planetRadius = PLANET_RADIUS) {
+export function collectCoins(state, collectorPos, planetRadius = PLANET_RADIUS, opts = {}) {
   if (!state.coins || state.coins.length === 0) {
     return { collected: [], cashEarned: 0 };
   }
   const mods = getPerkModifiers(state);
-  const pickupRadius = COIN_BASE_PICKUP_RADIUS * mods.pickupRadiusMultiplier;
+  const pickupRadius =
+    COIN_BASE_PICKUP_RADIUS * mods.pickupRadiusMultiplier * (opts.pickupRadiusMultiplier ?? 1);
   const collected = [];
   let cashEarned = 0;
   for (let i = state.coins.length - 1; i >= 0; i--) {

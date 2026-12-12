@@ -15,7 +15,7 @@ import {
   rotateInTangentPlane,
 } from './sphere.js';
 import { mulberry32, sampleTerrainHeight, sampleTerrainNormal, terrainSurfacePoint } from './terrain.js';
-import { ARCHETYPE_ORDER } from './carModel.js';
+import { DEFAULT_UNLOCKED_ARCHETYPES, SPECIALTY_ARCHETYPES } from './carModel.js';
 import {
   createYardSpec,
   overlapsYardFootprint,
@@ -586,15 +586,31 @@ function buildRoadGraph(centers, rand, radius) {
   return Array.from(edgeMap.values());
 }
 
+/** Rare spawn weight for unlocked specialty Cars (Ram Truck, Turbo Coupe) as Found Cars. */
+export const FOUND_CAR_SPECIALTY_CHANCE = 0.12;
+
 /**
  * Place Found Cars in Towns and along Roads with random archetypes.
+ * Unlocked specialty Cars (`ram`, `turbo`) join the Found Car spawn table rarely.
  */
-function buildFoundCars(towns, roads, rand, radius) {
+function buildFoundCars(towns, roads, rand, radius, opts = {}) {
   const foundCars = [];
   let nextId = 0;
+  const unlockedSet =
+    opts.unlockedArchetypes instanceof Set
+      ? opts.unlockedArchetypes
+      : Array.isArray(opts.unlockedArchetypes)
+        ? new Set(opts.unlockedArchetypes)
+        : null;
+  const unlockedSpecialty = unlockedSet
+    ? SPECIALTY_ARCHETYPES.filter((a) => unlockedSet.has(a))
+    : [];
 
   function pickArchetype() {
-    return ARCHETYPE_ORDER[Math.floor(rand() * ARCHETYPE_ORDER.length)];
+    if (unlockedSpecialty.length > 0 && rand() < FOUND_CAR_SPECIALTY_CHANCE) {
+      return unlockedSpecialty[Math.floor(rand() * unlockedSpecialty.length)];
+    }
+    return DEFAULT_UNLOCKED_ARCHETYPES[Math.floor(rand() * DEFAULT_UNLOCKED_ARCHETYPES.length)];
   }
 
   // 1-2 Found Cars parked on the streets of every Town (clear of start and buildings).
@@ -669,7 +685,7 @@ function buildFoundCars(towns, roads, rand, radius) {
  * @param {ReturnType<import('./terrain.js').createTerrain>} terrain
  * @param {number} [radius]
  */
-export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
+export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS, opts = {}) {
   const normalizedSeed = (Math.trunc(Number(seed)) >>> 0);
   const rand = mulberry32(normalizedSeed ^ 0x51f2a7c3);
 
@@ -679,7 +695,7 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS) {
     const incident = roads.filter((r) => r.from === idx || r.to === idx);
     return buildTown(idx, c, incident, terrain, rand, radius);
   });
-  const foundCars = buildFoundCars(towns, roads, rand, radius);
+  const foundCars = buildFoundCars(towns, roads, rand, radius, opts);
   const farmhouses = buildFarmhouses(towns, roads, foundCars, terrain, rand, radius);
   const customers = [...towns.flatMap((t) => t.customers), ...farmhouses];
   const pads = [

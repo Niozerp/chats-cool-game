@@ -28,7 +28,9 @@ describe('carModelAssetForStats', () => {
     expect(carModelAssetForStats(carStatsForOwned(1))).toBe(CAR_MODEL_BY_ARCHETYPE.fast);
     expect(carModelAssetForStats(carStatsForOwned(2))).toBe(CAR_MODEL_BY_ARCHETYPE.heavy);
     expect(carModelAssetForStats(carStatsForOwned(3))).toBe(CAR_MODEL_BY_ARCHETYPE.drifty);
-    expect(carModelAssetForStats(carStatsForOwned(99))).toBe(CAR_MODEL_BY_ARCHETYPE.drifty);
+    expect(carModelAssetForStats(carStatsForOwned(4))).toBe(CAR_MODEL_BY_ARCHETYPE.ram);
+    expect(carModelAssetForStats(carStatsForOwned(5))).toBe(CAR_MODEL_BY_ARCHETYPE.turbo);
+    expect(carModelAssetForStats(carStatsForOwned(99))).toBe(CAR_MODEL_BY_ARCHETYPE.turbo);
   });
 
   it('variant stat objects keep their archetype model (variants are stat-only)', () => {

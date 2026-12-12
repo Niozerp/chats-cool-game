@@ -25,7 +25,9 @@ import {
 import { sampleTerrainHeight } from './terrain.js';
 import { groundPlayer } from './player.js';
 
-export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty'];
+export const DEFAULT_UNLOCKED_ARCHETYPES = ['fast', 'heavy', 'drifty'];
+export const SPECIALTY_ARCHETYPES = ['ram', 'turbo'];
+export const ARCHETYPE_ORDER = ['fast', 'heavy', 'drifty', 'ram', 'turbo'];
 
 export const MAX_SPEED = 20; // m/s forward
 export const MAX_REVERSE = 6; // m/s backward
@@ -106,7 +108,107 @@ export const CAR_VARIANTS = {
     steerRate: 3.0,
     maxHealth: 90,
   },
+  ram: {
+    archetype: 'ram',
+    label: 'Ram Truck',
+    maxSpeed: 19,
+    accel: 11.5,
+    brake: 28,
+    gripNormal: 5.8,
+    gripDrift: 2.0,
+    steerRate: 2.2,
+    maxHealth: 175,
+  },
+  turbo: {
+    archetype: 'turbo',
+    label: 'Turbo Coupe',
+    maxSpeed: 25,
+    accel: 16,
+    brake: 26,
+    gripNormal: 5.2,
+    gripDrift: 1.4,
+    steerRate: 2.8,
+    maxHealth: 95,
+  },
 };
+
+const DEFAULT_CAR_PASSIVE_MODIFIERS = Object.freeze({
+  roadSpeedMultiplier: 1,
+  drivingPickupRadiusMultiplier: 1,
+  lightZombieDamageMultiplier: 1,
+  bruteDamageMultiplier: 1,
+  ramSpeedLossMultiplier: 1,
+  driftBoostChargeWindowMultiplier: 1,
+  driftAngleControlMultiplier: 1,
+  driftBoostChargeRateMultiplier: 1,
+  driftBoostDurationMultiplier: 1,
+});
+
+/**
+ * Signature passives for the 6 playable Cars (spec #111, ticket #122).
+ */
+export const CAR_PASSIVES = Object.freeze({
+  base: Object.freeze({
+    summary: 'Balanced baseline',
+    modifiers: DEFAULT_CAR_PASSIVE_MODIFIERS,
+  }),
+  fast: Object.freeze({
+    summary: '+10% Road top speed · +40% Cash magnet while driving',
+    modifiers: Object.freeze({
+      ...DEFAULT_CAR_PASSIVE_MODIFIERS,
+      roadSpeedMultiplier: 1.1,
+      drivingPickupRadiusMultiplier: 1.4,
+    }),
+  }),
+  heavy: Object.freeze({
+    summary: '-35% Car contact damage from Walkers and Runners',
+    modifiers: Object.freeze({
+      ...DEFAULT_CAR_PASSIVE_MODIFIERS,
+      lightZombieDamageMultiplier: 0.65,
+    }),
+  }),
+  drifty: Object.freeze({
+    summary: '20% wider Drift Boost charge window · tighter Drift angle control',
+    modifiers: Object.freeze({
+      ...DEFAULT_CAR_PASSIVE_MODIFIERS,
+      driftBoostChargeWindowMultiplier: 1.2,
+      driftAngleControlMultiplier: 1.2,
+    }),
+  }),
+  ram: Object.freeze({
+    summary: '-45% Brute collision damage · 50% less speed loss ramming crowds',
+    modifiers: Object.freeze({
+      ...DEFAULT_CAR_PASSIVE_MODIFIERS,
+      bruteDamageMultiplier: 0.55,
+      ramSpeedLossMultiplier: 0.5,
+    }),
+  }),
+  turbo: Object.freeze({
+    summary: '25% faster Drift Boost charge · +30% Drift Boost duration',
+    modifiers: Object.freeze({
+      ...DEFAULT_CAR_PASSIVE_MODIFIERS,
+      driftBoostChargeRateMultiplier: 1.25,
+      driftBoostDurationMultiplier: 1.3,
+    }),
+  }),
+});
+
+/**
+ * Resolve signature passive modifiers for a Car instance, stats object, or archetype id.
+ * Defaults to neutral `1` multipliers for Starter Car or unknown ids.
+ * @param {string | { archetype?: string | null, stats?: { archetype?: string | null } } | null | undefined} carOrArchetype
+ */
+export function getCarPassiveModifiers(carOrArchetype) {
+  let key = 'base';
+  if (typeof carOrArchetype === 'string') {
+    key = carOrArchetype === 'starter' ? 'base' : carOrArchetype;
+  } else if (carOrArchetype && typeof carOrArchetype === 'object') {
+    const arch = carOrArchetype.archetype ?? carOrArchetype.stats?.archetype ?? null;
+    if (typeof arch === 'string') key = arch;
+  }
+  const entry = CAR_PASSIVES[key] ?? CAR_PASSIVES.base;
+  return { ...entry.modifiers };
+}
 
 /**
  * The stats of the Car the player currently drives, from how many Car
@@ -340,15 +442,18 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
     car.drifting = false;
     return car;
   }
-  const effectiveStats = opts.onRoad === false
-    ? { ...stats, maxSpeed: stats.maxSpeed * OFF_ROAD_SPEED_FACTOR }
+  const roadSpeedMult = opts.onRoad === true ? (opts.roadSpeedMultiplier ?? 1) : 1;
+  const maxSpeedScale = opts.onRoad === false ? OFF_ROAD_SPEED_FACTOR : roadSpeedMult;
+  const effectiveStats = maxSpeedScale !== 1
+    ? { ...stats, maxSpeed: stats.maxSpeed * maxSpeedScale }
     : stats;
   const speed = Math.hypot(car.vf, car.vl);
   const speedFactor = computeSteerFactor(car.vf, speed, input.throttle, stats.maxSpeed);
+  const driftAngleMult = car.drifting ? (opts.driftAngleControlMultiplier ?? 1) : 1;
 
   // Rotate the nose in the local tangent plane; velocity keeps its direction
   // until grip acts, generating lateral slip just like flat stepCar.
-  const dHeading = -input.steer * stats.steerRate * speedFactor * dt;
+  const dHeading = -input.steer * stats.steerRate * driftAngleMult * speedFactor * dt;
   const cosH = Math.cos(dHeading);
   const sinH = Math.sin(dHeading);
   const vf = car.vf * cosH + car.vl * sinH;

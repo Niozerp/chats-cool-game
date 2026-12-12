@@ -2,6 +2,7 @@
 // Pure and headless so simulation, UI, renderers, and tests read/write one
 // structured context without depending on Three.js or DOM globals.
 import { BASE_CAR_STATS, createCarOnSphere } from './carModel.js';
+import { getUnlockedCarArchetypes } from './garage.js';
 import { createGunState } from './gun.js';
 import { loadMetaState } from './metaProgression.js';
 import { createPlanet } from './planet.js';
@@ -57,7 +58,11 @@ export function muzzleOriginOnSphere(player, planetRadius) {
  */
 export function createRunState(options = {}) {
   const seed = options.seed ?? freshSeed();
-  const planet = createPlanet({ seed });
+  const metaState = options.metaState ?? loadMetaState();
+  const planet = createPlanet({
+    seed,
+    unlockedArchetypes: getUnlockedCarArchetypes(metaState),
+  });
   const player = createPlayerOnSphere(planet.playerSpawn.pos, planet.playerSpawn.forward);
   const starterCar = createStarterCar(planet.carSpawn.pos, planet.carSpawn.forward);
   const zombieSwarm = createZombieSwarm(planet.seed);
@@ -69,7 +74,7 @@ export function createRunState(options = {}) {
     resetConfirm: createResetConfirmation(),
     importConfirm: createImportConfirmation(),
     cameraShake: createCameraShake(),
-    metaState: options.metaState ?? loadMetaState(),
+    metaState,
     player,
     viewForward: { ...planet.playerSpawn.forward },
     cars: [starterCar],

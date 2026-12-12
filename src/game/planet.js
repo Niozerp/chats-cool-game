@@ -51,10 +51,10 @@ export function createSmoothPlanet(radius = PLANET_RADIUS) {
  * pads, Roads, and Found Cars (ADR-0004, tickets #43, #45).
  * @param {{ seed?: number, radius?: number }} [opts]
  */
-export function createPlanet({ seed = 1, radius = PLANET_RADIUS } = {}) {
+export function createPlanet({ seed = 1, radius = PLANET_RADIUS, unlockedArchetypes } = {}) {
   const base = createSmoothPlanet(radius);
   const terrain = createTerrain(seed, radius);
-  const layout = generatePlanetLayout(terrain.seed, terrain, radius);
+  const layout = generatePlanetLayout(terrain.seed, terrain, radius, { unlockedArchetypes });
   setTerrainPads(terrain, layout.pads);
   const hqStart = layout.hqStart;
   return {
