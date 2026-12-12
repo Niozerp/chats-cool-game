@@ -2587,6 +2587,22 @@ function buildVerticalLandmarks(
   });
 
   const tryPlaceAtAnchor = (anchorPos, anchorForward, roadId) => {
+    // Fast anchor-level broadphase skip before testing individual props.
+    for (let i = 0; i < towns.length; i++) {
+      if (withinChordDistance(anchorPos, towns[i].center, towns[i].padRadius + exclusionRadius + 6, radius)) return false;
+    }
+    for (let i = 0; i < landmarks.length; i++) {
+      if (withinChordDistance(anchorPos, landmarks[i].center, exclusionRadius * 2 + 24, radius)) return false;
+    }
+    const reach = exclusionRadius + 24;
+    const nearFarmhouses = farmhouses.filter((f) => withinChordDistance(anchorPos, f.center, reach + f.padRadius, radius));
+    const nearCustomers = customers.filter((c) => withinChordDistance(anchorPos, c.center, reach + 30, radius));
+    const nearCars = foundCars.filter((c) => withinChordDistance(anchorPos, c.pos, reach, radius));
+    const nearGuns = foundGuns.filter((g) => withinChordDistance(anchorPos, g.pos, reach, radius));
+    const nearCountryside = (countrysideLandmarks ?? []).filter((l) => withinChordDistance(anchorPos, l.center, reach + (l.radius ?? 10), radius));
+    const nearBreakables = (breakableProps ?? []).filter((b) => withinChordDistance(anchorPos, b.pos, reach, radius));
+    const nearShoulders = (roadShoulderProps ?? []).filter((s) => withinChordDistance(anchorPos, s.pos, reach, radius));
+
     const frame = localFrame(anchorPos, anchorForward);
     const candidateProps = [];
     const id = `vertical-landmark-${landmarks.length}`;
@@ -2600,14 +2616,14 @@ function buildVerticalLandmarks(
           spec.radius,
           towns,
           roads,
-          farmhouses,
-          customers,
-          foundCars,
-          foundGuns,
+          nearFarmhouses,
+          nearCustomers,
+          nearCars,
+          nearGuns,
           hqStart,
-          countrysideLandmarks,
-          breakableProps,
-          roadShoulderProps,
+          nearCountryside,
+          nearBreakables,
+          nearShoulders,
           landmarks,
           radius,
         )
@@ -2645,14 +2661,14 @@ function buildVerticalLandmarks(
           3.2,
           towns,
           roads,
-          farmhouses,
-          customers,
-          foundCars,
-          foundGuns,
+          nearFarmhouses,
+          nearCustomers,
+          nearCars,
+          nearGuns,
           hqStart,
-          countrysideLandmarks,
-          breakableProps,
-          roadShoulderProps,
+          nearCountryside,
+          nearBreakables,
+          nearShoulders,
           landmarks,
           radius,
         )
@@ -2858,6 +2874,30 @@ function buildBiomeLandmarks(
 
     const recipe = BIOME_LANDMARK_RECIPES[biome];
     if (!recipe) continue;
+    const reach = recipe.exclusionRadius + 24;
+    let anchorBlocked = false;
+    for (let i = 0; i < towns.length; i++) {
+      if (withinChordDistance(center, towns[i].center, towns[i].padRadius + recipe.exclusionRadius + 10, radius)) {
+        anchorBlocked = true;
+        break;
+      }
+    }
+    if (anchorBlocked) continue;
+    for (let i = 0; i < placedAll.length; i++) {
+      if (withinChordDistance(center, placedAll[i].center, (placedAll[i].exclusionRadius ?? 18) + recipe.exclusionRadius + 16, radius)) {
+        anchorBlocked = true;
+        break;
+      }
+    }
+    if (anchorBlocked) continue;
+    const nearFarmhouses = farmhouses.filter((f) => withinChordDistance(center, f.center, reach + f.padRadius, radius));
+    const nearCustomers = customers.filter((c) => withinChordDistance(center, c.center, reach + 30, radius));
+    const nearCars = foundCars.filter((c) => withinChordDistance(center, c.pos, reach, radius));
+    const nearGuns = foundGuns.filter((g) => withinChordDistance(center, g.pos, reach, radius));
+    const nearCountryside = (countrysideLandmarks ?? []).filter((l) => withinChordDistance(center, l.center, reach + (l.radius ?? 10), radius));
+    const nearBreakables = (breakableProps ?? []).filter((b) => withinChordDistance(center, b.pos, reach, radius));
+    const nearShoulders = (roadShoulderProps ?? []).filter((s) => withinChordDistance(center, s.pos, reach, radius));
+
     const baseFrame = localFrame(center);
     const yaw = rand() * Math.PI * 2;
     const forward = rotateInTangentPlane(baseFrame.forward, baseFrame.up, yaw);
@@ -2877,14 +2917,14 @@ function buildBiomeLandmarks(
           item.radius,
           towns,
           roads,
-          farmhouses,
-          customers,
-          foundCars,
-          foundGuns,
+          nearFarmhouses,
+          nearCustomers,
+          nearCars,
+          nearGuns,
           hqStart,
-          countrysideLandmarks,
-          breakableProps,
-          roadShoulderProps,
+          nearCountryside,
+          nearBreakables,
+          nearShoulders,
           placedAll,
           radius,
         )
