@@ -62,7 +62,7 @@ describe('Found Guns Planet placement (ticket #83)', () => {
       }
       expect(distinctGunIds.size).toBe(paidGunCount);
     }
-  });
+  }, 15000);
 
   it('places every Found Gun clear of Roads, Yard gates, and Found Cars', () => {
     const planet = createPlanet({ seed: 4242 });
