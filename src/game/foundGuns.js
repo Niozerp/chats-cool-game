@@ -144,9 +144,13 @@ export function formatFoundGunPrompt(nearby, shopState, opts = {}) {
   const gun = nearby.gun;
   const backend = opts.backend ?? 'touch';
   const base = `${gun.name} · ${gun.trait}`;
+  const desktopActionLabel =
+    opts.actionLabel === undefined ? 'E' : String(opts.actionLabel ?? '').trim();
   const text =
     backend === 'desktop'
-      ? `${base} · [E] Swap`
+      ? desktopActionLabel
+        ? `${base} · [${desktopActionLabel}] Swap`
+        : `${base} · Swap`
       : backend === 'gamepad'
         ? `${base} · [X] Swap`
         : base;
@@ -195,6 +199,7 @@ export function resolveFoundGunAction({
   nearEnterableCar = false,
   lastDrivingSwapSpotId = null,
   backend = 'touch',
+  actionLabel = undefined,
 }) {
   const spotId = nearbyFoundGun?.spot?.id ?? null;
   const activeDrivingLock = driving && lastDrivingSwapSpotId && spotId === lastDrivingSwapSpotId
@@ -202,7 +207,7 @@ export function resolveFoundGunAction({
     : null;
   const prompt = activeDrivingLock
     ? null
-    : formatFoundGunPrompt(nearbyFoundGun, shopState, { backend });
+    : formatFoundGunPrompt(nearbyFoundGun, shopState, { backend, actionLabel });
 
   if (prompt) {
     return {

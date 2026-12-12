@@ -5,6 +5,14 @@
 // and no fire button.
 
 import { bindVisibilityHideReset } from './input.js';
+import {
+  createKeybindingsState,
+  getDrivingKeyCodes,
+  getPreventDefaultKeyCodes,
+  isModifierTolerantCode,
+  matchesAction,
+  normalizeKeybindings,
+} from './keybindings.js';
 
 /** Steering ramp rate toward full deflection (1/s). */
 export const STEER_RAMP_UP = 6.0;
@@ -153,18 +161,52 @@ export function desktopToCommands(state) {
  */
 export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) {
   const held = new Set();
+  const defaultKb = createKeybindingsState();
+
+  let cachedRawKb;
+  let cachedKb = defaultKb;
+  let cachedDrivingCodes = getDrivingKeyCodes(defaultKb);
+  let cachedPreventDefaultCodes = getPreventDefaultKeyCodes(defaultKb);
+
+  const resolveKb = () => {
+    const raw = typeof opts.getKeybindings === 'function' ? opts.getKeybindings() : undefined;
+    if (raw === undefined || raw === null) {
+      if (cachedRawKb !== undefined) {
+        cachedRawKb = undefined;
+        cachedKb = defaultKb;
+        cachedDrivingCodes = getDrivingKeyCodes(defaultKb);
+        cachedPreventDefaultCodes = getPreventDefaultKeyCodes(defaultKb);
+      }
+      return cachedKb;
+    }
+    if (raw !== cachedRawKb) {
+      cachedRawKb = raw;
+      cachedKb = normalizeKeybindings(raw);
+      cachedDrivingCodes = getDrivingKeyCodes(cachedKb);
+      cachedPreventDefaultCodes = getPreventDefaultKeyCodes(cachedKb);
+    }
+    return cachedKb;
+  };
 
   const isPlaying = () => (typeof opts.isPlaying === 'function' ? Boolean(opts.isPlaying()) : true);
+  const isCapturingKeybind = () =>
+    typeof opts.isCapturingKeybind === 'function' ? Boolean(opts.isCapturingKeybind()) : false;
+
+  const isActionHeld = (kb, action) => {
+    const slots = kb.bindings[action];
+    return Boolean((slots[0] && held.has(slots[0])) || (slots[1] && held.has(slots[1])));
+  };
 
   const applyKeys = () => {
     if (!isPlaying()) return;
-    const left = held.has('KeyA') || held.has('ArrowLeft');
-    const right = held.has('KeyD') || held.has('ArrowRight');
-    const fwd = held.has('KeyW') || held.has('ArrowUp');
-    const back = held.has('KeyS') || held.has('ArrowDown');
+    const kb = resolveKb();
+    const left = isActionHeld(kb, 'steerLeft');
+    const right = isActionHeld(kb, 'steerRight');
+    const fwd = isActionHeld(kb, 'throttle');
+    const back = isActionHeld(kb, 'brake');
     state.steerTarget = (right ? 1 : 0) - (left ? 1 : 0);
     state.throttle = (fwd ? 1 : 0) - (back ? 1 : 0);
-    state.handbrake = held.has('Space');
+    state.handbrake = isActionHeld(kb, 'handbrake');
   };
 
   const suspend = () => {
@@ -181,41 +223,52 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
     resetDesktopState(state);
   };
 
+  const hasHeldDrivingKeys = () => {
+    resolveKb();
+    for (const code of cachedDrivingCodes) {
+      if (held.has(code)) return true;
+    }
+    return false;
+  };
+
   const isShortcutChord = (e) => {
-    if (PREVENT_DEFAULT_PLAYING_CODES.has(e.code)) return false;
-    if (DRIVING_KEY_CODES.has(e.code)) {
+    resolveKb();
+    if (cachedPreventDefaultCodes.has(e.code) || (cachedDrivingCodes.has(e.code) && isModifierTolerantCode(e.code))) {
+      return false;
+    }
+    if (cachedDrivingCodes.has(e.code)) {
       // While already driving or repeating a held key, tolerate modifier flicker
-      // (including Ctrl/Meta) so WASD does not drop mid-drive; from idle, keep
-      // browser shortcuts like Cmd+W / Ctrl+D untouched.
+      // (including Ctrl/Meta) so driving keys do not drop mid-drive; from idle,
+      // keep browser shortcuts like Cmd+W / Ctrl+D untouched.
       if (e.repeat || hasHeldDrivingKeys()) return false;
       return Boolean(e.ctrlKey || e.metaKey);
     }
     return Boolean(e.ctrlKey || e.metaKey || e.altKey);
   };
 
-  const hasHeldDrivingKeys = () => {
-    for (const code of DRIVING_KEY_CODES) {
-      if (held.has(code)) return true;
-    }
-    return false;
-  };
-
   const keyDown = (e) => {
+    if (isCapturingKeybind()) return;
     if (isShortcutChord(e)) return;
+    const kb = resolveKb();
     const playing = isPlaying();
-    if (playing && PREVENT_DEFAULT_PLAYING_CODES.has(e.code)) {
+    if (playing && cachedPreventDefaultCodes.has(e.code)) {
       e.preventDefault?.();
     }
     held.add(e.code);
     if (playing) {
-      if (e.code === 'KeyE' && !e.repeat) state.action = true;
-      applyKeys();
+      if (!e.repeat && matchesAction(kb, 'pause', e.code)) {
+        opts.onPause?.();
+      } else {
+        if (!e.repeat && matchesAction(kb, 'action', e.code)) state.action = true;
+        applyKeys();
+      }
     }
     opts.onActivity?.();
   };
 
   const keyUp = (e) => {
     held.delete(e.code);
+    if (isCapturingKeybind()) return;
     applyKeys();
   };
 

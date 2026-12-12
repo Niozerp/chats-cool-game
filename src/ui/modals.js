@@ -22,6 +22,15 @@ import {
 import { clampGamepadDeadzone } from '../input/gamepadControls.js';
 import { bindHudButtonClick } from '../input/input.js';
 import { formatActionHint } from '../input/inputManager.js';
+import {
+  KEYBIND_ACTIONS,
+  formatCodeLabel,
+  matchesAction,
+  normalizeKeybindings,
+  rebindAction,
+  resetKeybindings,
+  serializeKeybindingsForSettings,
+} from '../input/keybindings.js';
 import { driveAgain, play } from './menus.js';
 
 export function createModals({
@@ -30,10 +39,12 @@ export function createModals({
   getActiveBackend,
   getGamepadStatus = null,
   onControlsSettingsChange = null,
+  onKeybindCaptureChange = null,
   sfx,
   onPwaReload,
   onGraphicsQualityChange = null,
   onPerfHudChange = null,
+  storage = globalThis.localStorage,
   doc = document,
   win = globalThis,
 }) {
@@ -69,7 +80,16 @@ export function createModals({
   const settingAimAssistEl = doc.getElementById('setting-aim-assist');
   const settingRumbleEl = doc.getElementById('setting-rumble');
   const gamepadStatusNoticeEl = doc.getElementById('gamepad-status-notice');
+  const keybindingsListEl = doc.getElementById('keybindings-list');
+  const keybindNoticeEl = doc.getElementById('keybind-notice');
+  const settingResetKeysEl = doc.getElementById('setting-reset-keys');
   const settingSoundEl = doc.getElementById('setting-sound');
+  const settingMasterVolumeEl = doc.getElementById('setting-master-volume');
+  const settingMasterVolumeValEl = doc.getElementById('setting-master-volume-value');
+  const settingSfxVolumeEl = doc.getElementById('setting-sfx-volume');
+  const settingSfxVolumeValEl = doc.getElementById('setting-sfx-volume-value');
+  const settingMusicVolumeEl = doc.getElementById('setting-music-volume');
+  const settingMusicVolumeValEl = doc.getElementById('setting-music-volume-value');
   const settingShakeEl = doc.getElementById('setting-shake');
   const settingGraphicsQualityEl = doc.getElementById('setting-graphics-quality');
   const settingPerfHudEl = doc.getElementById('setting-perf-hud');
@@ -101,6 +121,8 @@ export function createModals({
   const pwaReloadBtnEl = doc.getElementById('pwa-reload-btn');
 
   let pwaNeedsRefresh = false;
+  let keybindCapture = null;
+  let keybindCaptureCallback = onKeybindCaptureChange;
 
   function syncPwaUpdateBanner() {
     if (!pwaUpdateBannerEl) return;
@@ -128,13 +150,28 @@ export function createModals({
   }
 
   // ---- Sectioned Settings UI builders ----
+  function syncAudioSlider(inputEl, valueEl, unitValue, fallback) {
+    const num = Number(unitValue);
+    const clamped = Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : fallback;
+    const pct = Math.round(clamped * 100);
+    if (inputEl) inputEl.value = String(pct);
+    if (valueEl) valueEl.textContent = `${pct}%`;
+  }
+
   function syncAudioSettingsUi() {
-    sfx.setMuted(!state.settings.sound);
+    if (typeof sfx.applySettings === 'function') {
+      sfx.applySettings(state.settings);
+    } else {
+      sfx.setMuted(!state.settings.sound);
+    }
     if (muteBtn) muteBtn.textContent = state.settings.sound ? '🔊' : '🔇';
     if (settingSoundEl) {
       settingSoundEl.textContent = state.settings.sound ? 'On' : 'Off';
       settingSoundEl.setAttribute('aria-pressed', String(state.settings.sound));
     }
+    syncAudioSlider(settingMasterVolumeEl, settingMasterVolumeValEl, state.settings.masterVolume, 1);
+    syncAudioSlider(settingSfxVolumeEl, settingSfxVolumeValEl, state.settings.sfxVolume, 1);
+    syncAudioSlider(settingMusicVolumeEl, settingMusicVolumeValEl, state.settings.musicVolume, 0.7);
   }
 
   function syncGraphicsSettingsUi() {
@@ -164,6 +201,81 @@ export function createModals({
     }
     pauseNoticeEl.textContent = message;
     pauseNoticeEl.hidden = false;
+  }
+
+  function setKeybindNotice(message = '', isError = false) {
+    if (!keybindNoticeEl) return;
+    if (!message) {
+      keybindNoticeEl.hidden = true;
+      keybindNoticeEl.textContent = '';
+      keybindNoticeEl.classList.remove('error');
+      return;
+    }
+    keybindNoticeEl.textContent = message;
+    keybindNoticeEl.classList.toggle('error', Boolean(isError));
+    keybindNoticeEl.hidden = false;
+  }
+
+  function setKeybindCapture(next) {
+    const wasActive = keybindCapture !== null;
+    keybindCapture = next;
+    const isActive = keybindCapture !== null;
+    if (wasActive !== isActive) {
+      keybindCaptureCallback?.(isActive);
+    }
+  }
+
+  function cancelKeybindCapture(notice = '') {
+    if (!keybindCapture) return false;
+    setKeybindCapture(null);
+    if (notice) setKeybindNotice(notice, false);
+    renderKeybindingsUi();
+    return true;
+  }
+
+  function renderKeybindingsUi() {
+    if (!keybindingsListEl) return;
+    const kb = normalizeKeybindings(state.settings.keybindings);
+    keybindingsListEl.innerHTML = '';
+    for (const actionDef of KEYBIND_ACTIONS) {
+      const row = doc.createElement('div');
+      row.className = 'keybind-row';
+      const labelEl = doc.createElement('span');
+      labelEl.className = 'keybind-action-label';
+      labelEl.textContent = actionDef.label;
+      const slotsEl = doc.createElement('div');
+      slotsEl.className = 'keybind-slots';
+      const pair = kb.bindings[actionDef.id];
+      for (let slot = 0; slot < 2; slot++) {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'keybind-slot-btn';
+        btn.dataset.keybindAction = actionDef.id;
+        btn.dataset.keybindSlot = String(slot);
+        const isCapturing =
+          keybindCapture?.action === actionDef.id && keybindCapture?.slot === slot;
+        const code = pair[slot];
+        const keyLabel = code ? formatCodeLabel(code, kb.labels) : '—';
+        btn.textContent = isCapturing ? 'Press a key…' : keyLabel;
+        btn.classList.toggle('capturing', isCapturing);
+        btn.setAttribute('aria-pressed', String(isCapturing));
+        const slotTitle = slot === 0 ? 'Primary' : 'Secondary';
+        btn.setAttribute('aria-label', `${actionDef.label} ${slotTitle}: ${keyLabel}`);
+        btn.addEventListener('click', () => {
+          if (keybindCapture?.action === actionDef.id && keybindCapture?.slot === slot) {
+            cancelKeybindCapture('Rebinding cancelled.');
+            return;
+          }
+          setKeybindCapture({ action: actionDef.id, slot });
+          setKeybindNotice(`Press a key for ${actionDef.label} (Esc to cancel)…`, false);
+          renderKeybindingsUi();
+        });
+        slotsEl.appendChild(btn);
+      }
+      row.appendChild(labelEl);
+      row.appendChild(slotsEl);
+      keybindingsListEl.appendChild(row);
+    }
   }
 
   function syncControlsSettingsUi() {
@@ -198,6 +310,7 @@ export function createModals({
         gamepadStatusNoticeEl.hidden = true;
       }
     }
+    renderKeybindingsUi();
   }
 
   function setSaveDataStatus(message, isError = false) {
@@ -443,6 +556,8 @@ export function createModals({
       setPauseNotice('');
     }
     if (state.menu.screen !== 'settings') {
+      if (keybindCapture) setKeybindCapture(null);
+      setKeybindNotice('', false);
       if (state.resetConfirm.pending) cancelReset(state.resetConfirm);
       if (state.importConfirm?.pending) cancelSaveImport(state.importConfirm);
       if (importPanelEl) importPanelEl.hidden = true;
@@ -511,6 +626,20 @@ export function createModals({
       syncSettingsUi();
     });
   }
+  function bindVolumeSlider(inputEl, field) {
+    if (!inputEl) return;
+    const onSlide = () => {
+      const pct = Math.max(0, Math.min(100, Number(inputEl.value) || 0));
+      state.settings[field] = pct / 100;
+      saveSettings(state.settings);
+      syncAudioSettingsUi();
+    };
+    inputEl.addEventListener('input', onSlide);
+    inputEl.addEventListener('change', onSlide);
+  }
+  bindVolumeSlider(settingMasterVolumeEl, 'masterVolume');
+  bindVolumeSlider(settingSfxVolumeEl, 'sfxVolume');
+  bindVolumeSlider(settingMusicVolumeEl, 'musicVolume');
   if (settingShakeEl) {
     settingShakeEl.addEventListener('click', () => {
       setCameraShakeEnabled(state.settings, !state.settings.cameraShake);
@@ -565,9 +694,20 @@ export function createModals({
   if (settingRumbleEl) {
     settingRumbleEl.addEventListener('click', () => {
       state.settings.rumble = state.settings.rumble === false;
-      saveSettings(state.settings);
+      saveSettings(state.settings, storage);
       onControlsSettingsChange?.();
       syncControlsSettingsUi();
+    });
+  }
+  if (settingResetKeysEl) {
+    settingResetKeysEl.addEventListener('click', () => {
+      setKeybindCapture(null);
+      const defaults = resetKeybindings();
+      state.settings.keybindings = serializeKeybindingsForSettings(defaults);
+      saveSettings(state.settings, storage);
+      onControlsSettingsChange?.();
+      setKeybindNotice('Keybindings reset to defaults.', false);
+      renderKeybindingsUi();
     });
   }
   if (settingExportSaveEl) {
@@ -661,6 +801,28 @@ export function createModals({
 
   win.addEventListener('keydown', (e) => {
     const actions = getActions();
+    if (keybindCapture && state.menu.screen === 'settings') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      if (e.code === 'Escape') {
+        cancelKeybindCapture('Rebinding cancelled.');
+        return;
+      }
+      const { action, slot } = keybindCapture;
+      const res = rebindAction(state.settings.keybindings, action, slot, e.code, e.key);
+      setKeybindCapture(null);
+      if (!res.ok) {
+        setKeybindNotice(res.notice || 'That key cannot be bound.', true);
+        renderKeybindingsUi();
+        return;
+      }
+      state.settings.keybindings = serializeKeybindingsForSettings(res.state);
+      saveSettings(state.settings, storage);
+      onControlsSettingsChange?.();
+      setKeybindNotice(res.notice, false);
+      renderKeybindingsUi();
+      return;
+    }
     if (e.code === 'Escape') {
       if (state.menu.screen === 'shop') {
         e.preventDefault();
@@ -682,6 +844,19 @@ export function createModals({
         actions.closeSettingsMenu();
         return;
       }
+    }
+    if (
+      (state.menu.screen === 'playing' || state.menu.screen === 'paused') &&
+      !e.repeat &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      matchesAction(normalizeKeybindings(state.settings.keybindings), 'pause', e.code)
+    ) {
+      e.preventDefault?.();
+      if (state.menu.screen === 'playing') actions.openPauseMenu();
+      else actions.resumeFromPause();
+      return;
     }
     if (state.menu.screen !== 'shop') return;
     if (e.code.startsWith('Digit')) {
@@ -713,5 +888,11 @@ export function createModals({
     syncPwaUpdateBanner,
     markPwaNeedsRefresh,
     setPauseNotice,
+    setOnKeybindCaptureChange(fn) {
+      keybindCaptureCallback = fn;
+    },
+    isKeybindCapturing() {
+      return keybindCapture !== null;
+    },
   };
 }
