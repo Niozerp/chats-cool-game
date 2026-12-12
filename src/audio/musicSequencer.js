@@ -3,7 +3,7 @@
 // Uses shared pre-allocated noise buffers from audioBus.js and rampParam()
 // (NEVER AudioParam.cancelAndHoldAtTime).
 
-import { rampParam } from './audioBus.js';
+import { rampParam, setParamImmediate } from './audioBus.js';
 
 export const MUSIC_STATES = Object.freeze([
   'menu',
@@ -127,7 +127,6 @@ const DUCKED_SCREENS = new Set([
   'levelUp',
   'shop',
   'settings',
-  'shiftComplete',
   'runOver',
 ]);
 
@@ -180,15 +179,6 @@ export const MUSIC_STATE_MIX = Object.freeze({
 
 function midiToHz(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
-}
-
-function setParamImmediate(param, value, now) {
-  if (!param) return;
-  if (typeof param.setValueAtTime === 'function') {
-    param.setValueAtTime(value, now);
-  } else if ('value' in param) {
-    param.value = value;
-  }
 }
 
 // 4-bar Saturday-morning arcade progression in C Major / A Minor (64 sixteenth steps)

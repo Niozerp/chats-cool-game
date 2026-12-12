@@ -1055,6 +1055,65 @@ describe('Slice 5: Semantic feedback wiring & vehicle telemetry adapter (ticket 
     });
   });
 
+  it('computes normalized boostCharge from car.driftCharge, forwards boostCancelled, and fires driftBoostRelease exactly once on release', async () => {
+    const updateVehicle = vi.fn();
+    const fakeSfx = { updateVehicle };
+    const state = {
+      menu: { screen: 'playing' },
+      driving: true,
+      activeCar: {
+        archetype: 'turbo',
+        pos: { x: 0, y: 1, z: 0 },
+        vf: 16,
+        vl: 4,
+        drifting: true,
+        wrecked: false,
+        stats: { maxSpeed: 25 },
+        driftCharge: 0.9,
+        driftBoostTier: 1,
+        lastWallImpact: { cancelledDrift: true },
+      },
+      planet: { layout: null, radius: 1500 },
+    };
+    updateVehicleAudioFromState(fakeSfx, state, { drive: { throttle: 1 } });
+    const telemetry = updateVehicle.mock.calls[0][0];
+    expect(telemetry.driftBoostCharge).toBeCloseTo(0.5, 3);
+    expect(telemetry.boostCharge).toBeCloseTo(0.5, 3);
+    expect(telemetry.boostTier).toBe(1);
+    expect(telemetry.boostCancelled).toBe(true);
+
+    // End-to-end with real createSoundEngine: releasing a Drift Boost triggers driftBoostRelease ONCE (not twice).
+    class MockAudioContext {
+      constructor() {
+        createFakeAudioContext({ target: this, initialState: 'running' });
+      }
+    }
+    const win = createFakeEventTarget({ AudioContext: MockAudioContext });
+    const doc = createFakeEventTarget({ visibilityState: 'visible' });
+    const engine = createSoundEngine({ win, doc, settings: { sound: true }, autoLifecycle: false });
+    await engine.unlock();
+    const sub = createAudioFeedbackSubscriber(engine, state);
+
+    // Frame 1: drifting with Tier 1 charge
+    state.activeCar.lastWallImpact = null;
+    state.activeCar.drifting = true;
+    state.activeCar.driftCharge = 1.0;
+    state.activeCar.driftBoostTier = 1;
+    updateVehicleAudioFromState(engine, state, { drive: { throttle: 1 } });
+    const statsBeforeRelease = engine.getVoiceStats().granted;
+
+    // Frame 2: Drift Boost releases (simulation emits onDriftBoost AND telemetry transitions to drifting=false, tier=0)
+    state.activeCar.drifting = false;
+    state.activeCar.driftCharge = 0;
+    state.activeCar.driftBoostTier = 0;
+    sub.onDriftBoost({ tier: 1 });
+    updateVehicleAudioFromState(engine, state, { drive: { throttle: 1 } });
+
+    const statsAfterRelease = engine.getVoiceStats().granted;
+    expect(statsAfterRelease - statsBeforeRelease).toBe(1);
+    engine.dispose();
+  });
+
   it('wires Master, SFX, and Music Settings sliders to live audio bus gains and Sound mute toggle', async () => {
     let createdCtx = null;
     class MockAudioContext {

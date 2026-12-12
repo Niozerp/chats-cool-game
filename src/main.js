@@ -6,17 +6,12 @@ import { loadAssetIndex } from './assets/assetIndex.js';
 import { CAR_MODEL_BY_ARCHETYPE } from './assets/carModels.js';
 import { createModelLoader } from './assets/modelLoader.js';
 import { createSoundEngine } from './audio/audio.js';
-import {
-  createAudioFeedbackSubscriber,
-  updateMusicFromState,
-  updateVehicleAudioFromState,
-} from './audio/audioWiring.js';
+import { createAudioFeedbackSubscriber, updateMusicFromState, updateVehicleAudioFromState } from './audio/audioWiring.js';
 import { loadCheckpoint } from './game/checkpoint.js';
 import { installDebugBridge } from './game/debugBridge.js';
 import { createHitstopFeedbackSubscriber, createHitstopState, resetHitstop, stepHitstop } from './game/hitstop.js';
 import { FIXED_DT, createRunState } from './game/runState.js';
 import { migrateLegacySaves, requestPersistentStorage } from './game/saveData.js';
-
 import { createFeedbackRouter, createSimulation } from './game/simulation.js';
 import { terrainSurfacePoint } from './game/terrain.js';
 import { createInputManager } from './input/inputManager.js';
@@ -26,16 +21,8 @@ import { createCarRenderer } from './render/carRenderer.js';
 import { createCombatRenderer, emitHeartRefillPulse, emitZombieKillPop } from './render/combatRenderer.js';
 import { createParticleSystem } from './render/effects.js';
 import { createGroundMaterial, createRoadMaterials } from './render/materials.js';
-import {
-  createQualityGovernor,
-  detectInitialQualityTier,
-  isPerfHudEnabled,
-} from './render/qualityGovernor.js';
-import {
-  INITIAL_CAMERA_ALTITUDE,
-  PLANET_GROUND_COLOR,
-  createSceneRig,
-} from './render/sceneRig.js';
+import { createQualityGovernor, detectInitialQualityTier, isPerfHudEnabled } from './render/qualityGovernor.js';
+import { INITIAL_CAMERA_ALTITUDE, PLANET_GROUND_COLOR, createSceneRig } from './render/sceneRig.js';
 import { createTerrainRenderer } from './render/terrainRenderer.js';
 import { createBiomeWeatherSystem } from './render/weather.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
@@ -71,7 +58,13 @@ const inputManager = createInputManager({
 const hud = createHud();
 const perfHud = createPerfHud();
 const hitstop = createHitstopState();
-document.addEventListener('visibilitychange', () => { if (document.hidden) resetHitstop(hitstop); });
+let acc = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    acc = 0;
+    resetHitstop(hitstop);
+  }
+});
 const qualityGovernor = createQualityGovernor({
   setting: state.settings.graphicsQuality,
   initialAutoTier: detectInitialQualityTier(sceneRig.getDeviceCapabilities()),
@@ -217,6 +210,12 @@ const feedback = createFeedbackRouter([
       worldRenderer.syncDeliveryMarkers(state);
     },
     onSynergyActivated({ synergy }) { hud.triggerSynergyBanner(synergy); },
+    onShiftComplete(payload) {
+      hud.triggerShiftCompleteBanner(payload);
+      const anchor = payload?.pos ?? (state.driving ? state.activeCar.pos : state.player.pos);
+      const pt = terrainSurfacePoint(state.planet.terrain, anchor, 1.4);
+      particles.spawnSparkle(pt.x, pt.y, pt.z, anchor, 0xfbbf24, 14);
+    },
     onEquippedGunChange() {
       combatRenderer.syncEquippedBlasterModel(state.shopState);
     },
@@ -224,7 +223,6 @@ const feedback = createFeedbackRouter([
       if (kind === 'hud') hud.updateHud(state);
       else if (kind === 'shop') modals.renderShopModal();
       else if (kind === 'perk') modals.renderPerkModal();
-      else if (kind === 'shiftComplete') modals.renderShiftCompleteModal();
       else if (kind === 'spendStars') modals.renderSpendStarsScreen();
       else if (kind === 'runOver') {
         modals.renderRunOverSummary(summary);
@@ -258,6 +256,8 @@ sim = createSimulation({
   ],
   onPlanetReset: [
     ({ anchorPos }) => {
+      acc = 0;
+      inputManager.resetAllInputs();
       const qReset = qualityGovernor.resetForNewRun();
       if (qReset.changed) applyQualityProfile(qReset.profile);
       cameraRig.reset();
@@ -314,7 +314,6 @@ installDebugBridge(window, {
 });
 
 // Fixed-timestep simulation loop; render at display refresh rate.
-let acc = 0;
 let last = performance.now();
 
 function frame(now) {

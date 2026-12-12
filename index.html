@@ -1586,7 +1586,9 @@
     body:not([data-screen="playing"]) #found-gun-prompt,
     body:not([data-screen="playing"]) #dinner-rush-banner,
     body:not([data-screen="playing"]) #boss-hud,
+    body:not([data-screen="playing"]) #drift-boost-hud,
     body:not([data-screen="playing"]) #synergy-banner,
+    body:not([data-screen="playing"]) #shift-complete-banner,
     body:not([data-screen="playing"]) #mute-btn,
     body:not([data-screen="playing"]) #pause-btn {
       display: none !important;
@@ -1658,21 +1660,37 @@
       background: linear-gradient(90deg, #ff5757, #fbbf24);
       transition: width 80ms linear;
     }
-    #shift-complete-stats {
-      padding: 10px 16px;
-      border-radius: 12px;
-      background: rgba(14, 22, 38, 0.78);
-      border: 1px solid rgba(251, 191, 36, 0.55);
-      color: #fef3c7;
-      font: 700 15px/1.35 system-ui, sans-serif;
-      font-variant-numeric: tabular-nums;
+    #shift-complete-banner {
+      position: fixed;
+      left: 50%;
+      top: 56px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      max-width: min(460px, calc(100vw - 32px));
+      padding: 10px 22px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(14, 22, 38, 0.96), rgba(146, 64, 14, 0.94));
+      border: 2px solid #fbbf24;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 18px rgba(251, 191, 36, 0.35);
+      color: #fff;
       text-align: center;
-      max-width: min(440px, 90vw);
+      pointer-events: none;
+      user-select: none;
+      z-index: 10;
     }
-    .screen button.overtime-btn {
-      background: linear-gradient(135deg, #fbbf24, #ff5757);
-      border-color: rgba(255, 255, 255, 0.75);
-      color: #0e1626;
+    #shift-complete-banner[hidden] { display: none; }
+    #shift-complete-banner-title {
+      font: 900 16px system-ui, sans-serif;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #ffcc22;
+    }
+    #shift-complete-banner-desc {
+      font: 700 14px/1.3 system-ui, sans-serif;
+      color: #fef3c7;
     }
     #synergy-banner {
       position: fixed;
@@ -1840,10 +1858,15 @@
     <div class="boss-hud-row"><span id="boss-name">BOSS ZOMBIE</span><span id="boss-hp-text">90 / 90</span></div>
     <div id="boss-hp-track"><div id="boss-hp-fill"></div></div>
   </div>
+  <div id="drift-boost-hud" hidden aria-label="Drift Boost" data-mode="idle" data-tier="0">
+    <span id="drift-boost-label">DRIFT</span>
+    <div id="drift-boost-track"><div id="drift-boost-fill"></div></div>
+  </div>
   <div id="found-car-prompt" hidden aria-live="polite"></div>
   <div id="found-gun-prompt" hidden aria-live="polite"></div>
   <div id="onboarding-hint" hidden role="status" aria-live="polite"></div>
   <div id="synergy-banner" hidden role="status" aria-live="polite"><span id="synergy-banner-title"></span><span id="synergy-banner-desc"></span></div>
+  <div id="shift-complete-banner" hidden role="status" aria-live="polite"><span id="shift-complete-banner-title"></span><span id="shift-complete-banner-desc"></span></div>
   <div id="controls-hint"></div>
   <button id="pause-btn" type="button" aria-label="Pause" title="Pause">⏸</button>
   <button id="mute-btn" title="Toggle sound">🔊</button>
@@ -2071,16 +2094,6 @@
     <div id="shop-cash">Cash: $0</div>
     <div id="shop-choices" class="shop-choices"></div>
     <button id="shop-close" type="button">Leave Shop</button>
-  </div>
-  <div id="shift-complete-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="shift-complete-title">
-    <h1 id="shift-complete-title">Shift Complete!</h1>
-    <p id="shift-complete-subtitle" class="subtitle">10 Deliveries Completed! Bonus +5 ★ awarded.</p>
-    <div id="shift-complete-stats"></div>
-    <p class="subtitle">Cash out with your full victory haul, or push into escalating Overtime (+25% Zombie HP, +0.25x Delivery Cash every 2 min, Bosses every 3:00, +1 ★ per 2 Deliveries).</p>
-    <div class="run-over-actions">
-      <button id="shift-cash-out" type="button">Cash Out</button>
-      <button id="shift-enter-overtime" type="button" class="overtime-btn">Enter Overtime</button>
-    </div>
   </div>
   <div id="run-over-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="run-over-title">
     <section id="shift-receipt" class="shift-receipt" data-status="ended">

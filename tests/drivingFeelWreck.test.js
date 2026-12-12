@@ -736,3 +736,73 @@ describe('Two-stage Wreck sequence, eject clearance & invulnerability (ticket #1
     expect(car.wreckSpinTimer).toBeLessThan(0.45);
   });
 });
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createHud, formatDriftBoostHud } from '../src/ui/hud.js';
+
+describe('Slim conditional Drift Boost HUD bar (IDENTITY.md / spec #111)', () => {
+  it('hides at rest or On foot, transitions Tier 1 Amber -> Tier 2 Coral on charge, and drains during active boost', () => {
+    const els = new Map();
+    for (const id of ['drift-boost-hud', 'drift-boost-fill', 'drift-boost-label']) {
+      els.set(id, { id, hidden: true, textContent: '', dataset: {}, style: {} });
+    }
+    const fakeDoc = {
+      body: { dataset: {} },
+      getElementById: (id) => els.get(id) ?? null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, dataset: {}, classList: { toggle() {} } }),
+    };
+    const hud = createHud({ doc: fakeDoc, win: { innerWidth: 1280, innerHeight: 720 } });
+    const state = createRunState({ seed: 119 });
+    state.menu = { screen: 'playing' };
+    state.driving = true;
+
+    // Idle: hidden
+    expect(formatDriftBoostHud(state.activeCar, true).visible).toBe(false);
+    hud.updateHud(state);
+    expect(els.get('drift-boost-hud').hidden).toBe(true);
+
+    // Charging Tier 1 (Amber)
+    state.activeCar.driftCharge = DRIFT_BOOST_TIER1_TIME + 0.1;
+    state.activeCar.driftBoostTier = 1;
+    hud.updateHud(state);
+    expect(els.get('drift-boost-hud').hidden).toBe(false);
+    expect(els.get('drift-boost-hud').dataset.mode).toBe('charging');
+    expect(els.get('drift-boost-hud').dataset.tier).toBe('1');
+    expect(parseInt(els.get('drift-boost-fill').style.width, 10)).toBeGreaterThanOrEqual(45);
+
+    // Charging Tier 2 (Coral)
+    state.activeCar.driftCharge = DRIFT_BOOST_TIER2_TIME;
+    state.activeCar.driftBoostTier = 2;
+    hud.updateHud(state);
+    expect(els.get('drift-boost-hud').hidden).toBe(false);
+    expect(els.get('drift-boost-hud').dataset.tier).toBe('2');
+    expect(els.get('drift-boost-fill').style.width).toBe('100%');
+
+    // Active boost countdown drain
+    state.activeCar.driftCharge = 0;
+    state.activeCar.driftBoostTier = 0;
+    state.activeCar.boostTier = 2;
+    state.activeCar.boostDuration = DRIFT_BOOST_TIER2_DURATION;
+    state.activeCar.boostTimer = DRIFT_BOOST_TIER2_DURATION * 0.5;
+    hud.updateHud(state);
+    expect(els.get('drift-boost-hud').hidden).toBe(false);
+    expect(els.get('drift-boost-hud').dataset.mode).toBe('boost');
+    expect(els.get('drift-boost-hud').dataset.tier).toBe('2');
+    expect(els.get('drift-boost-fill').style.width).toBe('50%');
+
+    // On foot hides bar even if timer nonzero
+    state.driving = false;
+    hud.updateHud(state);
+    expect(els.get('drift-boost-hud').hidden).toBe(true);
+
+    // Markup & CSS guardrails
+    const html = readFileSync(resolve('index.html'), 'utf8');
+    const css = readFileSync(resolve('src/ui/brand.css'), 'utf8');
+    expect(html).toContain('id="drift-boost-hud"');
+    expect(html).toContain('id="drift-boost-fill"');
+    expect(html).toContain('body:not([data-screen="playing"]) #drift-boost-hud');
+    expect(css).toContain('#drift-boost-hud');
+  });
+});

@@ -274,7 +274,7 @@ export function createCameraRig({ camera, scene }) {
 
     const terrain = state.planet.terrain;
     const focusTerrainH = terrain ? sampleTerrainHeight(terrain, focus.pos) : 0;
-    const focusAltitude = focus.y ?? 0;
+    const focusAltitude = state.driving ? (focus.elevationOffset ?? 0) : (focus.y ?? 0);
     const camAnchor = surfacePoint(
       focus.pos,
       state.planet.radius,

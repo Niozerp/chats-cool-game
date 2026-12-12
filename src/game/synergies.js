@@ -518,6 +518,7 @@ export function stepRoofTurret(
     splashRadius: gun.splashRadius,
     splashDamage: gun.splashDamage,
     originPos: car.pos,
+    elevationOffset: car.elevationOffset ?? 0,
     planetRadius,
   });
   state.cooldown = rt.interval;

@@ -358,4 +358,15 @@ describe('Coin drops and Driver Level HUD', () => {
     expect(hud.label).toBe('LVL 1');
     expect(hud.text).toBe('45 / 100 XP');
   });
+
+  it('uses Glossary terminology (Cash / health, never coin/coins or HP) in all Perk copy', () => {
+    for (const perk of PERKS) {
+      expect(perk.description).not.toMatch(/\b(coins?|HP)\b/i);
+      if (typeof perk.rankDescription === 'function') {
+        for (let r = 1; r <= perk.maxLevel; r++) {
+          expect(perk.rankDescription(r)).not.toMatch(/\b(coins?|HP)\b/i);
+        }
+      }
+    }
+  });
 });

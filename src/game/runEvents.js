@@ -72,7 +72,6 @@ export function createRunEventsState(seed = 1) {
       triggered: false,
       triggeredAt: null,
       triggerReason: null,
-      choice: null,
       bonusStarsAwarded: false,
     },
     overtime: {
@@ -146,6 +145,7 @@ export function stepRunEvents(state, dt, ctx = {}) {
   }
 
   // 3. Shift Complete milestone (once per Run at 10 Deliveries OR 12:00 survival).
+  // Awards +5 bonus Stars and flows seamlessly into escalating Overtime (no blocking modal).
   if (
     !state.shiftComplete.triggered &&
     (deliveriesCompleted >= SHIFT_COMPLETE_DELIVERIES || runTime >= SHIFT_COMPLETE_SECONDS)
@@ -155,6 +155,7 @@ export function stepRunEvents(state, dt, ctx = {}) {
     state.shiftComplete.triggeredAt = runTime;
     state.shiftComplete.triggerReason = reason;
     state.shiftComplete.bonusStarsAwarded = true;
+    enterOvertime(state, runTime);
     result.shiftCompleted = true;
     result.shiftBonusStars = SHIFT_COMPLETE_BONUS_STARS;
     result.shiftTriggerReason = reason;
@@ -193,13 +194,12 @@ export function recordBossDefeated(state) {
 }
 
 /**
- * Player chooses Enter Overtime from the Shift Complete modal.
+ * Transition seamlessly into escalating Overtime upon reaching Shift Complete.
  */
 export function enterOvertime(state, runTime = 0) {
   if (!state) return state;
   const now = Math.max(0, Number(runTime) || 0);
   state.shiftComplete.triggered = true;
-  state.shiftComplete.choice = 'overtime';
   if (!state.overtime.active) {
     state.overtime.active = true;
     state.overtime.startedAt = now;
@@ -212,16 +212,6 @@ export function enterOvertime(state, runTime = 0) {
   if (state.boss.nextAt > now + BOSS_OVERTIME_INTERVAL) {
     state.boss.nextAt = now + BOSS_OVERTIME_INTERVAL;
   }
-  return state;
-}
-
-/**
- * Player chooses Cash Out from the Shift Complete modal.
- */
-export function cashOutShift(state) {
-  if (!state) return state;
-  state.shiftComplete.triggered = true;
-  state.shiftComplete.choice = 'cashOut';
   return state;
 }
 
@@ -391,10 +381,6 @@ export function serializeRunEvents(state) {
         state.shiftComplete?.triggerReason === 'deliveries' || state.shiftComplete?.triggerReason === 'time'
           ? state.shiftComplete.triggerReason
           : null,
-      choice:
-        state.shiftComplete?.choice === 'overtime' || state.shiftComplete?.choice === 'cashOut'
-          ? state.shiftComplete.choice
-          : null,
       bonusStarsAwarded: Boolean(state.shiftComplete?.bonusStarsAwarded),
     },
     overtime: {
@@ -452,14 +438,10 @@ export function restoreRunEvents(saved, seed = 1) {
       saved.shiftComplete.triggerReason === 'deliveries' || saved.shiftComplete.triggerReason === 'time'
         ? saved.shiftComplete.triggerReason
         : null;
-    base.shiftComplete.choice =
-      saved.shiftComplete.choice === 'overtime' || saved.shiftComplete.choice === 'cashOut'
-        ? saved.shiftComplete.choice
-        : null;
     base.shiftComplete.bonusStarsAwarded = Boolean(saved.shiftComplete.bonusStarsAwarded);
   }
   if (saved.overtime && typeof saved.overtime === 'object') {
-    base.overtime.active = Boolean(saved.overtime.active);
+    base.overtime.active = Boolean(saved.overtime.active || base.shiftComplete.triggered);
     base.overtime.startedAt =
       saved.overtime.startedAt != null && Number.isFinite(Number(saved.overtime.startedAt))
         ? Math.max(0, Number(saved.overtime.startedAt))

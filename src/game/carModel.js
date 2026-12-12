@@ -23,7 +23,8 @@ import {
   greatCircleDistance,
 } from './sphere.js';
 import { sampleTerrainHeight } from './terrain.js';
-import { groundPlayer } from './player.js';
+import { GRAVITY, groundPlayer } from './player.js';
+import { sampleVerticalSurfaceHeight } from './verticalSurface.js';
 
 export const DEFAULT_UNLOCKED_ARCHETYPES = ['fast', 'heavy', 'drifty'];
 export const SPECIALTY_ARCHETYPES = ['ram', 'turbo'];
@@ -427,6 +428,11 @@ export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, 
     wrecked: false,
     wreckSpinTimer: 0,
     wreckSpinRate: 0,
+    elevationOffset: 0,
+    elevationVy: 0,
+    elevationSlope: 0,
+    onVerticalStructure: false,
+    verticalLandmarkId: null,
   });
 }
 
@@ -622,6 +628,55 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
   const moved = advanceOnSphere(car.pos, disp, [frame.forward], planetRadius);
   car.pos = moved.pos;
   car.forward = moved.vectors[0];
+  if (opts.layout) {
+    stepCarElevation(car, opts.layout, dt, planetRadius);
+  }
+  return car;
+}
+
+/**
+ * Step Car vertical surface elevation across Story 2 elevated expressways, merge ramps,
+ * Story 2->3 sky-ramps, and Story 3 rooftop pads, with smooth gravity drop-off when
+ * leaving an elevated edge (ticket #118).
+ */
+export function stepCarElevation(car, layout, dt, planetRadius = PLANET_RADIUS) {
+  const currentElev = Number.isFinite(car.elevationOffset) ? car.elevationOffset : 0;
+  const surf = sampleVerticalSurfaceHeight(layout, car.pos, currentElev, planetRadius);
+  if (surf.onStructure) {
+    if (currentElev <= surf.heightOffset + 0.35) {
+      car.elevationOffset = surf.heightOffset;
+      car.elevationVy = 0;
+    } else {
+      car.elevationVy = (car.elevationVy ?? 0) - GRAVITY * dt;
+      const next = currentElev + car.elevationVy * dt;
+      if (next <= surf.heightOffset) {
+        car.elevationOffset = surf.heightOffset;
+        car.elevationVy = 0;
+      } else {
+        car.elevationOffset = next;
+      }
+    }
+    car.elevationSlope = surf.slope;
+    car.onVerticalStructure = true;
+    car.verticalLandmarkId = surf.landmarkId;
+  } else {
+    if (currentElev > 0) {
+      car.elevationVy = (car.elevationVy ?? 0) - GRAVITY * dt;
+      const next = currentElev + car.elevationVy * dt;
+      if (next <= 0) {
+        car.elevationOffset = 0;
+        car.elevationVy = 0;
+      } else {
+        car.elevationOffset = next;
+      }
+    } else {
+      car.elevationOffset = 0;
+      car.elevationVy = 0;
+    }
+    car.elevationSlope = 0;
+    car.onVerticalStructure = false;
+    car.verticalLandmarkId = null;
+  }
   return car;
 }
 
@@ -633,6 +688,7 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
  * @param {number} [planetRadius]
  */
 export function nearCarOnSphere(player, car, radius = ENTER_RADIUS, planetRadius = PLANET_RADIUS) {
+  if (Math.abs((player?.y ?? 0) - (car?.elevationOffset ?? 0)) > 3.0) return false;
   return greatCircleDistance(player.pos, car.pos, planetRadius) <= radius;
 }
 
@@ -651,6 +707,7 @@ export function findNearestEnterableCar(player, cars, radius = ENTER_RADIUS, pla
   for (let i = 0; i < cars.length; i++) {
     const c = cars[i];
     if (c.wrecked) continue;
+    if (Math.abs((player?.y ?? 0) - (c.elevationOffset ?? 0)) > 3.0) continue;
     const d = greatCircleDistance(player.pos, c.pos, planetRadius);
     if (d <= bestDist) {
       bestDist = d;
@@ -693,13 +750,17 @@ export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS, opts 
   resetCarDriftBoost(car);
   player.pos = opts.exitPos ? { ...opts.exitPos } : exitPositionOnSphere(car, planetRadius);
   player.forward = localFrame(player.pos, car.forward).forward;
+  const baseElev = Number.isFinite(car.elevationOffset) ? car.elevationOffset : 0;
   if (Number.isFinite(opts.hopSpeed) && opts.hopSpeed > 0) {
-    player.y = Math.max(0.02, opts.startY ?? 0.02);
+    player.y = Math.max(baseElev + 0.02, opts.startY ?? (baseElev + 0.02));
+    player.groundElevation = baseElev;
     player.vy = opts.hopSpeed;
     player.airborne = true;
     player.pitch = 0;
   } else {
     groundPlayer(player);
+    player.y = baseElev;
+    player.groundElevation = baseElev;
   }
 }
 

@@ -4,7 +4,7 @@
 // All multi-note cues schedule sample-accurately on ctx.currentTime (zero setTimeout)
 // and reuse pre-allocated noise buffers (zero per-shot AudioBuffer allocations).
 
-import { rampParam } from './audioBus.js';
+import { rampParam, safeDisconnect } from './audioBus.js';
 
 export const VOICE_CAP_MOBILE = 12;
 export const VOICE_CAP_DESKTOP = 16;
@@ -55,14 +55,6 @@ function safeStopNode(node, time) {
     if (typeof node.stop === 'function') node.stop(time);
   } catch {
     // Ignore already-stopped AudioScheduledSourceNode.
-  }
-}
-
-function safeDisconnect(node) {
-  try {
-    if (typeof node.disconnect === 'function') node.disconnect();
-  } catch {
-    // Ignore disconnect errors on minimal mocks.
   }
 }
 

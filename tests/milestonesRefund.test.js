@@ -679,20 +679,21 @@ describe('2-tab Spend Stars hub & Run Over Milestone callout (fake DOM, ticket #
     expect(mainLines).toBeLessThan(400);
   });
 
-  it('claims Shift Veteran on cashOutShiftAction victory and exposes milestones/refund helpers on debugBridge', () => {
+  it('claims Shift Veteran when a Shift Complete Run finishes and exposes milestones/refund helpers on debugBridge', () => {
     const storage = makeMemoryStorage();
     const meta = createMetaState();
     const state = createRunState({ seed: 12603, metaState: meta });
     const feedback = createFeedbackRouter([]);
     const sim = createSimulation({ state, feedback, storage });
     sim.applyPlanet();
-    state.menu = { screen: 'shiftComplete' };
+    state.menu = { screen: 'playing' };
     state.deliveryState.completedCount = 10;
     state.deliveryState.stars = 5;
     state.runEvents.shiftComplete.triggered = true;
+    state.runEvents.overtime.active = true;
 
-    expect(sim.cashOutShiftAction()).toBe(true);
-    expect(state.lastRunSummary.victory).toBe(true);
+    sim.finalizeRunSummary('boss');
+    expect(state.lastRunSummary.shiftCompleted).toBe(true);
     expect(state.metaState.milestones.claimed).toContain('shiftVeteran');
     expect(state.metaState.milestones.unlockedCars).toContain('turbo');
     expect(state.lastRunSummary.newlyUnlockedMilestones.some((m) => m.id === 'shiftVeteran')).toBe(true);

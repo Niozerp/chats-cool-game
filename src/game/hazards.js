@@ -394,11 +394,18 @@ export function applyHazardCarDamage(car, player, amount, planetRadius = PLANET_
 }
 
 /**
- * Apply 1 Heart of hazard damage (Spitter goo or Bomber fuse) to an On-foot
- * player, respecting `hitGraceTimer` and marking death at 0 Hearts.
+ * Apply 1 Heart of hazard damage (Spitter goo, Bomber fuse, or Boss attack) to an On-foot
+ * player, respecting `hitGraceTimer` and `playerInvulnTimer` (Quick Dash Rank 3 / Wreck eject),
+ * and marking death at 0 Hearts.
  */
 export function applyHazardHeartHit(player, attackerType = 'spitter') {
-  if (!player || player.dead || player.hearts <= 0 || (player.hitGraceTimer ?? 0) > 0) {
+  if (
+    !player ||
+    player.dead ||
+    player.hearts <= 0 ||
+    (player.hitGraceTimer ?? 0) > 0 ||
+    (player.playerInvulnTimer ?? 0) > 0
+  ) {
     return { hit: false, died: false, attackerType: null };
   }
   player.hearts = Math.max(0, player.hearts - 1);

@@ -186,6 +186,26 @@ export function greatCircleDistance(a, b, radius = PLANET_RADIUS) {
 }
 
 /**
+ * Shortest great-circle surface distance in meters from unit `pos` to the
+ * great-circle segment between `startPos` and `endPos`.
+ */
+export function distanceToGreatCircleSegment(pos, startPos, endPos, radius = PLANET_RADIUS) {
+  const u = normalize(pos);
+  const a = normalize(startPos);
+  const b = normalize(endPos);
+  const nRaw = cross(a, b);
+  const nLen = Math.hypot(nRaw.x, nRaw.y, nRaw.z);
+  if (nLen < 1e-9) return greatCircleDistance(u, a, radius);
+  const n = { x: nRaw.x / nLen, y: nRaw.y / nLen, z: nRaw.z / nLen };
+  const tA = cross(n, a);
+  const tB = cross(b, n);
+  if (dot(u, tA) >= 0 && dot(u, tB) >= 0) {
+    return Math.asin(Math.min(1, Math.abs(dot(u, n)))) * radius;
+  }
+  return Math.min(greatCircleDistance(u, a, radius), greatCircleDistance(u, b, radius));
+}
+
+/**
  * Fast squared-chord broadphase distance check between two unit positions on a
  * sphere of `radius`. Conservative for small arcs (`chord <= arc`).
  * @param {{ x: number, y: number, z: number }} a

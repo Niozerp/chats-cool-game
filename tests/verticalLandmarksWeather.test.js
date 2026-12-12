@@ -31,10 +31,11 @@ import {
   isOnRoad,
   sampleVerticalSurfaceHeight,
 } from '../src/game/planetGenerator.js';
-import { CAR_OBSTACLE_BODY_RADIUS, resolveCarObstacleCollision } from '../src/game/survival.js';
+import { CAR_OBSTACLE_BODY_RADIUS, resolveCarObstacleCollision, stepCarDamage } from '../src/game/survival.js';
 import { CHUNKS_PER_FACE, chunkCenter, chunkId, createTerrain, setTerrainPads } from '../src/game/terrain.js';
 import { createCarOnSphere, stepCarOnSphere } from '../src/game/carModel.js';
-import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/game/player.js';
+import { createPlayerOnSphere, stepPlayerOnSphere, stepVertical } from '../src/game/player.js';
+import { createZombieSwarm, stepZombies } from '../src/game/zombies.js';
 import { PLANET_RADIUS, dot, greatCircleDistance, localFrame, moveOnSphere } from '../src/game/sphere.js';
 import {
   FENCE_ASSET_NATIVE_LENGTHS,
@@ -507,5 +508,79 @@ describe('WorldRenderer vertical landmarks, rooftop Food Kit signs, and Shop fro
     wr.clearWorldFeatures(state);
     expect(wr.getStreamedVerticalLandmarkCount()).toBe(0);
     expect(wr.getSpinningSignCount()).toBe(0);
+  });
+
+  it('drives a Car smoothly up a merge ramp onto Story 2 expressway deck without snagging piers, isolates ground zombies below, and elevates On-foot player on deck', () => {
+    const { terrain, layout } = buildPlanet(11801);
+    const vl = layout.verticalLandmarks[0];
+    const car = createCarOnSphere(vl.ramp.startPos, vl.ramp.forward);
+    expect(car.elevationOffset).toBe(0);
+
+    // Drive straight up the merge ramp from startPos (lx=22) toward endPos (lx=10.5) onto the merge landing / Story 2 deck.
+    let peakElev = 0;
+    let maxSingleTickJump = 0;
+    let prevElev = car.elevationOffset;
+    const dt = 1 / 60;
+    for (let i = 0; i < 120; i++) {
+      stepCarOnSphere(car, { throttle: 1, steer: 0, handbrake: false }, dt, undefined, PLANET_RADIUS, terrain, {
+        layout,
+        onRoad: true,
+      });
+      resolveCarObstacleCollision(car, layout, PLANET_RADIUS);
+      maxSingleTickJump = Math.max(maxSingleTickJump, Math.abs(car.elevationOffset - prevElev));
+      prevElev = car.elevationOffset;
+      peakElev = Math.max(peakElev, car.elevationOffset);
+      if (car.elevationOffset >= STORY2_DECK_HEIGHT - 0.05) break;
+    }
+
+    expect(peakElev).toBeGreaterThanOrEqual(STORY2_DECK_HEIGHT - 0.1);
+    expect(car.onVerticalStructure).toBe(true);
+    expect(maxSingleTickJump).toBeLessThan(0.6);
+
+    // Ground zombie directly underneath the Story 2 Car should neither be rammed nor deal contact damage.
+    const deckCar = createCarOnSphere(vl.deck.pos, vl.deck.forward);
+    deckCar.elevationOffset = STORY2_DECK_HEIGHT;
+    deckCar.onVerticalStructure = true;
+    deckCar.verticalLandmarkId = vl.id;
+    deckCar.vf = 14;
+    const swarm = createZombieSwarm();
+    swarm.zombies.push({
+      id: 1,
+      type: 'walker',
+      pos: { ...vl.deck.pos },
+      forward: { ...vl.deck.forward },
+      speed: 2,
+      health: 2,
+      maxHealth: 2,
+      rammable: true,
+      scale: 1,
+      tint: 0x88cc88,
+      shamblePhase: 0,
+      ramHitCooldown: 0,
+      hitFlashTimer: 0,
+    });
+    const zEv = stepZombies(swarm, dt, {
+      driving: true,
+      car: deckCar,
+      playerPos: deckCar.pos,
+      travelForward: deckCar.forward,
+      horizonDist: 80,
+      radius: PLANET_RADIUS,
+    });
+    expect(zEv.rammed.length).toBe(0);
+    deckCar.vf = 0;
+    const dmg = stepCarDamage(deckCar, null, swarm.zombies, 0.5, {
+      driving: true,
+      radius: PLANET_RADIUS,
+    });
+    expect(dmg.damage).toBe(0);
+
+    // On-foot player standing on Story 2 deck stays elevated at STORY2_DECK_HEIGHT.
+    const player = createPlayerOnSphere(vl.deck.pos, vl.deck.forward);
+    player.y = STORY2_DECK_HEIGHT;
+    const surf = sampleVerticalSurfaceHeight(layout, player.pos, player.y, PLANET_RADIUS);
+    stepVertical(player, dt, { groundHeight: surf.heightOffset });
+    expect(player.y).toBeCloseTo(STORY2_DECK_HEIGHT, 2);
+    expect(player.airborne).toBe(false);
   });
 });

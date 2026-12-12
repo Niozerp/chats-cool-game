@@ -219,6 +219,7 @@ function buildVolleyOnSphere(gun, pos, dir, opts = {}) {
       ? frame.forward
       : rotateInTangentPlane(frame.forward, frame.up, offset);
     const speed = baseSpeed + inheritedForwardSpeed(carVelocity, shotDir);
+    const elevationOffset = Number.isFinite(opts.elevationOffset) ? opts.elevationOffset : 0;
     shots.push({
       pos: shotPos,
       prevPos: shotOrigin,
@@ -232,6 +233,7 @@ function buildVolleyOnSphere(gun, pos, dir, opts = {}) {
       damage,
       splashRadius,
       splashDamage,
+      elevationOffset,
     });
   }
   return shots;

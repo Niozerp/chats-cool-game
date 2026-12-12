@@ -1,6 +1,7 @@
 // Semantic feedback router subscriber, per-frame vehicle telemetry adapter, and
 // adaptive music state router keeping src/main.js thin (ADR-0009, tickets #127, #128).
 
+import { DRIFT_BOOST_TIER2_TIME } from '../game/carModel.js';
 import { isOnRoad } from '../game/planetGenerator.js';
 import { getMusicIntensitySignals } from '../game/runEvents.js';
 import { resolveMusicState } from './musicSequencer.js';
@@ -124,6 +125,7 @@ export function createAudioFeedbackSubscriber(sfx, state) {
     onShiftComplete() {
       sfx.shiftComplete?.();
       sfx.playStinger?.('shiftComplete');
+      updateMusicFromState(sfx, state);
     },
     onScreenChange({ prev, next } = {}) {
       if (next !== 'playing') sfx.muteVehicle?.();
@@ -158,6 +160,9 @@ export function updateVehicleAudioFromState(sfx, state, cmd = null) {
       onRoad: true,
       driftBoostTier: 0,
       driftBoostCharge: 0,
+      boostTier: 0,
+      boostCharge: 0,
+      boostCancelled: false,
       preset: car?.archetype ?? 'base',
     });
     return;
@@ -166,6 +171,11 @@ export function updateVehicleAudioFromState(sfx, state, cmd = null) {
   const onRoad = state.planet?.layout
     ? isOnRoad(state.planet.layout, car.pos, state.planet.radius)
     : true;
+  const boostTier = car.driftBoostTier ?? car.driftChargeTier ?? 0;
+  const boostCharge = Number.isFinite(car.driftCharge)
+    ? Math.max(0, Math.min(1, car.driftCharge / DRIFT_BOOST_TIER2_TIME))
+    : Math.max(0, Math.min(1, Number(car.driftBoostCharge) || 0));
+  const boostCancelled = Boolean(car.lastWallImpact?.cancelledDrift);
 
   sfx.updateVehicle({
     playing: true,
@@ -177,8 +187,11 @@ export function updateVehicleAudioFromState(sfx, state, cmd = null) {
     lateralSpeed: car.vl ?? 0,
     drifting: Boolean(car.drifting),
     onRoad,
-    driftBoostTier: car.driftBoostTier ?? 0,
-    driftBoostCharge: car.driftBoostCharge ?? 0,
+    driftBoostTier: boostTier,
+    driftBoostCharge: boostCharge,
+    boostTier,
+    boostCharge,
+    boostCancelled,
     preset: car.archetype ?? 'base',
   });
 }

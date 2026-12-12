@@ -11,6 +11,7 @@ import {
   advanceOnSphere,
   moveOnSphere,
   greatCircleDistance,
+  distanceToGreatCircleSegment,
   withinChordDistance,
   tangentDirection,
 } from './sphere.js';
@@ -532,6 +533,43 @@ function isBossSpawnPositionClear(pos, ctx, radius) {
       }
     }
   }
+  const roads = ctx.roads ?? ctx.layout?.roads ?? [];
+  for (let i = 0; i < roads.length; i++) {
+    const road = roads[i];
+    if (road?.startPos && road?.endPos) {
+      const roadHalf = (road.width ?? 10) * 0.5;
+      if (distanceToGreatCircleSegment(pos, road.startPos, road.endPos, radius) < roadHalf + BOSS_BODY_RADIUS + 2.0) {
+        return false;
+      }
+    }
+    const shoulder = road?.shoulderBreakables;
+    if (Array.isArray(shoulder)) {
+      for (let j = 0; j < shoulder.length; j++) {
+        const prop = shoulder[j];
+        if (!prop?.pos) continue;
+        const minClear = (prop.radius ?? 0.9) + BOSS_BODY_RADIUS + 2.0;
+        if (withinChordDistance(pos, prop.pos, minClear, radius) && greatCircleDistance(pos, prop.pos, radius) < minClear) {
+          return false;
+        }
+      }
+    }
+  }
+  const propLists = [
+    ctx.breakableProps ?? ctx.layout?.breakableProps,
+    ctx.hazardProps ?? ctx.layout?.hazardProps,
+  ];
+  for (let l = 0; l < propLists.length; l++) {
+    const list = propLists[l];
+    if (!Array.isArray(list)) continue;
+    for (let i = 0; i < list.length; i++) {
+      const prop = list[i];
+      if (!prop?.pos) continue;
+      const minClear = (prop.radius ?? 0.9) + BOSS_BODY_RADIUS + 2.0;
+      if (withinChordDistance(pos, prop.pos, minClear, radius) && greatCircleDistance(pos, prop.pos, radius) < minClear) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 
@@ -1015,9 +1053,11 @@ export function stepZombies(swarm, dt, ctx) {
   }
 
   if (ctx.driving && ctx.car && !ctx.car.wrecked && ctx.car.pos) {
+    const carElev = ctx.car.elevationOffset ?? 0;
     for (let i = swarm.zombies.length - 1; i >= 0; i--) {
       const z = swarm.zombies[i];
       if (z.type !== 'bomber' || z.health <= 0) continue;
+      if (Math.abs(carElev - (z.y ?? 0)) > 2.2) continue;
       if (greatCircleDistance(ctx.car.pos, z.pos, radius) <= RAM_HIT_RADIUS) {
         z.health = 0;
         swarm.zombies.splice(i, 1);
@@ -1055,6 +1095,7 @@ export function stepZombies(swarm, dt, ctx) {
   const rammed = [];
   const ramDamaged = [];
   if (ctx.driving && ctx.car) {
+    const carElev = ctx.car.elevationOffset ?? 0;
     const ramSpeedLossMult = ctx.ramSpeedLossMultiplier ?? 1;
     const effectiveLoss = Math.min(0.95, Math.max(0, RAM_SPEED_LOSS * ramSpeedLossMult));
     const damp = 1 - effectiveLoss;
@@ -1064,6 +1105,7 @@ export function stepZombies(swarm, dt, ctx) {
       if (carSpeed < RAM_MIN_SPEED) break;
       const z = swarm.zombies[i];
       if (!z.rammable || z.health <= 0 || (z.ramHitCooldown ?? 0) > 0) continue;
+      if (Math.abs(carElev - (z.y ?? 0)) > 2.2) continue;
       if (greatCircleDistance(ctx.car.pos, z.pos, radius) <= RAM_HIT_RADIUS) {
         z.health -= ramDamage;
         if (typeof ctx.car.vf === 'number') ctx.car.vf *= damp;

@@ -112,9 +112,11 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
     return { hit: false, died: false, refilled: 0 };
   }
 
+  const playerElev = player.y ?? 0;
   let firstAttacker = null;
   for (let i = 0; i < zombies.length; i++) {
     const z = zombies[i];
+    if (Math.abs(playerElev - (z.y ?? 0)) > 2.2) continue;
     if (greatCircleDistance(player.pos, z.pos, radius) <= PLAYER_HIT_RADIUS) {
       if (!firstAttacker) firstAttacker = z;
       const inward = tangentDirection(z.pos, player.pos);
@@ -164,9 +166,11 @@ export function stepCarDamage(car, player, zombies, dt, ctx) {
   const lightMult = ctx.lightZombieDamageMultiplier ?? 1;
   const bruteMult = ctx.bruteDamageMultiplier ?? 1;
 
+  const carElev = car.elevationOffset ?? 0;
   let damage = 0;
   for (let i = 0; i < zombies.length; i++) {
     const z = zombies[i];
+    if (Math.abs(carElev - (z.y ?? 0)) > 2.2) continue;
     if (greatCircleDistance(car.pos, z.pos, radius) > CAR_CONTACT_RADIUS) continue;
     if (z.type === 'boss') {
       damage += ZOMBIE_CAR_DPS.boss * bruteMult * dt;
@@ -471,10 +475,21 @@ export function resolveCarObstacleCollision(
   let sumNz = 0;
   let lastOutNormal = null;
 
+  const carElev = car.elevationOffset ?? 0;
   for (let pass = 0; pass < MAX_OBSTACLE_SEPARATION_PASSES; pass++) {
     let passHits = 0;
     for (let i = 0; i < nearby.length; i++) {
       const obs = nearby[i];
+      if (
+        (obs.yOffset ?? 0) < 1.0 &&
+        (carElev >= 2.2 ||
+          (car.onVerticalStructure &&
+            obs.landmarkId === car.verticalLandmarkId &&
+            typeof obs.asset === 'string' &&
+            obs.asset.startsWith('supports-')))
+      ) {
+        continue;
+      }
       const outNormal = separateCarFromCircle(
         car,
         obs.pos,

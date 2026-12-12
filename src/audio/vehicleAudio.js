@@ -3,7 +3,7 @@
 // on first active update, then updates exclusively via AudioParam.setTargetAtTime
 // through rampParam (never calling AudioParam.cancelAndHoldAtTime).
 
-import { rampParam } from './audioBus.js';
+import { rampParam, safeDisconnect } from './audioBus.js';
 
 export const VEHICLE_PRESET_IDS = Object.freeze([
   'base',
@@ -110,14 +110,6 @@ function safeStop(node) {
     if (node && typeof node.stop === 'function') node.stop();
   } catch {
     // Ignore already-stopped nodes.
-  }
-}
-
-function safeDisconnect(node) {
-  try {
-    if (node && typeof node.disconnect === 'function') node.disconnect();
-  } catch {
-    // Ignore disconnect errors on minimal mocks.
   }
 }
 
@@ -337,8 +329,8 @@ export function createVehicleAudio(bus, { onBoostCue = null } = {}) {
     const lateralSpeed = Math.abs(Number(telemetry.lateralSpeed) || 0);
     const drifting = Boolean(telemetry.drifting);
     const onRoad = telemetry.onRoad !== false;
-    const boostTier = Math.max(0, Math.min(2, Math.floor(Number(telemetry.driftBoostTier) || 0)));
-    const boostCharge = Math.max(0, Math.min(1, Number(telemetry.driftBoostCharge) || 0));
+    const boostTier = Math.max(0, Math.min(2, Math.floor(Number(telemetry.driftBoostTier ?? telemetry.boostTier) || 0)));
+    const boostCharge = Math.max(0, Math.min(1, Number(telemetry.driftBoostCharge ?? telemetry.boostCharge) || 0));
 
     // Detect 2-tier Drift Boost charge & release transitions for SFX chimes.
     if (typeof onBoostCue === 'function') {

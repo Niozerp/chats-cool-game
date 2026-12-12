@@ -115,9 +115,9 @@ export const STAT_PERKS = [
   { id: 'carHealth', name: 'Car Health', category: 'stat', description: '+20% Car max health per level', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
   { id: 'extraHeart', name: 'Extra Heart', category: 'stat', description: '+1 max Heart and heal 1 Heart', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
   { id: 'onFootSpeed', name: 'On-Foot Speed', category: 'stat', description: '+12% On-foot speed per level', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
-  { id: 'pickupRadius', name: 'Pickup Radius', category: 'stat', description: '+40% coin pickup radius', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
+  { id: 'pickupRadius', name: 'Pickup Radius', category: 'stat', description: '+40% Cash pickup radius', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
   { id: 'slowerFreshnessDecay', name: 'Insulated Bag', category: 'stat', description: '15% slower Freshness decay', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
-  { id: 'cashBonus', name: 'Cash Bonus', category: 'stat', description: '+15% Cash from Deliveries and coins', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
+  { id: 'cashBonus', name: 'Cash Bonus', category: 'stat', description: '+15% Cash from Deliveries and drops', maxLevel: PERK_MAX_LEVEL, unlockMilestone: null },
 ];
 
 /**
@@ -192,10 +192,10 @@ export const BEHAVIOR_PERKS = [
     category: 'behavior',
     maxLevel: BEHAVIOR_PERK_MAX_LEVEL,
     unlockMilestone: 'hotHands',
-    description: 'Faster Car Heart refill and Car HP heal on hot Deliveries',
+    description: 'Faster Car Heart refill and Car health heal on hot Deliveries',
     rankDescription(rank) {
       const r = PIT_CREW_RANKS[Math.max(0, Math.min(2, rank - 1))];
-      return `+${Math.round(r.refillSpeedBonus * 100)}% faster Car Heart refill + heal ${r.hotDeliveryHeal} Car HP on hot Delivery`;
+      return `+${Math.round(r.refillSpeedBonus * 100)}% faster Car Heart refill + heal ${r.hotDeliveryHeal} Car health on hot Delivery`;
     },
   },
 ];

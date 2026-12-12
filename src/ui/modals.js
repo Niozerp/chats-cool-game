@@ -73,11 +73,6 @@ export function createModals({
   const shopCashEl = doc.getElementById('shop-cash');
   const shopChoicesEl = doc.getElementById('shop-choices');
   const shopCloseEl = doc.getElementById('shop-close');
-  const shiftCompleteScreenEl = doc.getElementById('shift-complete-screen');
-  const shiftCompleteSubtitleEl = doc.getElementById('shift-complete-subtitle');
-  const shiftCompleteStatsEl = doc.getElementById('shift-complete-stats');
-  const shiftCashOutBtnEl = doc.getElementById('shift-cash-out');
-  const shiftEnterOvertimeBtnEl = doc.getElementById('shift-enter-overtime');
   const runOverEl = doc.getElementById('run-over-screen');
   const shiftReceiptEl = doc.getElementById('shift-receipt');
   const runOverStampEl = doc.getElementById('run-over-stamp');
@@ -474,24 +469,6 @@ export function createModals({
     syncDataSettingsUi();
   }
 
-  function renderShiftCompleteModal() {
-    if (!shiftCompleteScreenEl) return;
-    const delivered = state.deliveryState?.completedCount ?? 0;
-    const cash = state.deliveryState?.cash ?? 0;
-    const stars = state.deliveryState?.stars ?? 0;
-    const reason = state.runEvents?.shiftComplete?.triggerReason;
-    if (shiftCompleteSubtitleEl) {
-      shiftCompleteSubtitleEl.textContent =
-        reason === 'time'
-          ? '12:00 Shift Survived! Bonus +5 ★ awarded.'
-          : '10 Deliveries Completed! Bonus +5 ★ awarded.';
-    }
-    if (shiftCompleteStatsEl) {
-      shiftCompleteStatsEl.textContent =
-        `${delivered} Deliveries · $${cash} Cash · ★ ${stars} Run Stars (+5 ★ Shift Bonus)`;
-    }
-  }
-
   function renderRunOverSummary(summary) {
     if (!summary) return;
     const receipt = formatShiftReceipt(summary);
@@ -865,7 +842,6 @@ export function createModals({
     if (settingsScreenEl) settingsScreenEl.hidden = state.menu.screen !== 'settings';
     if (perkScreenEl) perkScreenEl.hidden = state.menu.screen !== 'levelUp';
     if (shopScreenEl) shopScreenEl.hidden = state.menu.screen !== 'shop';
-    if (shiftCompleteScreenEl) shiftCompleteScreenEl.hidden = state.menu.screen !== 'shiftComplete';
     if (runOverEl) runOverEl.hidden = state.menu.screen !== 'runOver';
     if (spendStarsScreenEl) spendStarsScreenEl.hidden = state.menu.screen !== 'spendStars';
     if (state.menu.screen !== 'spendStars') {
@@ -901,9 +877,7 @@ export function createModals({
               ? perkScreenEl
               : state.menu.screen === 'shop'
                 ? shopScreenEl
-                : state.menu.screen === 'shiftComplete'
-                  ? shiftCompleteScreenEl
-                  : state.menu.screen === 'runOver'
+                : state.menu.screen === 'runOver'
                     ? runOverEl
                     : state.menu.screen === 'spendStars'
                       ? spendStarsScreenEl
@@ -1219,12 +1193,6 @@ export function createModals({
   }
   if (perkRerollEl) perkRerollEl.addEventListener('click', () => getActions().rerollPerks?.());
   if (shopCloseEl) shopCloseEl.addEventListener('click', () => getActions().closeGunShop());
-  if (shiftCashOutBtnEl) {
-    shiftCashOutBtnEl.addEventListener('click', () => getActions().cashOutShiftAction?.());
-  }
-  if (shiftEnterOvertimeBtnEl) {
-    shiftEnterOvertimeBtnEl.addEventListener('click', () => getActions().enterOvertimeAction?.());
-  }
 
   win.addEventListener('keydown', (e) => {
     const actions = getActions();
@@ -1305,7 +1273,6 @@ export function createModals({
 
   return {
     renderMenu,
-    renderShiftCompleteModal,
     renderRunOverSummary,
     renderSpendStarsScreen,
     setSpendStarsTab,

@@ -6,14 +6,12 @@ import {
   abandonRun,
   closeLevelUp,
   closeSettings,
-  closeShiftComplete,
   closeShop,
   closeSpendStars,
   endRun,
   leavePlay,
   openLevelUp,
   openSettings,
-  openShiftComplete,
   openShop,
   openSpendStars,
   pause,
@@ -75,7 +73,7 @@ import {
   refundPassiveUpgrades,
 } from './metaProgression.js';
 import { createPlanet } from './planet.js';
-import { isOnRoad } from './planetGenerator.js';
+import { isOnRoad, sampleVerticalSurfaceHeight } from './planetGenerator.js';
 import {
   HEARTS_MAX,
   resetPlayerDash,
@@ -144,9 +142,7 @@ import {
   resolveChainExplosions,
 } from './hazards.js';
 import {
-  cashOutShift,
   createRunEventsState,
-  enterOvertime,
   getRunEventModifiers,
   markBossSpawned,
   recordBossDefeated,
@@ -328,7 +324,6 @@ export function createSimulation({
       milestoneStarsEarned: milestoneRes.starsAwarded,
       newlyUnlockedMilestones: milestoneRes.newlyClaimed,
       causeOfDeath,
-      victory: causeOfDeath === 'shiftComplete',
       shiftCompleted,
       bossesDefeated,
       overtimeTime,
@@ -664,12 +659,7 @@ export function createSimulation({
     if (state.progression.activeOffer) {
       feedback.emit('onUiRefresh', { kind: 'perk' });
     } else if (state.menu.screen === 'levelUp') {
-      if (state.runEvents?.shiftComplete?.triggered && state.runEvents.shiftComplete.choice === null) {
-        state.menu = openShiftComplete(state.menu);
-        feedback.emit('onUiRefresh', { kind: 'shiftComplete' });
-      } else {
-        state.menu = closeLevelUp(state.menu);
-      }
+      state.menu = closeLevelUp(state.menu);
       notifyScreenChange();
     }
     feedback.emit('onUiRefresh', { kind: 'hud' });
@@ -850,38 +840,16 @@ export function createSimulation({
       earnStars(state.metaState, bonusStars, storage);
       if (state.deliveryState) state.deliveryState.stars += bonusStars;
     }
+    const pos = state.driving ? state.activeCar?.pos : state.player?.pos;
     feedback.emit('onShiftComplete', {
       bonusStars,
       reason: shiftRes.shiftTriggerReason,
       deliveriesCompleted: state.deliveryState?.completedCount ?? 0,
       runTime: state.zombieSwarm?.runTime ?? 0,
+      pos,
     });
     persistRunCheckpoint();
-    if (state.menu.screen === 'playing') {
-      state.menu = openShiftComplete(state.menu);
-      feedback.emit('onUiRefresh', { kind: 'shiftComplete' });
-      notifyScreenChange();
-    }
-    return true;
-  }
-
-  function enterOvertimeAction() {
-    if (state.menu.screen !== 'shiftComplete') return false;
-    enterOvertime(state.runEvents, state.zombieSwarm?.runTime ?? 0);
-    state.menu = closeShiftComplete(state.menu);
-    persistRunCheckpoint();
-    notifyScreenChange();
     feedback.emit('onUiRefresh', { kind: 'hud' });
-    return true;
-  }
-
-  function cashOutShiftAction() {
-    if (state.menu.screen !== 'shiftComplete') return false;
-    cashOutShift(state.runEvents);
-    clearCheckpoint(storage);
-    state.menu = endRun(state.menu);
-    finalizeRunSummary('shiftComplete');
-    notifyScreenChange();
     return true;
   }
 
@@ -1001,7 +969,8 @@ export function createSimulation({
         state.planet.radius,
         state.planet.terrain,
         {
-          onRoad,
+          layout: state.planet.layout,
+          onRoad: onRoad || Boolean(state.activeCar.onVerticalStructure),
           roadSpeedMultiplier: carPassives.roadSpeedMultiplier,
           driftAngleControlMultiplier: carPassives.driftAngleControlMultiplier,
           driftBoostChargeWindowMultiplier: carPassives.driftBoostChargeWindowMultiplier,
@@ -1138,7 +1107,13 @@ export function createSimulation({
       resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
       const jumpNow = cmd.jump;
       clearJump();
-      stepVertical(state.player, dt, { jumpPressed: jumpNow });
+      const vSurf = sampleVerticalSurfaceHeight(
+        state.planet.layout,
+        state.player.pos,
+        state.player.y ?? 0,
+        state.planet.radius,
+      );
+      stepVertical(state.player, dt, { jumpPressed: jumpNow, groundHeight: vSurf.heightOffset });
       if (state.player.justLaunched) feedback.emit('onJump', { pos: state.player.pos });
       if (state.player.justLanded) feedback.emit('onLand', { pos: state.player.pos });
     }
@@ -1181,6 +1156,7 @@ export function createSimulation({
       splashDamage: equippedGun.splashDamage,
       carVelocity: state.driving ? carVelocityOnSphere(state.activeCar) : null,
       originPos: body.pos,
+      elevationOffset: state.driving ? (state.activeCar.elevationOffset ?? 0) : (state.player.y ?? 0),
       planetRadius: state.planet.radius,
     };
     const burstFired = stepGunBurstOnSphere(state.gun, muzzlePos, aim.dir, fireOpts);
@@ -1705,8 +1681,6 @@ export function createSimulation({
     buyPassiveUpgradeAction,
     refundPassiveUpgradesAction,
     evaluateMilestonesAction,
-    enterOvertimeAction,
-    cashOutShiftAction,
     spawnBossNow,
     resetAllProgress,
     confirmImportedSave,

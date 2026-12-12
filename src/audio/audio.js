@@ -2,7 +2,7 @@
 // 10 Gun recipes, zero-allocation procedural vehicle audio, optional CC0 clip
 // fallback, and hardened iOS Safari / visibility lifecycle (ADR-0009, ticket #127).
 
-import { createAudioBus } from './audioBus.js';
+import { clampUnit, createAudioBus } from './audioBus.js';
 import { createMusicSequencer } from './musicSequencer.js';
 import {
   VOICE_CAP_MOBILE,
@@ -20,12 +20,6 @@ export const UNLOCK_GESTURE_EVENTS = Object.freeze([
 ]);
 
 export const FREEZE_WATCHDOG_MS = 250;
-
-function clampUnit(value, fallback) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.max(0, Math.min(1, num));
-}
 
 /**
  * Create the Orbit Eats Web Audio engine.
@@ -158,8 +152,8 @@ export function createSoundEngine(options = {}) {
       vehicleAudio = createVehicleAudio(bus, {
         onBoostCue: (cue) => {
           if (muted) return;
+          // Charge-tier chimes follow live telemetry; release SFX fires once via onDriftBoost.
           if (cue.kind === 'chargeTier') sfxPlayer.driftBoostChime(cue.tier);
-          else if (cue.kind === 'release') sfxPlayer.driftBoostRelease(cue.tier);
         },
       });
       if (typeof ctx.createBiquadFilter === 'function') {

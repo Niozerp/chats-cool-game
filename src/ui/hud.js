@@ -2,7 +2,14 @@
 // equipped gun, compass, radar, contextual action/car/found-gun prompts, touch stick
 // visuals, and projected reticle (tickets #33, #47, #48, #50, #51, #83, #114).
 import * as THREE from 'three';
-import { ENTER_RADIUS, findNearestEnterableCar } from '../game/carModel.js';
+import {
+  DRIFT_BOOST_TIER1_DURATION,
+  DRIFT_BOOST_TIER1_TIME,
+  DRIFT_BOOST_TIER2_DURATION,
+  DRIFT_BOOST_TIER2_TIME,
+  ENTER_RADIUS,
+  findNearestEnterableCar,
+} from '../game/carModel.js';
 import {
   STARS_FRESH_THRESHOLD,
   activeDeliveryTarget,
@@ -32,6 +39,50 @@ import { rayTargetHitOnSphere, reticlePointOnSphere } from './reticle.js';
 export const HEART_LOSS_FLASH_DURATION = 0.28;
 export const HEART_REFILL_PULSE_DURATION = 0.45;
 export const SYNERGY_BANNER_DURATION = 3.6;
+export const SHIFT_COMPLETE_BANNER_DURATION = 4.5;
+
+/**
+ * Pure formatter for the slim conditional Drift Boost HUD bar (IDENTITY.md).
+ * Hidden at rest / On foot / wrecked; Amber for Tier 1, Coral for Tier 2, drains during active boost.
+ */
+export function formatDriftBoostHud(car, driving = true) {
+  if (!driving || !car || car.wrecked) {
+    return { visible: false, mode: 'idle', tier: 0, fraction: 0, label: '' };
+  }
+  const boostTimer = Number(car.boostTimer) || 0;
+  if (boostTimer > 0) {
+    const tier = (car.boostTier ?? 0) >= 2 ? 2 : 1;
+    const duration = Math.max(
+      0.01,
+      Number(car.boostDuration) ||
+        (tier >= 2 ? DRIFT_BOOST_TIER2_DURATION : DRIFT_BOOST_TIER1_DURATION),
+    );
+    return {
+      visible: true,
+      mode: 'boost',
+      tier,
+      fraction: Math.max(0, Math.min(1, boostTimer / duration)),
+      label: tier >= 2 ? 'SUPER BOOST' : 'BOOST',
+    };
+  }
+  const charge = Number(car.driftCharge) || 0;
+  if (charge > 0) {
+    const tier =
+      (car.driftBoostTier ?? 0) >= 2 || charge >= DRIFT_BOOST_TIER2_TIME
+        ? 2
+        : (car.driftBoostTier ?? 0) >= 1 || charge >= DRIFT_BOOST_TIER1_TIME
+          ? 1
+          : 0;
+    return {
+      visible: true,
+      mode: 'charging',
+      tier,
+      fraction: Math.max(0, Math.min(1, charge / DRIFT_BOOST_TIER2_TIME)),
+      label: tier >= 2 ? 'BOOST MAX' : tier === 1 ? 'BOOST READY' : 'DRIFT',
+    };
+  }
+  return { visible: false, mode: 'idle', tier: 0, fraction: 0, label: '' };
+}
 
 /**
  * Pure state container for the non-blocking celebratory Synergy HUD toast banner (ticket #124).
@@ -191,12 +242,18 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
   const bossNameEl = doc.getElementById('boss-name');
   const bossHpFillEl = doc.getElementById('boss-hp-fill');
   const bossHpTextEl = doc.getElementById('boss-hp-text');
+  const driftBoostHudEl = doc.getElementById('drift-boost-hud');
+  const driftBoostFillEl = doc.getElementById('drift-boost-fill');
+  const driftBoostLabelEl = doc.getElementById('drift-boost-label');
   const foundCarPromptEl = doc.getElementById('found-car-prompt');
   const foundGunPromptEl = doc.getElementById('found-gun-prompt');
   const onboardingHintEl = doc.getElementById('onboarding-hint');
   const synergyBannerEl = doc.getElementById('synergy-banner');
   const synergyBannerTitleEl = doc.getElementById('synergy-banner-title');
   const synergyBannerDescEl = doc.getElementById('synergy-banner-desc');
+  const shiftCompleteBannerEl = doc.getElementById('shift-complete-banner');
+  const shiftCompleteBannerTitleEl = doc.getElementById('shift-complete-banner-title');
+  const shiftCompleteBannerDescEl = doc.getElementById('shift-complete-banner-desc');
   const stickKnobEl = doc.getElementById('stick-knob');
   const driftEl = doc.getElementById('drift');
   const jumpEl = doc.getElementById('jump');
@@ -206,6 +263,7 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
   let latestRadarBlips = [];
   const heartCues = createHeartCueState();
   const synergyBanner = createSynergyBannerState();
+  const shiftCompleteBanner = { active: null, remaining: 0 };
 
   function applySynergyBannerDom() {
     if (!synergyBannerEl) return;
@@ -218,6 +276,18 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
     synergyBannerEl.dataset.synergyId = active.id;
     if (synergyBannerTitleEl) synergyBannerTitleEl.textContent = `SYNERGY: ${active.name}`;
     if (synergyBannerDescEl) synergyBannerDescEl.textContent = active.description;
+  }
+
+  function applyShiftCompleteBannerDom() {
+    if (!shiftCompleteBannerEl) return;
+    const active = shiftCompleteBanner.active;
+    if (!active) {
+      shiftCompleteBannerEl.hidden = true;
+      return;
+    }
+    shiftCompleteBannerEl.hidden = false;
+    if (shiftCompleteBannerTitleEl) shiftCompleteBannerTitleEl.textContent = active.title;
+    if (shiftCompleteBannerDescEl) shiftCompleteBannerDescEl.textContent = active.desc;
   }
   const _reticleVec = new THREE.Vector3();
 
@@ -254,8 +324,13 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
     applyHeartCueDom(visual);
     if ((state?.menu?.screen ?? 'playing') === 'playing') {
       stepSynergyBanner(synergyBanner, dt);
+      if (shiftCompleteBanner.active && Number.isFinite(dt) && dt > 0) {
+        shiftCompleteBanner.remaining = Math.max(0, shiftCompleteBanner.remaining - dt);
+        if (shiftCompleteBanner.remaining <= 0) shiftCompleteBanner.active = null;
+      }
     }
     applySynergyBannerDom();
+    applyShiftCompleteBannerDom();
     return visual;
   }
 
@@ -476,6 +551,18 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
         if (bossHpTextEl) bossHpTextEl.textContent = bossHud.text;
       }
     }
+    if (driftBoostHudEl) {
+      const boostHud = formatDriftBoostHud(state.activeCar, state.driving);
+      driftBoostHudEl.hidden = !boostHud.visible;
+      driftBoostHudEl.dataset.mode = boostHud.mode;
+      driftBoostHudEl.dataset.tier = String(boostHud.tier);
+      if (driftBoostFillEl) {
+        driftBoostFillEl.style.width = `${Math.round(boostHud.fraction * 100)}%`;
+      }
+      if (driftBoostLabelEl) {
+        driftBoostLabelEl.textContent = boostHud.label;
+      }
+    }
     latestRadarBlips = computeRadarBlips(activePos, state.viewForward, state.zombieSwarm.zombies, {
       range: RADAR_RANGE,
       radius: state.planet.radius,
@@ -637,12 +724,25 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
     resetHeartCues() {
       resetHeartCues(heartCues);
       resetSynergyBanner(synergyBanner);
+      shiftCompleteBanner.active = null;
+      shiftCompleteBanner.remaining = 0;
       applyHeartCueDom({ flashKind: null, flashOpacity: 0, vignetteOpacity: 0, lowHealthActive: false });
       applySynergyBannerDom();
+      applyShiftCompleteBannerDom();
     },
     triggerSynergyBanner(synergy) {
       triggerSynergyBanner(synergyBanner, synergy);
       applySynergyBannerDom();
+    },
+    triggerShiftCompleteBanner(payload = {}) {
+      const bonus = Math.max(0, Math.floor(Number(payload.bonusStars) || 5));
+      const reasonText = payload.reason === 'time' ? '12:00 Survived' : '10 Deliveries';
+      shiftCompleteBanner.active = {
+        title: 'SHIFT COMPLETE!',
+        desc: `${reasonText} · +${bonus} ★ Bonus · Entering Overtime!`,
+      };
+      shiftCompleteBanner.remaining = SHIFT_COMPLETE_BANNER_DURATION;
+      applyShiftCompleteBannerDom();
     },
     getSynergyBannerState() {
       return { active: synergyBanner.active, remaining: synergyBanner.remaining, queued: synergyBanner.queue.length };

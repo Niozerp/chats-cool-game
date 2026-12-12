@@ -86,9 +86,11 @@ export function clampToBounds(p, bounds) {
  * @param {{ jumpPressed?: boolean }} [opts]
  */
 export function stepVertical(body, dt, opts = {}) {
-  if (typeof body.y !== 'number') body.y = 0;
+  const groundHeight = Number.isFinite(opts.groundHeight) ? opts.groundHeight : 0;
+  if (typeof body.y !== 'number') body.y = groundHeight;
   if (typeof body.vy !== 'number') body.vy = 0;
   if (typeof body.airborne !== 'boolean') body.airborne = false;
+  body.groundElevation = groundHeight;
   body.justLanded = false;
   body.justLaunched = false;
 
@@ -98,17 +100,21 @@ export function stepVertical(body, dt, opts = {}) {
     body.justLaunched = true;
   }
 
+  if (!body.airborne && body.y > groundHeight + 0.45) {
+    body.airborne = true;
+  }
+
   if (body.airborne) {
     body.vy -= GRAVITY * dt;
     body.y += body.vy * dt;
-    if (body.y <= 0) {
-      body.y = 0;
+    if (body.y <= groundHeight) {
+      body.y = groundHeight;
       body.vy = 0;
       body.airborne = false;
       body.justLanded = true;
     }
   } else {
-    body.y = 0;
+    body.y = groundHeight;
     body.vy = 0;
   }
 
@@ -130,6 +136,7 @@ export function stepVertical(body, dt, opts = {}) {
  */
 export function groundPlayer(player) {
   player.y = 0;
+  player.groundElevation = 0;
   player.vy = 0;
   player.airborne = false;
   player.pitch = 0;
@@ -201,6 +208,7 @@ export function createPlayerOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 
     pos: frame.up,
     forward: frame.forward,
     y: 0,
+    groundElevation: 0,
     vy: 0,
     airborne: false,
     pitch: 0,

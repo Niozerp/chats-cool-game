@@ -12,11 +12,11 @@ Orbit Eats ships as a standard **Vite 8 multi-asset + PWA** production bundle de
 
 ## Asset directory layout and discovery rule
 
-- **Full Kenney CC0 kits (`assets-src/`):** All source kits live in non-public `assets-src/<kit-name>/` alongside the full generated dev/test manifest `assets-src/asset-index.json`. Keeping full kits outside `public/` prevents ~36 MB of unused kit files from leaking into `dist/`.
+- **Full Kenney CC0 kits (`assets-src/`):** All 12 source kits (`3d-road-tiles`, `animated-characters-survivors`, `blaster-kit`, `blocky-characters`, `city-kit-industrial`, `city-kit-suburban`, `food-kit`, `holiday-kit`, `nature-kit`, `racing-kit`, `skyboxes-space`, and `toy-car-kit`) live in non-public `assets-src/<kit-name>/` alongside the full generated dev/test manifest `assets-src/asset-index.json`. Keeping full kits outside `public/` prevents unused kit files from leaking into `dist/`.
 - **Static root (`public/`):** Contains only PWA icons and favicon (`favicon.ico`, `apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`).
 - **Static asset discovery rule:** `scripts/viteAssetPlugin.mjs` (via `scripts/standaloneAssets.mjs` `collectUsedAssetNames()`) recursively scans `src/**/*.js` for literal quoted strings matching `assets-src/asset-index.json` keys and copies only those referenced files into `dist/assets/`. Never construct asset keys dynamically without keeping literal keys in `src/`.
-- **Multi-material instancing:** `extractMergedTemplate` in `src/main.js` groups sub-meshes by material (`parts`) so multi-material GLBs retain every material when rendered with `InstancedMesh`.
-- **3-tier asset loading:** `src/assetLoader.js` deduplicates in-flight GLB fetches, clones static scenes for multi-consumer assets, preloads Tier 1 Run-critical GLBs with a cold-visit progress bar before gameplay starts, and streams Tier 2 assets in low-priority background prefetch.
+- **Multi-material instancing:** `extractMergedTemplate` in `src/assets/modelLoader.js` groups sub-meshes by material (`parts`) so multi-material GLBs retain every material when rendered with `InstancedMesh` across `src/render/worldRenderer.js` and `src/render/combatRenderer.js`.
+- **3-tier asset loading & atmosphere:** `src/assets/assetLoader.js` and `src/assets/modelLoader.js` deduplicate in-flight GLB fetches, clone static scenes for multi-consumer assets, preload Tier 1 Run-critical GLBs with a cold-visit progress bar before gameplay starts, and stream Tier 2 assets in low-priority background prefetch. `src/render/atmosphere.js` loads the hashed `skyboxes-space` equirectangular night backdrop through `src/assets/assetIndex.js`.
 
 ## CI verification and GitHub Pages deploy
 

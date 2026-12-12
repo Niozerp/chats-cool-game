@@ -340,7 +340,7 @@ export function createCarRenderer({
       if (!existing && (mustKeep || dist <= CHUNK_LOAD_RADIUS)) {
         const created = createCarMeshEntry(c);
         if (created) {
-          orientOnTerrain(created.group, state.planet.terrain, c.pos, c.forward, 0, true);
+          orientOnTerrain(created.group, state.planet.terrain, c.pos, c.forward, c.elevationOffset ?? 0, true);
           carMeshEntries.set(c.id, created);
         }
       } else if (existing && !mustKeep && dist > CHUNK_DROP_RADIUS) {
@@ -368,9 +368,10 @@ export function createCarRenderer({
 
   function emitRearTireSkids(state, car) {
     if (typeof particles.emitSkidSegment !== 'function') return;
+    const elev = car.elevationOffset ?? 0;
     const wheels = rearWheelPositions(state, car);
     for (const { wPos } of wheels) {
-      const pt = terrainSurfacePoint(state.planet.terrain, wPos, 0.04);
+      const pt = terrainSurfacePoint(state.planet.terrain, wPos, elev + 0.04);
       particles.emitSkidSegment(pt.x, pt.y, pt.z, wPos, car.forward, {
         width: 0.32,
         length: 0.9,
@@ -379,9 +380,10 @@ export function createCarRenderer({
   }
 
   function emitRearWheelFeedback(state, car, { smoke = false, sparkColor = null, sparkCount = 2 } = {}) {
+    const elev = car.elevationOffset ?? 0;
     const wheels = rearWheelPositions(state, car);
     for (const { wPos, frame } of wheels) {
-      const pt = terrainSurfacePoint(state.planet.terrain, wPos, 0.14);
+      const pt = terrainSurfacePoint(state.planet.terrain, wPos, elev + 0.14);
       if (smoke && typeof particles.spawnSmoke === 'function') {
         particles.spawnSmoke(pt.x, pt.y, pt.z, wPos, { scale: 0.72, life: 0.42, speed: 1.1 });
       }
@@ -426,7 +428,8 @@ export function createCarRenderer({
     for (const c of state.cars) {
       const entry = carMeshEntries.get(c.id);
       if (!entry) continue;
-      orientOnTerrain(entry.group, state.planet.terrain, c.pos, c.forward, 0, true);
+      const carElev = c.elevationOffset ?? 0;
+      orientOnTerrain(entry.group, state.planet.terrain, c.pos, c.forward, carElev, true);
       if (c.wrecked) {
         applyWreckVisual(entry);
         if ((c.wreckSpinTimer ?? 0) > 0) {
@@ -440,7 +443,7 @@ export function createCarRenderer({
           entry.tiltGroup.rotation.z += (0.14 - entry.tiltGroup.rotation.z) * settleAlpha;
         }
         if (Math.random() < 0.08) {
-          const wpt = terrainSurfacePoint(state.planet.terrain, c.pos, 0.7);
+          const wpt = terrainSurfacePoint(state.planet.terrain, c.pos, carElev + 0.7);
           particles.spawnSmoke(wpt.x, wpt.y, wpt.z, c.pos, { color: 0x3b4252, scale: 1.05 });
         }
         continue;
@@ -478,7 +481,7 @@ export function createCarRenderer({
           { x: frame.forward.x * 1.1, y: frame.forward.y * 1.1, z: frame.forward.z * 1.1 },
           state.planet.radius,
         );
-        const hpt = terrainSurfacePoint(state.planet.terrain, hoodPos, 0.85);
+        const hpt = terrainSurfacePoint(state.planet.terrain, hoodPos, carElev + 0.85);
         particles.spawnSmoke(hpt.x, hpt.y, hpt.z, hoodPos, {
           color: 0x3b4252,
           scale: 1.0,
@@ -544,10 +547,11 @@ export function createCarRenderer({
     return {
       onCarCollision({ pos, highSpeed, cancelledDrift, impactSpeed }) {
         const state = getState();
+        const elev = state.activeCar?.elevationOffset ?? 0;
         const shakeOpts = { settings: state.settings, activeBackend: getActiveBackend() };
         if (highSpeed) {
           triggerTieredCameraShake(state.cameraShake, 'medium', shakeOpts);
-          const cpt = terrainSurfacePoint(state.planet.terrain, pos, 0.55);
+          const cpt = terrainSurfacePoint(state.planet.terrain, pos, elev + 0.55);
           particles.spawnSparks(cpt.x, cpt.y, cpt.z, pos, {
             color: cancelledDrift ? DRIFT_SPARK_COLORS.tier2 : DRIFT_SPARK_COLORS.tier1,
             count: 8,
@@ -557,13 +561,14 @@ export function createCarRenderer({
           triggerTieredCameraShake(state.cameraShake, 'light', shakeOpts);
         }
       },
-      onDriftBoost({ pos, tier }) {
+      onDriftBoost({ car, pos, tier }) {
         const state = getState();
+        const elev = car?.elevationOffset ?? state.activeCar?.elevationOffset ?? 0;
         triggerTieredCameraShake(state.cameraShake, 'light', {
           settings: state.settings,
           activeBackend: getActiveBackend(),
         });
-        const bpt = terrainSurfacePoint(state.planet.terrain, pos, 0.35);
+        const bpt = terrainSurfacePoint(state.planet.terrain, pos, elev + 0.35);
         particles.spawnSparks(bpt.x, bpt.y, bpt.z, pos, {
           color: tier >= 2 ? DRIFT_SPARK_COLORS.tier2 : DRIFT_SPARK_COLORS.tier1,
           count: tier >= 2 ? 12 : 8,
@@ -573,8 +578,9 @@ export function createCarRenderer({
       onCarEnterExit({ car, kind }) {
         if (car?.id) triggerEnterExitBounce(car.id, kind);
       },
-      onCarWreck({ pos, hitstopMs }) {
+      onCarWreck({ car, pos, hitstopMs }) {
         const state = getState();
+        const elev = car?.elevationOffset ?? state.activeCar?.elevationOffset ?? 0;
         triggerTieredCameraShake(state.cameraShake, 'heavy', {
           settings: state.settings,
           activeBackend: getActiveBackend(),
@@ -582,7 +588,7 @@ export function createCarRenderer({
         if (!state.settings?.reducedMotion && typeof onWreckHitstop === 'function') {
           onWreckHitstop(hitstopMs ?? 40);
         }
-        const wpt = terrainSurfacePoint(state.planet.terrain, pos, 0.8);
+        const wpt = terrainSurfacePoint(state.planet.terrain, pos, elev + 0.8);
         particles.spawnPop(wpt.x, wpt.y, wpt.z, pos, 0xff5757, 14);
         particles.spawnSparks(wpt.x, wpt.y, wpt.z, pos, {
           color: DRIFT_SPARK_COLORS.tier1,

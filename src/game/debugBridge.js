@@ -489,8 +489,6 @@ export function installDebugBridge(
       return formatBossHud(state.zombieSwarm, pos, state.planet?.radius);
     },
     spawnBoss: (opts) => sim.spawnBossNow?.(opts) ?? null,
-    cashOutShift: () => sim.cashOutShiftAction?.() ?? false,
-    enterOvertime: () => sim.enterOvertimeAction?.() ?? false,
     get chunkPropStream() {
       return state.chunkPropStream;
     },

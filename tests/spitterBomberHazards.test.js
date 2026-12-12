@@ -569,6 +569,19 @@ describe('Shared idempotent BFS chain-explosion queue, player-safe barrels, and 
     // Grace window blocks immediate repeat hit.
     const blocked = applyHazardHeartHit(player, 'bomber');
     expect(blocked.hit).toBe(false);
+
+    // Quick Dash Rank 3 / Wreck eject invuln (playerInvulnTimer > 0) also prevents hazard Heart loss.
+    player.hitGraceTimer = 0;
+    player.playerInvulnTimer = 0.35;
+    const heartsBeforeInvuln = player.hearts;
+    expect(applyHazardHeartHit(player, 'spitter').hit).toBe(false);
+    expect(applyHazardHeartHit(player, 'bomber').hit).toBe(false);
+    expect(applyHazardHeartHit(player, 'boss').hit).toBe(false);
+    expect(player.hearts).toBe(heartsBeforeInvuln);
+    // Once playerInvulnTimer expires, hazard damage applies normally.
+    player.playerInvulnTimer = 0;
+    expect(applyHazardHeartHit(player, 'boss').hit).toBe(true);
+    expect(player.hearts).toBe(heartsBeforeInvuln - 1);
   });
 });
 

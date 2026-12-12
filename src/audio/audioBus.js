@@ -14,13 +14,21 @@ export const NOISE_BUFFER_SECONDS = 1.5;
 export const DEFAULT_RAMP_TC = 0.025;
 export const BACKGROUND_FADE_SECONDS = 0.035;
 
-function clampUnit(value, fallback) {
+export function clampUnit(value, fallback) {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(0, Math.min(1, num));
 }
 
-function setParamImmediate(param, value, now) {
+export function safeDisconnect(node) {
+  try {
+    if (node && typeof node.disconnect === 'function') node.disconnect();
+  } catch {
+    // Ignore disconnect errors on minimal mocks.
+  }
+}
+
+export function setParamImmediate(param, value, now) {
   if (!param) return;
   if (typeof param.setValueAtTime === 'function') {
     param.setValueAtTime(value, now);

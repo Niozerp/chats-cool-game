@@ -237,8 +237,8 @@ describe('Slice 1: Pure 5-state adaptive music resolver (ticket #128)', () => {
       resolveMusicState({ screen: 'playing', driving: true, inOvertime: true }),
     ).toBe('intense');
 
-    // 5. Ducked: Pause, Level-Up, Shop, Settings, Shift Complete, Run Over (even if intense flags are true)
-    for (const screen of ['paused', 'levelUp', 'shop', 'settings', 'shiftComplete', 'runOver']) {
+    // 5. Ducked: Pause, Level-Up, Shop, Settings, Run Over (even if intense flags are true)
+    for (const screen of ['paused', 'levelUp', 'shop', 'settings', 'runOver']) {
       expect(
         resolveMusicState({
           screen,

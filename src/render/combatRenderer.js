@@ -848,7 +848,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
           state.planet.terrain,
           nosePos,
           localFrame(nosePos, gunDir).forward,
-          CAR_GUN_HEIGHT,
+          CAR_GUN_HEIGHT + (state.activeCar.elevationOffset ?? 0),
           true,
         );
       }
@@ -869,7 +869,14 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
         scene.add(mesh);
         shotMeshes.set(shot, mesh);
       }
-      orientOnTerrain(mesh, state.planet.terrain, shot.pos, shot.dir, MUZZLE_HEIGHT, false);
+      orientOnTerrain(
+        mesh,
+        state.planet.terrain,
+        shot.pos,
+        shot.dir,
+        MUZZLE_HEIGHT + (shot.elevationOffset ?? 0),
+        false,
+      );
     }
   }
 

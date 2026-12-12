@@ -60,7 +60,9 @@ body {
 #found-gun-prompt,
 #dinner-rush-banner,
 #boss-hud,
+#drift-boost-hud,
 #synergy-banner,
+#shift-complete-banner,
 #pause-btn,
 #mute-btn,
 #leave-level,
@@ -626,6 +628,80 @@ body {
 }
 #synergy-banner {
   top: calc(84px + max(14px, calc(8px + env(safe-area-inset-top))));
+}
+#shift-complete-banner {
+  top: calc(52px + max(14px, calc(8px + env(safe-area-inset-top))));
+}
+
+/* Slim conditional Drift Boost HUD bar (Amber Tier 1 -> Coral Tier 2 -> active drain) */
+#drift-boost-hud {
+  position: fixed;
+  left: 50%;
+  bottom: calc(54px + max(14px, calc(8px + env(safe-area-inset-bottom))));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(240px, calc(100vw - 48px));
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(14, 22, 38, 0.86);
+  border: 2px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+  pointer-events: none;
+  user-select: none;
+  z-index: 8;
+}
+#drift-boost-hud[hidden] {
+  display: none;
+}
+#drift-boost-hud[data-tier="1"] {
+  border-color: var(--oe-amber-bright);
+}
+#drift-boost-hud[data-tier="2"] {
+  border-color: var(--oe-coral);
+}
+#drift-boost-label {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #fef3c7;
+}
+#drift-boost-hud[data-tier="2"] #drift-boost-label {
+  color: #fecaca;
+}
+#drift-boost-track {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+#drift-boost-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.78);
+  transition: width 50ms linear, background-color 120ms ease;
+}
+#drift-boost-hud[data-tier="1"] #drift-boost-fill {
+  background: linear-gradient(90deg, var(--oe-amber), var(--oe-amber-bright));
+}
+#drift-boost-hud[data-tier="2"] #drift-boost-fill {
+  background: linear-gradient(90deg, var(--oe-amber-bright), var(--oe-coral));
+}
+#drift-boost-hud[data-mode="boost"] #drift-boost-fill {
+  box-shadow: 0 0 10px rgba(255, 204, 34, 0.65);
+}
+body[data-reduced-motion="true"] #drift-boost-fill {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #drift-boost-fill {
+    transition: none;
+  }
 }
 
 /* Touch controls safe-area insets (notches + home indicator clearance) */

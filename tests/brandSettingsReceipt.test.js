@@ -146,8 +146,7 @@ describe('Shift Receipt formatting (ticket #131)', () => {
       newlyUnlockedMilestones: [
         { id: 'shiftVeteran', name: 'Shift Veteran', stars: 5, callout: 'Shift Veteran (+5 ★)' },
       ],
-      causeOfDeath: 'shiftComplete',
-      victory: true,
+      causeOfDeath: 'boss',
       shiftCompleted: true,
       overtimeTime: 0,
     });
@@ -155,7 +154,7 @@ describe('Shift Receipt formatting (ticket #131)', () => {
     expect(victorySummary.bestHotStreak).toBe(5);
 
     const victoryReceipt = formatShiftReceipt(victorySummary);
-    expect(victoryReceipt.title).toBe('Shift Complete!');
+    expect(victoryReceipt.title).toBe('Run Over');
     expect(victoryReceipt.stamp).toBe('SHIFT COMPLETE');
     expect(victoryReceipt.statusVariant).toBe('victory');
     expect(victoryReceipt.rows.find((r) => r.key === 'deliveriesCompleted')?.value).toBe('10');
@@ -396,15 +395,14 @@ describe('4-tab Settings modal, Reduced Motion DOM sync & Shift Receipt UI (tick
         bossesDefeated: 1,
         cashEarned: 900,
         starsEarned: 19,
-        victory: true,
         shiftCompleted: true,
-        causeOfDeath: 'shiftComplete',
+        causeOfDeath: 'boss',
         newlyUnlockedMilestones: [
           { id: 'firstRoute', name: 'First Route', stars: 5, callout: 'First Route (+5 ★)' },
         ],
       }),
     );
-    expect(els.get('run-over-title').textContent).toBe('Shift Complete!');
+    expect(els.get('run-over-title').textContent).toBe('Run Over');
     expect(els.get('run-over-stamp').textContent).toBe('SHIFT COMPLETE');
     expect(els.get('run-over-stamp').dataset.status).toBe('victory');
     expect(collectText(els.get('run-over-list'))).toContain('4x');

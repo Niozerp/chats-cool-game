@@ -53,7 +53,6 @@ const SCREEN_CONTAINER_IDS = Object.freeze({
   settings: 'settings-screen',
   levelUp: 'perk-screen',
   shop: 'shop-screen',
-  shiftComplete: 'shift-complete-screen',
   runOver: 'run-over-screen',
   spendStars: 'spend-stars-screen',
 });
@@ -246,7 +245,6 @@ export function createInputManager({
   const controlsHintEl = doc.getElementById('controls-hint');
 
   const callbacks = {
-    onDesktopPause: null,
     onGamepadPause,
     onGamepadDisconnect,
     onGamepadMenuNav,
@@ -344,7 +342,6 @@ export function createInputManager({
     isPlaying: () => state.menu.screen === 'playing',
     getKeybindings: () => state?.settings?.keybindings,
     isCapturingKeybind: () => keybindCaptureActive,
-    onPause: () => callbacks.onDesktopPause?.(),
     onActivity: () => onInputActivity('desktop'),
   });
 
@@ -585,6 +582,11 @@ export function createInputManager({
     applyControlsSetting,
     setMenuScreen(prevScreen, nextScreen) {
       syncInputForMenuTransition(prevScreen, nextScreen, inputResetters, { document: doc });
+    },
+    resetAllInputs() {
+      for (const reset of Object.values(inputResetters)) {
+        if (typeof reset === 'function') reset();
+      }
     },
     syncBackendUi,
     onInputActivity,

@@ -20,9 +20,7 @@ import {
   SHIFT_COMPLETE_BONUS_STARS,
   SHIFT_COMPLETE_DELIVERIES,
   SHIFT_COMPLETE_SECONDS,
-  cashOutShift,
   createRunEventsState,
-  enterOvertime,
   formatBossHud,
   formatDinnerRushHud,
   getMusicIntensitySignals,
@@ -94,6 +92,9 @@ describe('Run Events state machine: Dinner Rush, Shift Complete, Overtime (ticke
     expect(hit.shiftBonusStars).toBe(5);
     expect(hit.shiftTriggerReason).toBe('deliveries');
     expect(byDeliveries.shiftComplete.triggered).toBe(true);
+    // Seamlessly transitions directly into Overtime without a blocking modal.
+    expect(byDeliveries.overtime.active).toBe(true);
+    expect(byDeliveries.overtime.wave).toBe(0);
 
     // Never triggers a second time even after 12:00.
     const again = stepRunEvents(byDeliveries, 1, { runTime: 750, deliveriesCompleted: 12, hasActiveBoss: false });
@@ -108,9 +109,10 @@ describe('Run Events state machine: Dinner Rush, Shift Complete, Overtime (ticke
     expect(at720.shiftCompleted).toBe(true);
     expect(at720.shiftBonusStars).toBe(5);
     expect(at720.shiftTriggerReason).toBe('time');
+    expect(byTime.overtime.active).toBe(true);
   });
 
-  it('supports Cash Out vs Enter Overtime with 2-minute escalating waves and Boss 3:00 cadence', () => {
+  it('flows seamlessly into Overtime with 2-minute escalating waves and Boss 3:00 cadence', () => {
     expect(OVERTIME_WAVE_SECONDS).toBe(120);
     expect(OVERTIME_ZOMBIE_HP_STEP).toBeCloseTo(0.25, 5);
     expect(OVERTIME_DELIVERY_CASH_STEP).toBeCloseTo(0.25, 5);
@@ -119,17 +121,10 @@ describe('Run Events state machine: Dinner Rush, Shift Complete, Overtime (ticke
     expect(BOSS_INTERVAL_MIN).toBe(240);
     expect(BOSS_INTERVAL_MAX).toBe(300);
 
-    const cashed = createRunEventsState(7);
-    stepRunEvents(cashed, 1, { runTime: 400, deliveriesCompleted: 10, hasActiveBoss: false });
-    cashOutShift(cashed);
-    expect(cashed.shiftComplete.choice).toBe('cashOut');
-    expect(cashed.overtime.active).toBe(false);
-
     const ot = createRunEventsState(8);
     ot.dinnerRush.nextAt = 9999; // isolate Overtime wave scaling from Dinner Rush
-    stepRunEvents(ot, 1, { runTime: 400, deliveriesCompleted: 10, hasActiveBoss: false });
-    enterOvertime(ot, 400);
-    expect(ot.shiftComplete.choice).toBe('overtime');
+    const trigger = stepRunEvents(ot, 1, { runTime: 400, deliveriesCompleted: 10, hasActiveBoss: false });
+    expect(trigger.shiftCompleted).toBe(true);
     expect(ot.overtime.active).toBe(true);
     expect(ot.overtime.wave).toBe(0);
     expect(ot.boss.nextAt).toBeLessThanOrEqual(400 + 180);
@@ -175,7 +170,6 @@ describe('Run Events state machine: Dinner Rush, Shift Complete, Overtime (ticke
 
     stepRunEvents(state, 1, { runTime: 120, deliveriesCompleted: 0, hasActiveBoss: false });
     stepRunEvents(state, 1, { runTime: 720, deliveriesCompleted: 10, hasActiveBoss: false });
-    enterOvertime(state, 720);
     const bossZ = { id: 1, type: 'boss', health: 45, maxHealth: 90, pos: { x: 0, y: 1, z: 0 } };
     const intenseSignals = getMusicIntensitySignals(state, { zombies: [bossZ] });
     expect(intenseSignals).toEqual({
@@ -311,6 +305,77 @@ describe('Optional Boss Zombies, Yard-gate exclusion, telegraphs, and Dinner Rus
     // Only one active Boss at a time.
     const duplicate = spawnBossZombie(swarm, { focusPos: ORIGIN, travelForward: FORWARD, horizonDist: 110, layout });
     expect(duplicate).toBeNull();
+  });
+
+  it('enforces Boss spawn clearance against breakableProps, hazardProps, and Roads', () => {
+    // First find the exact position spawnBossZombie picks on an empty layout for seed 91.
+    const probeSwarm = createZombieSwarm(91);
+    probeSwarm.runTime = 300;
+    const probeBoss = spawnBossZombie(probeSwarm, {
+      focusPos: ORIGIN,
+      travelForward: FORWARD,
+      horizonDist: 110,
+      layout: {},
+      radius: PLANET_RADIUS,
+    });
+    expect(probeBoss).not.toBeNull();
+    const firstSpot = probeBoss.pos;
+
+    // 1. Placing a breakable prop on that spot forces the Boss to pick a clear position.
+    const breakableSwarm = createZombieSwarm(91);
+    breakableSwarm.runTime = 300;
+    const breakableProp = { id: 'bp-1', pos: firstSpot, radius: 1.2 };
+    const bossAfterBreakable = spawnBossZombie(breakableSwarm, {
+      focusPos: ORIGIN,
+      travelForward: FORWARD,
+      horizonDist: 110,
+      layout: { breakableProps: [breakableProp] },
+      radius: PLANET_RADIUS,
+    });
+    expect(bossAfterBreakable).not.toBeNull();
+    expect(greatCircleDistance(bossAfterBreakable.pos, breakableProp.pos, PLANET_RADIUS)).toBeGreaterThanOrEqual(
+      breakableProp.radius + 1.0,
+    );
+
+    // 2. Placing a hazard prop (e.g. explosive barrel) on that spot forces clearance.
+    const hazardSwarm = createZombieSwarm(91);
+    hazardSwarm.runTime = 300;
+    const hazardProp = { id: 'hz-1', pos: firstSpot, radius: 0.85 };
+    const bossAfterHazard = spawnBossZombie(hazardSwarm, {
+      focusPos: ORIGIN,
+      travelForward: FORWARD,
+      horizonDist: 110,
+      layout: { hazardProps: [hazardProp] },
+      radius: PLANET_RADIUS,
+    });
+    expect(bossAfterHazard).not.toBeNull();
+    expect(greatCircleDistance(bossAfterHazard.pos, hazardProp.pos, PLANET_RADIUS)).toBeGreaterThanOrEqual(
+      hazardProp.radius + 1.0,
+    );
+
+    // 3. Placing a Road segment through that spot forces clearance off the Road.
+    const roadSwarm = createZombieSwarm(91);
+    roadSwarm.runTime = 300;
+    const road = {
+      startPos: ORIGIN,
+      endPos: moveOnSphere(ORIGIN, {
+        x: firstSpot.x * 160,
+        y: 0,
+        z: firstSpot.z * 160,
+      }, PLANET_RADIUS),
+      width: 12,
+    };
+    // Anchor road strictly through firstSpot by using ORIGIN -> firstSpot extended.
+    const roadExact = { startPos: ORIGIN, endPos: firstSpot, width: 12 };
+    const bossAfterRoad = spawnBossZombie(roadSwarm, {
+      focusPos: ORIGIN,
+      travelForward: FORWARD,
+      horizonDist: 110,
+      layout: { roads: [road, roadExact] },
+      radius: PLANET_RADIUS,
+    });
+    expect(bossAfterRoad).not.toBeNull();
+    expect(greatCircleDistance(bossAfterRoad.pos, firstSpot, PLANET_RADIUS)).toBeGreaterThan(6);
   });
 
   it('repulses Boss Zombies out of Yard interiors and Yard gates so Deliveries are never blocked', () => {
@@ -590,7 +655,7 @@ describe('Simulation wiring, Dinner Rush payouts, Boss rewards, Shift Complete m
     expect(loadMetaState(storage).career.bossesDefeated).toBe(1);
   });
 
-  it('opens Shift Complete modal at 10 Deliveries with +5 Stars, supports Cash Out & Enter Overtime, and persists checkpoint/career', () => {
+  it('triggers Shift Complete non-blockingly at 10 Deliveries or 12:00 with +5 Stars, flows seamlessly into Overtime, and persists checkpoint/career', () => {
     const storage = makeMemoryStorage();
     const meta = createMetaState();
     const state = createRunState({ seed: 12503, settings: { sound: true, cameraShake: true }, metaState: meta });
@@ -618,15 +683,16 @@ describe('Simulation wiring, Dinner Rush payouts, Boss rewards, Shift Complete m
       clearAction: () => {},
       clearJump: () => {},
     });
-    expect(res.halted).toBe(true);
-    expect(state.menu.screen).toBe('shiftComplete');
+    // Non-blocking: gameplay never halts and screen stays 'playing' directly in Overtime.
+    expect(res.halted).toBe(false);
+    expect(state.menu.screen).toBe('playing');
     expect(state.metaState.stars - starsBefore).toBe(5);
     expect(shiftEvents).toHaveLength(1);
-
-    // Enter Overtime -> resumes playing, persists runEvents in checkpoint, tracks bestOvertimeTime.
-    sim.enterOvertimeAction();
-    expect(state.menu.screen).toBe('playing');
+    expect(state.runEvents.shiftComplete.triggered).toBe(true);
     expect(state.runEvents.overtime.active).toBe(true);
+    expect(sim.cashOutShiftAction).toBeUndefined();
+    expect(sim.enterOvertimeAction).toBeUndefined();
+
     const cp = loadCheckpoint(storage);
     expect(cp).not.toBeNull();
     expect(cp.runEvents.shiftComplete.triggered).toBe(true);
@@ -640,19 +706,20 @@ describe('Simulation wiring, Dinner Rush payouts, Boss rewards, Shift Complete m
     expect(cp2.runEvents.overtime.elapsed).toBeCloseTo(150, 3);
     expect(cp2.runEvents.overtime.wave).toBe(1);
 
-    // Cash Out flow on a separate Run records shiftsCompleted and victory summary.
+    // 12:00 survival trigger on a separate Run also stays playing in Overtime seamlessly.
     const storage2 = makeMemoryStorage();
     const state2 = createRunState({ seed: 12504, settings: { sound: true, cameraShake: true }, metaState: createMetaState() });
     const sim2 = createSimulation({ state: state2, feedback: createFeedbackRouter([]), getHorizonDist: () => 220, storage: storage2 });
     sim2.applyPlanet();
     state2.menu = play(state2.menu);
     state2.zombieSwarm.runTime = 720;
-    sim2.stepSimulation(makeNeutralCmd(), FIXED_DT, { activeBackend: 'desktop', clearAction: () => {}, clearJump: () => {} });
-    expect(state2.menu.screen).toBe('shiftComplete');
-    sim2.cashOutShiftAction();
-    expect(state2.menu.screen).toBe('runOver');
-    expect(state2.lastRunSummary.victory).toBe(true);
-    expect(state2.lastRunSummary.causeOfDeath).toBe(formatCauseOfDeath('shiftComplete'));
+    const res2 = sim2.stepSimulation(makeNeutralCmd(), FIXED_DT, { activeBackend: 'desktop', clearAction: () => {}, clearJump: () => {} });
+    expect(res2.halted).toBe(false);
+    expect(state2.menu.screen).toBe('playing');
+    expect(state2.runEvents.shiftComplete.triggered).toBe(true);
+    expect(state2.runEvents.overtime.active).toBe(true);
+    sim2.finalizeRunSummary('runner');
+    expect(state2.lastRunSummary.shiftCompleted).toBe(true);
     expect(loadMetaState(storage2).career.shiftsCompleted).toBe(1);
 
     // Finalizing Overtime Run records bestOvertimeTime & shiftsCompleted.
@@ -680,7 +747,6 @@ describe('Simulation wiring, Dinner Rush payouts, Boss rewards, Shift Complete m
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHud } from '../src/ui/hud.js';
-import { createModals } from '../src/ui/modals.js';
 
 function createFakeEl(id = '') {
   const listeners = new Map();
@@ -787,17 +853,12 @@ describe('HUD Boss bar, Radar crown icon, Dinner Rush banner, Shift Complete mod
     expect(els.get('boss-hud').hidden).toBe(true);
   });
 
-  it('wires Shift Complete modal Cash Out and Enter Overtime buttons and preserves index.html hide rules & main.js line cap', () => {
+  it('renders a celebratory non-blocking Shift Complete HUD banner with no blocking modal and preserves index.html hide rules & main.js line cap', () => {
     const els = new Map();
     for (const id of [
-      'shift-complete-screen',
-      'shift-complete-subtitle',
-      'shift-complete-stats',
-      'shift-cash-out',
-      'shift-enter-overtime',
-      'run-over-title',
-      'run-over-screen',
-      'run-over-list',
+      'shift-complete-banner',
+      'shift-complete-banner-title',
+      'shift-complete-banner-desc',
     ]) {
       els.set(id, createFakeEl(id));
     }
@@ -807,41 +868,29 @@ describe('HUD Boss bar, Radar crown icon, Dinner Rush banner, Shift Complete mod
       querySelectorAll: () => [],
       createElement: () => createFakeEl(),
     };
-    const fakeWin = { addEventListener() {} };
+    const hud = createHud({ doc: fakeDoc, win: { innerWidth: 1280, innerHeight: 720 } });
     const state = createRunState({ seed: 12506, metaState: createMetaState() });
-    state.deliveryState = { completedCount: 10, cash: 650, stars: 24 };
-    state.menu = { screen: 'shiftComplete' };
-    let cashedOut = 0;
-    let enteredOt = 0;
-    const modals = createModals({
-      state,
-      getActions: () => ({
-        cashOutShiftAction: () => { cashedOut += 1; },
-        enterOvertimeAction: () => { enteredOt += 1; },
-      }),
-      getActiveBackend: () => 'desktop',
-      sfx: { applySettings() {}, setMuted() {} },
-      onPwaReload: () => {},
-      storage: makeMemoryStorage(),
-      doc: fakeDoc,
-      win: fakeWin,
-    });
-    modals.renderMenu();
-    modals.renderShiftCompleteModal();
-    expect(els.get('shift-complete-screen').hidden).toBe(false);
-    expect(els.get('shift-complete-stats').textContent).toContain('+5');
-    els.get('shift-cash-out').click();
-    els.get('shift-enter-overtime').click();
-    expect(cashedOut).toBe(1);
-    expect(enteredOt).toBe(1);
+    state.menu = play(state.menu);
+
+    hud.triggerShiftCompleteBanner({ bonusStars: 5, reason: 'deliveries' });
+    expect(els.get('shift-complete-banner').hidden).toBe(false);
+    expect(els.get('shift-complete-banner-title').textContent).toMatch(/shift complete/i);
+    expect(els.get('shift-complete-banner-desc').textContent).toContain('+5');
+    expect(els.get('shift-complete-banner-desc').textContent).toMatch(/overtime/i);
+
+    // Auto-dismisses after display duration without blocking gameplay.
+    hud.updateHeartCues(state, 5.0);
+    expect(els.get('shift-complete-banner').hidden).toBe(true);
 
     // Verify index.html markup & body:not([data-screen="playing"]) hide rules + main.js < 400 lines.
     const html = readFileSync(resolve('index.html'), 'utf8');
     expect(html).toContain('id="dinner-rush-banner"');
     expect(html).toContain('id="boss-hud"');
-    expect(html).toContain('id="shift-complete-screen"');
+    expect(html).toContain('id="shift-complete-banner"');
+    expect(html).not.toContain('id="shift-complete-screen"');
     expect(html).toContain('body:not([data-screen="playing"]) #dinner-rush-banner');
     expect(html).toContain('body:not([data-screen="playing"]) #boss-hud');
+    expect(html).toContain('body:not([data-screen="playing"]) #shift-complete-banner');
     const mainLines = readFileSync(resolve('src/main.js'), 'utf8').split('\n').length;
     expect(mainLines).toBeLessThan(400);
   });
