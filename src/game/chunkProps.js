@@ -191,6 +191,7 @@ function emptyExclusionContext(fullyBlocked = false, towns = []) {
     yards: [],
     foundCars: [],
     foundGuns: [],
+    landmarkExclusions: [],
     hqStart: null,
   };
 }
@@ -345,6 +346,30 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
     }
   }
 
+  const landmarkExclusions = [];
+  const addLandmarkExclusion = (lm) => {
+    if (!lm?.center) return;
+    const exR = lm.exclusionRadius ?? 20;
+    if (withinChordDistance(center, lm.center, chunkRadius + exR + 12, radius)) {
+      landmarkExclusions.push({ center: lm.center, exclusionRadius: exR });
+      for (const p of lm.props ?? []) {
+        if ((p.yOffset ?? 0) >= 1.0) continue;
+        if (p.solid) pushSolidIfNear(p);
+        else if (withinChordDistance(center, p.pos, nearbyPropReach, radius)) layoutClutter.push(p);
+      }
+    }
+  };
+  if (Array.isArray(layout.verticalLandmarks)) {
+    for (let i = 0; i < layout.verticalLandmarks.length; i++) {
+      addLandmarkExclusion(layout.verticalLandmarks[i]);
+    }
+  }
+  if (Array.isArray(layout.biomeLandmarks)) {
+    for (let i = 0; i < layout.biomeLandmarks.length; i++) {
+      addLandmarkExclusion(layout.biomeLandmarks[i]);
+    }
+  }
+
   let hqStart = null;
   if (layout.hqStart?.pos && withinChordDistance(center, layout.hqStart.pos, chunkRadius + 30, radius)) {
     hqStart = layout.hqStart;
@@ -361,6 +386,7 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
     yards,
     foundCars,
     foundGuns,
+    landmarkExclusions,
     hqStart,
   };
 }
@@ -480,6 +506,14 @@ function isCandidateClearOfLayout(pos, propRadius, tier, ctx, radius) {
   const gunMargin = isSolid ? 9.0 : 6.0;
   for (let i = 0; i < ctx.foundGuns.length; i++) {
     if (greatCircleDistance(pos, ctx.foundGuns[i].pos, radius) < propRadius + gunMargin) {
+      return false;
+    }
+  }
+
+  // 8. Vertical landmarks and signature Biome landmark footprints
+  for (let i = 0; i < (ctx.landmarkExclusions?.length ?? 0); i++) {
+    const ex = ctx.landmarkExclusions[i];
+    if (greatCircleDistance(pos, ex.center, radius) < ex.exclusionRadius + propRadius) {
       return false;
     }
   }

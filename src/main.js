@@ -36,6 +36,7 @@ import {
   createSceneRig,
 } from './render/sceneRig.js';
 import { createTerrainRenderer } from './render/terrainRenderer.js';
+import { createBiomeWeatherSystem } from './render/weather.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
 import { createHud } from './ui/hud.js';
 import { createModals } from './ui/modals.js';
@@ -58,6 +59,7 @@ const sceneRig = createSceneRig({
 const groundMat = createGroundMaterial(PLANET_GROUND_COLOR);
 const { roadMat, townPadMat } = createRoadMaterials();
 const particles = createParticleSystem(sceneRig.scene);
+const weather = createBiomeWeatherSystem(sceneRig.scene);
 const terrainRenderer = createTerrainRenderer({ scene: sceneRig.scene, groundMat });
 const cameraRig = createCameraRig({ camera: sceneRig.camera, scene: sceneRig.scene });
 const inputManager = createInputManager({
@@ -133,6 +135,7 @@ applyQualityProfile = (profile) => {
   worldRenderer.setQualityProfile(profile);
   carRenderer.setQualityProfile(profile);
   particles.setParticleScale(profile.particleScale);
+  weather.setQualityProfile(profile);
   sfx.setQualityTier(profile.tier);
 };
 applyQualityProfile(qualityGovernor.getProfile());
@@ -260,6 +263,7 @@ sim = createSimulation({
       hud.resetHeartCues();
       combatRenderer.resetCombatVisuals();
       particles.clear();
+      weather.reset();
       sceneRig.resetSky();
       sceneRig.resetSunReference(state.driving ? state.activeCar.forward : state.player.forward);
       combatRenderer.clearShotMeshes();
@@ -301,6 +305,7 @@ installDebugBridge(window, {
   qualityGovernor,
   applyQualityProfile,
   perfHud,
+  weather,
   hitstop,
 });
 
@@ -353,6 +358,8 @@ function frame(now) {
   worldRenderer.updateBeaconVisibility(state, focus.pos, camAltitude);
   terrainRenderer.syncTerrainChunks(state.planet, focus.pos, false);
   worldRenderer.syncWorldFeatures(state, focus.pos, terrainRenderer.getActiveChunkIdSet());
+  worldRenderer.updateWorldAnimations(elapsed);
+  weather.update(elapsed, focus.pos, state.planet.terrain, state.planet.seed);
   combatRenderer.syncFoundGunMeshes(state, focus.pos, now / 1000);
   carRenderer.syncCarMeshes(state, focus.pos);
 

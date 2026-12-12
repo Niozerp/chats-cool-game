@@ -9,6 +9,7 @@ import {
   rotateInTangentPlane,
   greatCircleDistance,
 } from './sphere.js';
+import { BIOME_YARD_FENCE_ASSETS } from '../assets/biomeAssets.js';
 import { slideCarVelocityAlongNormal } from './carModel.js';
 
 export const GATE_TO_DOOR_MIN = 10; // meters inside the gate (ticket #46)
@@ -17,6 +18,31 @@ export const YARD_HALF_WIDTH = 7.6; // meters (15.2 m wide fenced Yard)
 export const GATE_WIDTH = 3.2; // meters pedestrian gate opening
 export const FENCE_SEGMENT_LENGTH = 4.0; // meters (matches city-kit-suburban/fence.glb)
 export const FENCE_HALF_THICKNESS = 0.35; // meters (matches fence.glb 0.63 m thickness)
+
+/**
+ * Measured GLB horizontal span (meters at asset-index kit scale) for each
+ * Biome-flavored Yard fence model so visual runs normalize cleanly to 4.0 m
+ * while keeping Yard AABB collision walls identical across all 5 Biomes.
+ */
+export const FENCE_ASSET_NATIVE_LENGTHS = Object.freeze({
+  fence: 3.99,
+  fence_planks: 4.21,
+  fence_simple: 4.21,
+  fence_simpleHigh: 4.38,
+  fenceStraight: 12.0,
+});
+
+export function resolveYardFenceAsset(biome) {
+  if (biome && BIOME_YARD_FENCE_ASSETS[biome]) {
+    return BIOME_YARD_FENCE_ASSETS[biome];
+  }
+  return 'fence';
+}
+
+export function getFenceNormalizedScale(fenceAsset) {
+  const nativeLen = FENCE_ASSET_NATIVE_LENGTHS[fenceAsset] ?? FENCE_SEGMENT_LENGTH;
+  return Number((FENCE_SEGMENT_LENGTH / nativeLen).toFixed(4));
+}
 export const DROP_OFF_RADIUS = 2.4; // meters Drop-off zone radius at the door
 export const HOUSE_BACK_OFFSET = 5.0; // meters from doorPos to house center
 export const HOUSE_BACK_DEPTH = 9.0; // meters behind back fence occupied by the house
@@ -37,7 +63,7 @@ function pushBodyOutOnSphere(body, frame, hit, planetRadius) {
   body.forward = moved.vectors[0];
 }
 
-function addFenceRun(fences, center, frame, startX, startZ, endX, endZ, yaw, radius) {
+function addFenceRun(fences, center, frame, startX, startZ, endX, endZ, yaw, radius, fenceAsset = 'fence', fenceScale = 1) {
   const span = Math.hypot(endX - startX, endZ - startZ);
   const halfSeg = FENCE_SEGMENT_LENGTH * 0.5;
   const count = Math.max(1, Math.ceil(span / (FENCE_SEGMENT_LENGTH - 0.2)));
@@ -49,7 +75,7 @@ function addFenceRun(fences, center, frame, startX, startZ, endX, endZ, yaw, rad
     const d = span <= FENCE_SEGMENT_LENGTH ? span * 0.5 : halfSeg + t * usable;
     const lx = startX + dirX * d;
     const lz = startZ + dirZ * d;
-    fences.push({ asset: 'fence', ...placeInYardFrame(center, frame, lx, lz, yaw, radius) });
+    fences.push({ asset: fenceAsset, scale: fenceScale, ...placeInYardFrame(center, frame, lx, lz, yaw, radius) });
   }
 }
 function placeInYardFrame(center, frame, lx, lz, localYaw, radius) {
@@ -96,11 +122,15 @@ export function createYardSpec(opts) {
     gateToDoor,
     houseAsset,
     customerAsset,
+    biome = null,
+    fenceAsset: explicitFenceAsset = null,
     halfWidth = YARD_HALF_WIDTH,
     gateWidth = GATE_WIDTH,
     dropOffRadius = DROP_OFF_RADIUS,
     radius = PLANET_RADIUS,
   } = opts;
+  const fenceAsset = explicitFenceAsset ?? resolveYardFenceAsset(biome);
+  const fenceScale = getFenceNormalizedScale(fenceAsset);
 
   if (gateToDoor < GATE_TO_DOOR_MIN || gateToDoor > GATE_TO_DOOR_MAX) {
     throw new RangeError(`gateToDoor (${gateToDoor}) must be between ${GATE_TO_DOOR_MIN} and ${GATE_TO_DOOR_MAX} m`);
@@ -136,11 +166,11 @@ export function createYardSpec(opts) {
   // Build gap-free fence segments enclosing the Yard and house, leaving only
   // the front pedestrian gate open (flanked by visible gate posts).
   const fences = [];
-  addFenceRun(fences, center, frame, -halfWidth, halfDepth, -gateHalfWidth, halfDepth, 0, radius);
-  addFenceRun(fences, center, frame, gateHalfWidth, halfDepth, halfWidth, halfDepth, 0, radius);
-  addFenceRun(fences, center, frame, -halfWidth, backFenceZ, halfWidth, backFenceZ, 0, radius);
-  addFenceRun(fences, center, frame, -halfWidth, backFenceZ, -halfWidth, halfDepth, Math.PI / 2, radius);
-  addFenceRun(fences, center, frame, halfWidth, backFenceZ, halfWidth, halfDepth, Math.PI / 2, radius);
+  addFenceRun(fences, center, frame, -halfWidth, halfDepth, -gateHalfWidth, halfDepth, 0, radius, fenceAsset, fenceScale);
+  addFenceRun(fences, center, frame, gateHalfWidth, halfDepth, halfWidth, halfDepth, 0, radius, fenceAsset, fenceScale);
+  addFenceRun(fences, center, frame, -halfWidth, backFenceZ, halfWidth, backFenceZ, 0, radius, fenceAsset, fenceScale);
+  addFenceRun(fences, center, frame, -halfWidth, backFenceZ, -halfWidth, halfDepth, Math.PI / 2, radius, fenceAsset, fenceScale);
+  addFenceRun(fences, center, frame, halfWidth, backFenceZ, halfWidth, halfDepth, Math.PI / 2, radius, fenceAsset, fenceScale);
 
   const gatePosts = [
     placeInYardFrame(center, frame, -gateHalfWidth, halfDepth, 0, radius),
@@ -162,6 +192,8 @@ export function createYardSpec(opts) {
     location,
     townId,
     roadId,
+    biome,
+    fenceAsset,
     center,
     forward,
     halfWidth,
