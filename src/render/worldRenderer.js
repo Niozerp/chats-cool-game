@@ -1,6 +1,7 @@
 // Streamed world feature renderer: Roads, instanced Towns/Farmhouses/Countryside/
 // Clutter/Breakables, active Delivery ground zones, and 200 m Beacon (tickets #45, #47, #48, #114).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ALL_TOWN_PROP_ASSETS, extractMergedTemplate } from '../assets/modelLoader.js';
 import { isBreakableBroken } from '../game/breakables.js';
 import { collectActiveChunkProps, syncChunkPropStream } from '../game/chunkPropStream.js';
@@ -153,6 +154,77 @@ export function createWorldRenderer({
     polygonOffsetUnits: -2,
   });
 
+  // Shop front distinct awnings (1 instanced draw call per Town via instanceColor),
+  // HQ flagship marquee, and Story 2/3 vertical landmark shared materials.
+  const shopAwningGeo = new THREE.BoxGeometry(5.0, 0.42, 1.5);
+  shopAwningGeo.translate(0, 3.25, 3.5);
+  const shopAwningMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.3,
+    roughness: 0.42,
+    toneMapped: false,
+  });
+
+  const hqMarqueeGeo = new THREE.BoxGeometry(7.2, 1.35, 0.32);
+  let hqMarqueeTex = null;
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 96;
+    const ctx = cv.getContext?.('2d');
+    if (ctx) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 512, 96);
+      ctx.strokeStyle = '#ff6b4a';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, 504, 88);
+      ctx.fillStyle = '#ffd23f';
+      ctx.font = 'bold 48px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('ORBIT EATS HQ', 256, 50);
+      hqMarqueeTex = new THREE.CanvasTexture(cv);
+      hqMarqueeTex.colorSpace = THREE.SRGBColorSpace;
+    }
+  }
+  const hqMarqueeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: hqMarqueeTex,
+    emissive: new THREE.Color(0xffb703),
+    emissiveMap: hqMarqueeTex,
+    emissiveIntensity: 0.55,
+    roughness: 0.35,
+    toneMapped: false,
+  });
+
+  const expresswayDeckMat = new THREE.MeshStandardMaterial({
+    color: 0x3a404f,
+    roughness: 0.88,
+    metalness: 0.08,
+  });
+  const expresswayRailMat = new THREE.MeshStandardMaterial({
+    color: 0x525c70,
+    roughness: 0.55,
+    metalness: 0.35,
+  });
+  const expresswayStripeMat = new THREE.MeshStandardMaterial({
+    color: 0xffd166,
+    emissive: new THREE.Color(0xffb703),
+    emissiveIntensity: 0.35,
+    roughness: 0.35,
+    toneMapped: false,
+  });
+  const rooftopRingGeo = new THREE.TorusGeometry(1.85, 0.12, 10, 32);
+  rooftopRingGeo.rotateX(Math.PI / 2);
+  const rooftopRingMat = new THREE.MeshStandardMaterial({
+    color: 0x3ef0d0,
+    emissive: new THREE.Color(0x22e8c6),
+    emissiveIntensity: 1.0,
+    roughness: 0.3,
+    toneMapped: false,
+  });
+
   const SHARED_GEOS = new Set([
     dropOffRingGeo,
     dropOffFillGeo,
@@ -164,6 +236,9 @@ export function createWorldRenderer({
     awningPoolGeo,
     porchBulbGeo,
     porchPoolGeo,
+    shopAwningGeo,
+    hqMarqueeGeo,
+    rooftopRingGeo,
   ]);
 
   const worldFeaturesGroup = new THREE.Group();
@@ -171,7 +246,10 @@ export function createWorldRenderer({
   const streamedRoads = new Map();
   const streamedTowns = new Map();
   const streamedFarmhouses = new Map();
+  const streamedVerticalLandmarks = new Map();
+  const spinningSigns = new Map();
   const activeCountrysideIds = new Set();
+  const activeBiomeLandmarkIds = new Set();
   let streamedCountrysideEntry = null;
   let streamedChunkClutterEntry = null;
   let streamedBreakablesEntry = null;
@@ -323,7 +401,7 @@ export function createWorldRenderer({
     worldFeaturesGroup.remove(entry.group);
     entry.group.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
-      else if (o.isMesh && o.geometry && !SHARED_GEOS.has(o.geometry)) {
+      else if (o.isMesh && o.geometry && !o.userData?.sharedGeometry && !SHARED_GEOS.has(o.geometry)) {
         o.geometry.dispose();
       }
     });
@@ -337,8 +415,11 @@ export function createWorldRenderer({
     streamedRoads.clear();
     for (const entry of streamedTowns.values()) disposeFeatureEntry(entry);
     streamedTowns.clear();
+    spinningSigns.clear();
     for (const entry of streamedFarmhouses.values()) disposeFeatureEntry(entry);
     streamedFarmhouses.clear();
+    for (const entry of streamedVerticalLandmarks.values()) disposeFeatureEntry(entry);
+    streamedVerticalLandmarks.clear();
     if (streamedCountrysideEntry) {
       disposeFeatureEntry(streamedCountrysideEntry);
       streamedCountrysideEntry = null;
@@ -353,6 +434,7 @@ export function createWorldRenderer({
     }
     breakableInstanceSlots.clear();
     activeCountrysideIds.clear();
+    activeBiomeLandmarkIds.clear();
     if (state) {
       state.activeChunkBreakables = [];
       state.activeRoadBreakables = [];
@@ -396,7 +478,7 @@ export function createWorldRenderer({
       const matrices = new Array(items.length);
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        orientOnTerrain(dummy, terrain, item.pos, item.forward, 0, false);
+        orientOnTerrain(dummy, terrain, item.pos, item.forward, item.yOffset ?? 0, false);
         dummy.scale.setScalar(tpl.scale * (item.scale ?? 1));
         dummy.updateMatrix();
         matrices[i] = dummy.matrix.clone();
@@ -570,6 +652,218 @@ export function createWorldRenderer({
     }
     instancedCount += addDropOffMarkersToGroup(terrain, group, town.customers);
     instancedCount += addTownDuskLightsToGroup(terrain, group, town);
+    instancedCount += addTownSignageAndShopFronts(terrain, group, town);
+    worldFeaturesGroup.add(group);
+    return { group, instancedCount };
+  }
+
+  function measureTemplateMaxDim(tpl) {
+    const parts = tpl.parts ?? [{ geometry: tpl.geometry }];
+    const box = new THREE.Box3();
+    for (const part of parts) {
+      if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+      if (part.geometry.boundingBox) box.union(part.geometry.boundingBox);
+    }
+    const sz = new THREE.Vector3();
+    box.getSize(sz);
+    const maxD = Math.max(sz.x, sz.y, sz.z) * tpl.scale;
+    return maxD > 1e-4 ? maxD : 1;
+  }
+
+  function addTownSignageAndShopFronts(terrain, group, town) {
+    let added = 0;
+    const rest = town.restaurant;
+    if (rest?.rooftopSign?.asset) {
+      const tpl = townPropTemplates.get(rest.rooftopSign.asset);
+      if (tpl) {
+        const pivot = new THREE.Group();
+        orientOnTerrain(
+          pivot,
+          terrain,
+          rest.pos,
+          rest.forward,
+          rest.rooftopSign.heightOffset ?? 10.2,
+          false,
+        );
+        const spinNode = new THREE.Group();
+        spinNode.rotation.x = rest.rooftopSign.tiltX ?? 0.32;
+        const maxDim = measureTemplateMaxDim(tpl);
+        const normScale = ((rest.rooftopSign.targetMaxDim ?? 3.4) / maxDim) * tpl.scale;
+        spinNode.scale.setScalar(normScale);
+        const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+        for (const part of parts) {
+          const m = new THREE.Mesh(part.geometry, part.material);
+          m.userData.sharedGeometry = true;
+          m.castShadow = false;
+          m.receiveShadow = false;
+          spinNode.add(m);
+          added++;
+        }
+        pivot.add(spinNode);
+        group.add(pivot);
+        spinningSigns.set(town.id, {
+          node: spinNode,
+          speed: rest.rooftopSign.spinSpeed ?? 0.75,
+        });
+      }
+    }
+
+    // Orbit Eats HQ flagship marquee signboard above HQ Restaurant awning.
+    if (rest?.marquee?.isHQ && rest.pos && rest.forward) {
+      const marquee = new THREE.Mesh(hqMarqueeGeo, hqMarqueeMat);
+      orientOnTerrain(marquee, terrain, rest.pos, rest.forward, 4.9, false);
+      marquee.translateZ(3.8);
+      marquee.castShadow = false;
+      marquee.receiveShadow = false;
+      group.add(marquee);
+      added++;
+    }
+
+    // Distinct Gun/Garage/Mechanic Shop fronts (1 colored InstancedMesh awning + rooftop icon props).
+    const shopList = (town.shops ?? []).filter((s) => s.shopFront && s.pos && s.forward);
+    const shopIconProps = [];
+    if (shopList.length > 0) {
+      const dummy = new THREE.Object3D();
+      const tint = new THREE.Color();
+      const awningInst = new THREE.InstancedMesh(shopAwningGeo, shopAwningMat, shopList.length);
+      awningInst.castShadow = false;
+      awningInst.receiveShadow = false;
+      for (let i = 0; i < shopList.length; i++) {
+        const shop = shopList[i];
+        const front = shop.shopFront;
+        orientOnTerrain(dummy, terrain, shop.pos, shop.forward, 0, false);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        awningInst.setMatrixAt(i, dummy.matrix);
+        tint.setHex(front.accentColor ?? 0xff6b4a);
+        awningInst.setColorAt(i, tint);
+        if (front.signAsset) {
+          shopIconProps.push({
+            asset: front.signAsset,
+            pos: shop.pos,
+            forward: shop.forward,
+            yOffset: 7.4,
+            scale: front.style === 'gun-shop' ? 1.8 : 0.35,
+          });
+        }
+      }
+      awningInst.instanceMatrix.needsUpdate = true;
+      if (awningInst.instanceColor) awningInst.instanceColor.needsUpdate = true;
+      awningInst.computeBoundingSphere();
+      group.add(awningInst);
+      added++;
+    }
+    if (shopIconProps.length > 0) {
+      added += addInstancedPropsToGroup(terrain, group, shopIconProps, null, { castShadow: false });
+    }
+    return added;
+  }
+
+  function buildBoxGeo(w, h, d, tx, ty, tz, rx = 0, rz = 0) {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (rx !== 0) g.rotateX(rx);
+    if (rz !== 0) g.rotateZ(rz);
+    g.translate(tx, ty, tz);
+    return g;
+  }
+
+  function buildVerticalLandmarkEntry(terrain, vl) {
+    const group = new THREE.Group();
+    const structGroup = new THREE.Group();
+    orientOnTerrain(structGroup, terrain, vl.center, vl.forward, 0, false);
+
+    const deckY = vl.deck.heightOffset;
+    const deckW = vl.deck.width;
+    const deckLen = vl.deck.length;
+    const ramp = vl.ramp;
+    const sky = vl.skyRamp;
+    const roof = vl.rooftopPad;
+
+    const deckGeos = [
+      buildBoxGeo(deckLen, 0.55, deckW, 0, deckY - 0.28, 0),
+      buildBoxGeo(ramp.mergeMaxX - ramp.mergeMinX, 0.45, ramp.width, (ramp.mergeMinX + ramp.mergeMaxX) * 0.5, deckY - 0.23, ramp.z),
+    ];
+    const rampRun = Math.max(0.1, ramp.startX - ramp.endX);
+    const rampRise = ramp.endHeight - ramp.startHeight;
+    const rampLen = Math.hypot(rampRun, rampRise);
+    const rampAngle = Math.atan2(rampRise, rampRun);
+    const rampMidX = (ramp.startX + ramp.endX) * 0.5;
+    deckGeos.push(buildBoxGeo(rampLen, 0.42, ramp.width, rampMidX, rampRise * 0.5 - 0.18, ramp.z, 0, -rampAngle));
+
+    const skyRun = Math.max(0.1, sky.endZ - sky.startZ);
+    const skyRise = sky.endHeight - sky.startHeight;
+    const skyLen = Math.hypot(skyRun, skyRise);
+    const skyAngle = Math.atan2(skyRise, skyRun);
+    deckGeos.push(
+      buildBoxGeo(sky.width, 0.36, skyLen, sky.x, sky.startHeight + skyRise * 0.5 - 0.12, (sky.startZ + sky.endZ) * 0.5, -skyAngle, 0),
+    );
+
+    const railGeos = [
+      buildBoxGeo(deckLen, 0.65, 0.24, 0, deckY + 0.32, -(deckW * 0.5 - 0.14)),
+    ];
+    const southSegs = [
+      [-deckLen * 0.5, sky.x - sky.width * 0.5],
+      [sky.x + sky.width * 0.5, ramp.mergeMinX],
+      [ramp.mergeMaxX, deckLen * 0.5],
+    ];
+    const stripeGeos = [
+      buildBoxGeo(deckLen, 0.1, 0.08, 0, deckY + 0.52, -(deckW * 0.5 + 0.02)),
+    ];
+    for (const [x0, x1] of southSegs) {
+      const sw = x1 - x0;
+      if (sw <= 0.2) continue;
+      const scx = (x0 + x1) * 0.5;
+      railGeos.push(buildBoxGeo(sw, 0.65, 0.24, scx, deckY + 0.32, deckW * 0.5 - 0.14));
+      stripeGeos.push(buildBoxGeo(sw, 0.1, 0.08, scx, deckY + 0.52, deckW * 0.5 + 0.02));
+    }
+    for (let dx = -deckLen * 0.44; dx <= deckLen * 0.44; dx += 3.6) {
+      stripeGeos.push(buildBoxGeo(1.7, 0.03, 0.18, dx, deckY + 0.02, 0));
+    }
+    for (const side of [-1, 1]) {
+      stripeGeos.push(
+        buildBoxGeo(rampLen, 0.12, 0.14, rampMidX, rampRise * 0.5 + 0.12, ramp.z + side * (ramp.width * 0.48), 0, -rampAngle),
+      );
+    }
+
+    const mergedDeck = mergeGeometries(deckGeos, false);
+    for (const g of deckGeos) g.dispose();
+    const mergedRails = mergeGeometries(railGeos, false);
+    for (const g of railGeos) g.dispose();
+    const mergedStripes = mergeGeometries(stripeGeos, false);
+    for (const g of stripeGeos) g.dispose();
+
+    let instancedCount = 0;
+    if (mergedDeck) {
+      const dm = new THREE.Mesh(mergedDeck, lambertStatic ? createLambertPair(expresswayDeckMat) : expresswayDeckMat);
+      dm.castShadow = true;
+      dm.receiveShadow = true;
+      structGroup.add(dm);
+      instancedCount++;
+    }
+    if (mergedRails) {
+      const rm = new THREE.Mesh(mergedRails, lambertStatic ? createLambertPair(expresswayRailMat) : expresswayRailMat);
+      rm.castShadow = true;
+      rm.receiveShadow = true;
+      structGroup.add(rm);
+      instancedCount++;
+    }
+    if (mergedStripes) {
+      const sm = new THREE.Mesh(mergedStripes, expresswayStripeMat);
+      sm.castShadow = false;
+      sm.receiveShadow = false;
+      structGroup.add(sm);
+      instancedCount++;
+    }
+    if (roof) {
+      const ringMesh = new THREE.Mesh(rooftopRingGeo, rooftopRingMat);
+      ringMesh.position.set(roof.localX, roof.heightOffset + 0.12, roof.localZ);
+      ringMesh.castShadow = false;
+      ringMesh.receiveShadow = false;
+      structGroup.add(ringMesh);
+      instancedCount++;
+    }
+    group.add(structGroup);
+
     worldFeaturesGroup.add(group);
     return { group, instancedCount };
   }
@@ -609,8 +903,11 @@ export function createWorldRenderer({
     if (townTemplatesDirty) {
       for (const entry of streamedTowns.values()) disposeFeatureEntry(entry);
       streamedTowns.clear();
+      spinningSigns.clear();
       for (const entry of streamedFarmhouses.values()) disposeFeatureEntry(entry);
       streamedFarmhouses.clear();
+      for (const entry of streamedVerticalLandmarks.values()) disposeFeatureEntry(entry);
+      streamedVerticalLandmarks.clear();
       if (streamedCountrysideEntry) {
         disposeFeatureEntry(streamedCountrysideEntry);
         streamedCountrysideEntry = null;
@@ -625,6 +922,7 @@ export function createWorldRenderer({
       }
       breakableInstanceSlots.clear();
       activeCountrysideIds.clear();
+      activeBiomeLandmarkIds.clear();
       townTemplatesDirty = false;
       forceBatchRebuild = true;
     }
@@ -641,6 +939,25 @@ export function createWorldRenderer({
       } else if (existing && dist > townDrop) {
         disposeFeatureEntry(existing);
         streamedTowns.delete(town.id);
+        spinningSigns.delete(town.id);
+      }
+    }
+
+    let verticalChanged = false;
+    const vlLoad = CHUNK_LOAD_RADIUS + 48;
+    const vlDrop = CHUNK_DROP_RADIUS + 48;
+    for (const vl of planet.layout.verticalLandmarks ?? []) {
+      const dist = greatCircleDistance(focusPos, vl.center, planet.radius);
+      const existing = streamedVerticalLandmarks.get(vl.id);
+      if (!existing && dist <= vlLoad) {
+        if (townTemplatesLoaded > 0) {
+          streamedVerticalLandmarks.set(vl.id, buildVerticalLandmarkEntry(planet.terrain, vl));
+          verticalChanged = true;
+        }
+      } else if (existing && dist > vlDrop) {
+        disposeFeatureEntry(existing);
+        streamedVerticalLandmarks.delete(vl.id);
+        verticalChanged = true;
       }
     }
 
@@ -696,12 +1013,30 @@ export function createWorldRenderer({
       }
     }
 
+    const biomeLandmarks = planet.layout.biomeLandmarks ?? [];
+    for (const bl of biomeLandmarks) {
+      const dist = greatCircleDistance(focusPos, bl.center, planet.radius);
+      const isActive = activeBiomeLandmarkIds.has(bl.id);
+      if (!isActive && dist <= CHUNK_LOAD_RADIUS + (bl.exclusionRadius ?? 18)) {
+        activeBiomeLandmarkIds.add(bl.id);
+        landmarksChanged = true;
+      } else if (isActive && dist > CHUNK_DROP_RADIUS + (bl.exclusionRadius ?? 18)) {
+        activeBiomeLandmarkIds.delete(bl.id);
+        landmarksChanged = true;
+      }
+    }
+
     const hasAnyActive =
-      activeCountrysideIds.size > 0 || activeChunkIds.size > 0 || streamedRoads.size > 0;
+      activeCountrysideIds.size > 0 ||
+      activeBiomeLandmarkIds.size > 0 ||
+      streamedVerticalLandmarks.size > 0 ||
+      activeChunkIds.size > 0 ||
+      streamedRoads.size > 0;
     const needsBatchRebuild =
       forceBatchRebuild ||
       chunkSync.changed ||
       landmarksChanged ||
+      verticalChanged ||
       roadsChanged ||
       (!streamedCountrysideEntry && !streamedChunkClutterEntry && hasAnyActive);
 
@@ -726,6 +1061,17 @@ export function createWorldRenderer({
         const visibleSolids = [];
         const visibleClutter = [];
         const visibleBreakables = [];
+        for (const vl of planet.layout.verticalLandmarks ?? []) {
+          if (!streamedVerticalLandmarks.has(vl.id)) continue;
+          for (const p of vl.props ?? []) visibleSolids.push(p);
+        }
+        for (const bl of biomeLandmarks) {
+          if (!activeBiomeLandmarkIds.has(bl.id)) continue;
+          for (const p of bl.props ?? []) {
+            if (p.solid || (p.yOffset ?? 0) >= 1.0) visibleSolids.push(p);
+            else visibleClutter.push(p);
+          }
+        }
         for (const cluster of countrysideLandmarks) {
           if (!activeCountrysideIds.has(cluster.id)) continue;
           visibleSolids.push(...cluster.props);
@@ -812,6 +1158,10 @@ export function createWorldRenderer({
     streetlightPoolMat.opacity = f * 0.24;
     awningMat.emissiveIntensity = 0.25 + f * 1.95;
     awningPoolMat.opacity = f * 0.22;
+    hqMarqueeMat.emissiveIntensity = 0.45 + f * 1.65;
+    expresswayStripeMat.emissiveIntensity = 0.35 + f * 1.85;
+    rooftopRingMat.emissiveIntensity = 0.9 + f * 2.1;
+    shopAwningMat.emissiveIntensity = 0.28 + f * 1.4;
     porchBulbMat.emissiveIntensity = f * 3.0;
     porchPoolMat.opacity = f * 0.26;
     activeDropOffMat.color.copy(activeDropOffBaseColor).multiplyScalar(1 + f * 0.9);
@@ -883,6 +1233,14 @@ export function createWorldRenderer({
     }
   }
 
+  function updateWorldAnimations(elapsed) {
+    const dt = Number.isFinite(elapsed) && elapsed > 0 ? Math.min(elapsed, 0.1) : 0;
+    if (dt <= 0) return;
+    for (const entry of spinningSigns.values()) {
+      entry.node.rotation.y += entry.speed * dt;
+    }
+  }
+
   return {
     worldFeaturesGroup,
     clearWorldFeatures,
@@ -890,6 +1248,7 @@ export function createWorldRenderer({
     syncWorldFeatures,
     setQualityProfile,
     applyDuskGlow,
+    updateWorldAnimations,
     updateBeaconVisibility,
     syncDeliveryMarkers,
     getDuskGlowMaterials() {
@@ -913,10 +1272,17 @@ export function createWorldRenderer({
     getStreamedRoadCount() {
       return streamedRoads.size;
     },
+    getStreamedVerticalLandmarkCount() {
+      return streamedVerticalLandmarks.size;
+    },
+    getSpinningSignCount() {
+      return spinningSigns.size;
+    },
     getInstancedPropMeshes() {
       let n = 0;
       for (const entry of streamedTowns.values()) n += entry.instancedCount;
       for (const entry of streamedFarmhouses.values()) n += entry.instancedCount;
+      for (const entry of streamedVerticalLandmarks.values()) n += entry.instancedCount;
       if (streamedCountrysideEntry) n += streamedCountrysideEntry.instancedCount;
       if (streamedChunkClutterEntry) n += streamedChunkClutterEntry.instancedCount;
       if (streamedBreakablesEntry) n += streamedBreakablesEntry.instancedCount;

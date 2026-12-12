@@ -433,6 +433,8 @@ function isHazardSpotClear(pos, propRadius, context, existing, sameClusterId, ra
     breakableProps,
     roadShoulderProps,
     countrysideLandmarks,
+    verticalLandmarks,
+    biomeLandmarks,
   } = context;
 
   if (hqStart?.pos && greatCircleDistance(pos, hqStart.pos, radius) < propRadius + 14) {
@@ -502,6 +504,18 @@ function isHazardSpotClear(pos, propRadius, context, existing, sameClusterId, ra
       }
     }
   }
+  for (let i = 0; i < verticalLandmarks.length; i++) {
+    const vl = verticalLandmarks[i];
+    if (vl?.center && greatCircleDistance(pos, vl.center, radius) < (vl.padRadius ?? 30) + propRadius + 4.0) {
+      return false;
+    }
+  }
+  for (let i = 0; i < biomeLandmarks.length; i++) {
+    const bl = biomeLandmarks[i];
+    if (bl?.center && greatCircleDistance(pos, bl.center, radius) < (bl.radius ?? 16) + propRadius + 3.0) {
+      return false;
+    }
+  }
   for (let i = 0; i < existing.length; i++) {
     const ex = existing[i];
     const pad = sameClusterId && ex.clusterId === sameClusterId ? 0.45 : 2.0;
@@ -534,6 +548,8 @@ export function buildWorldHazards({
   breakableProps = [],
   roadShoulderProps = [],
   countrysideLandmarks = [],
+  verticalLandmarks = [],
+  biomeLandmarks = [],
 } = {}) {
   const normalizedSeed = Math.trunc(Number(seed)) >>> 0;
   const rand = mulberry32((normalizedSeed ^ HAZARDS_SEED_SALT) >>> 0);
@@ -551,6 +567,8 @@ export function buildWorldHazards({
     breakableProps,
     roadShoulderProps,
     countrysideLandmarks,
+    verticalLandmarks,
+    biomeLandmarks,
   };
 
   const explosiveBarrels = [];

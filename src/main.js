@@ -15,12 +15,12 @@ import { installDebugBridge } from './game/debugBridge.js';
 import { createHitstopFeedbackSubscriber, createHitstopState, resetHitstop, stepHitstop } from './game/hitstop.js';
 import { FIXED_DT, createRunState } from './game/runState.js';
 import { migrateLegacySaves, requestPersistentStorage } from './game/saveData.js';
-import { triggerCameraShake } from './game/settings.js';
+
 import { createFeedbackRouter, createSimulation } from './game/simulation.js';
 import { terrainSurfacePoint } from './game/terrain.js';
 import { createInputManager } from './input/inputManager.js';
 import { createRumbleFeedbackSubscriber } from './input/rumble.js';
-import { createCameraRig } from './render/cameraRig.js';
+import { createCameraRig, triggerTieredCameraShake } from './render/cameraRig.js';
 import { createCarRenderer } from './render/carRenderer.js';
 import { createCombatRenderer, emitHeartRefillPulse, emitZombieKillPop } from './render/combatRenderer.js';
 import { createParticleSystem } from './render/effects.js';
@@ -36,6 +36,7 @@ import {
   createSceneRig,
 } from './render/sceneRig.js';
 import { createTerrainRenderer } from './render/terrainRenderer.js';
+import { createBiomeWeatherSystem } from './render/weather.js';
 import { createWorldRenderer } from './render/worldRenderer.js';
 import { createHud } from './ui/hud.js';
 import { createModals } from './ui/modals.js';
@@ -58,6 +59,7 @@ const sceneRig = createSceneRig({
 const groundMat = createGroundMaterial(PLANET_GROUND_COLOR);
 const { roadMat, townPadMat } = createRoadMaterials();
 const particles = createParticleSystem(sceneRig.scene);
+const weather = createBiomeWeatherSystem(sceneRig.scene);
 const terrainRenderer = createTerrainRenderer({ scene: sceneRig.scene, groundMat });
 const cameraRig = createCameraRig({ camera: sceneRig.camera, scene: sceneRig.scene });
 const inputManager = createInputManager({
@@ -133,6 +135,7 @@ applyQualityProfile = (profile) => {
   worldRenderer.setQualityProfile(profile);
   carRenderer.setQualityProfile(profile);
   particles.setParticleScale(profile.particleScale);
+  weather.setQualityProfile(profile);
   sfx.setQualityTier(profile.tier);
 };
 applyQualityProfile(qualityGovernor.getProfile());
@@ -156,6 +159,9 @@ const feedback = createFeedbackRouter([
     getActiveBackend: () => inputManager.getActiveBackend(),
     getGamepadIndex: () => inputManager.gamepadState.activeIndex,
     getGamepads: () => inputManager.getGamepadHandle().getGamepads(),
+  }),
+  carRenderer.createFeedbackSubscriber({
+    getActiveBackend: () => inputManager.getActiveBackend(),
   }),
   createHitstopFeedbackSubscriber({ hitstop, getSettings: () => state.settings }),
   {
@@ -185,14 +191,13 @@ const feedback = createFeedbackRouter([
       const cpt = terrainSurfacePoint(state.planet.terrain, pos, 0.7);
       particles.spawnSparkle(cpt.x, cpt.y, cpt.z, pos, 0xfbbf24, 6);
     },
-    onCarWreck({ pos }) {
-      triggerCameraShake(state.cameraShake, 0.7, 0.35);
-      const wpt = terrainSurfacePoint(state.planet.terrain, pos, 0.8);
-      particles.spawnSmoke(wpt.x, wpt.y, wpt.z, pos);
-    },
+
     onHeartLoss({ pos }) {
       hud.triggerHeartLoss();
-      triggerCameraShake(state.cameraShake, 0.45, 0.22);
+      triggerTieredCameraShake(state.cameraShake, 'heart', {
+        settings: state.settings,
+        activeBackend: inputManager.getActiveBackend(),
+      });
       const hpt = terrainSurfacePoint(state.planet.terrain, pos, 1.0);
       particles.spawnSmoke(hpt.x, hpt.y, hpt.z, pos);
     },
@@ -252,10 +257,13 @@ sim = createSimulation({
     ({ anchorPos }) => {
       const qReset = qualityGovernor.resetForNewRun();
       if (qReset.changed) applyQualityProfile(qReset.profile);
+      cameraRig.reset();
+      carRenderer.resetTransients();
       resetHitstop(hitstop);
       hud.resetHeartCues();
       combatRenderer.resetCombatVisuals();
       particles.clear();
+      weather.reset();
       sceneRig.resetSky();
       sceneRig.resetSunReference(state.driving ? state.activeCar.forward : state.player.forward);
       combatRenderer.clearShotMeshes();
@@ -298,6 +306,7 @@ installDebugBridge(window, {
   qualityGovernor,
   applyQualityProfile,
   perfHud,
+  weather,
   hitstop,
 });
 
@@ -350,6 +359,8 @@ function frame(now) {
   worldRenderer.updateBeaconVisibility(state, focus.pos, camAltitude);
   terrainRenderer.syncTerrainChunks(state.planet, focus.pos, false);
   worldRenderer.syncWorldFeatures(state, focus.pos, terrainRenderer.getActiveChunkIdSet());
+  worldRenderer.updateWorldAnimations(elapsed);
+  weather.update(elapsed, focus.pos, state.planet.terrain, state.planet.seed);
   combatRenderer.syncFoundGunMeshes(state, focus.pos, now / 1000);
   carRenderer.syncCarMeshes(state, focus.pos);
 

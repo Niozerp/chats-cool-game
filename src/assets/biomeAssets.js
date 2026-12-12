@@ -277,9 +277,64 @@ export const DRESSING_ASSETS = {
   ],
 };
 
+export const FOOD_SIGN_ASSETS = [
+  'pizza',
+  'burger-cheese-double',
+  'taco',
+  'hot-dog',
+  'donut-sprinkles',
+];
+
+export const BIOME_YARD_FENCE_ASSETS = {
+  'pine-forest': 'fence_simple',
+  'rocky-highlands': 'fence_simpleHigh',
+  'managed-farmland': 'fence_planks',
+  'suburban-outskirts': 'fence',
+  'industrial-yard': 'fenceStraight',
+};
+
+export const VERTICAL_LANDMARK_ASSETS = [
+  'supports-wide',
+  'supports-wide-diagonal',
+  'overheadLights',
+  'pitsGarage',
+  'pitsOffice',
+  'pitsOfficeRoof',
+  'grandStandCovered',
+  'windmill',
+  'water-tower',
+  'building-d',
+  'shipping-container-a',
+  'shipping-container-b',
+  'shipping-container-c',
+  'solar-panel-landscape-group',
+  'chimney-large',
+  'flagCheckers',
+  'bannerTowerRed',
+  'bannerTowerGreen',
+  'gate-finish',
+  'blaster-e',
+  'bridge_stone',
+  'tent_smallClosed',
+  'campfire_stones',
+  'tree_pineTallA',
+  'log_stack',
+  'rock_tallA',
+  'rock_tallB',
+  'stone_tallA',
+  'windmill-low',
+  'crop_pumpkin',
+  'crops_cornStageD',
+  'bench',
+  'planter',
+  'lantern',
+  'tree-large',
+];
+
 /**
  * Return the deduplicated, sorted list of every GLB asset key referenced in
- * `BIOME_ASSETS` and `DRESSING_ASSETS`.
+ * `BIOME_ASSETS`, `DRESSING_ASSETS`, `FOOD_SIGN_ASSETS`, `BIOME_YARD_FENCE_ASSETS`,
+ * and `VERTICAL_LANDMARK_ASSETS`.
  * @returns {string[]}
  */
 export function getAllBiomeAssetKeys() {
@@ -292,5 +347,8 @@ export function getAllBiomeAssetKeys() {
   for (const list of Object.values(DRESSING_ASSETS)) {
     for (const key of list) keys.add(key);
   }
+  for (const key of FOOD_SIGN_ASSETS) keys.add(key);
+  for (const key of Object.values(BIOME_YARD_FENCE_ASSETS)) keys.add(key);
+  for (const key of VERTICAL_LANDMARK_ASSETS) keys.add(key);
   return [...keys].sort();
 }
