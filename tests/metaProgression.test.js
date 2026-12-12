@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  META_STORAGE_KEY,
   PASSIVE_UPGRADES,
   PASSIVE_UPGRADE_MAX_RANK,
   PASSIVE_UPGRADE_COSTS,
@@ -158,7 +159,7 @@ describe('Stars, Passive Upgrades, and career persistence', () => {
     recordRunCareer(meta, { deliveriesCompleted: 2, runTime: 90, zombiesDestroyed: 18 }, storage);
 
     const reloaded = loadMetaState(storage);
-    expect(reloaded.career).toEqual({
+    expect(reloaded.career).toMatchObject({
       totalDeliveries: 5,
       bestRunTime: 125,
       totalZombiesDestroyed: 60,
@@ -171,7 +172,7 @@ describe('Stars, Passive Upgrades, and career persistence', () => {
 
   it('falls back cleanly on corrupted storage data', () => {
     const storage = makeMemoryStorage();
-    storage.setItem('blink_meta_progression_v1', '{not-json');
+    storage.setItem(META_STORAGE_KEY, '{not-json');
     const loaded = loadMetaState(storage);
     expect(loaded).toEqual(createMetaState());
   });

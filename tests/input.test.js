@@ -86,7 +86,10 @@ describe('input backend selection and Controls setting (ticket #41)', () => {
     };
     expect(loadControlsSetting(storage)).toBe('auto');
     saveControlsSetting('touch', storage);
-    expect(store.get(CONTROLS_SETTING_KEY)).toBe('touch');
+    expect(JSON.parse(store.get(CONTROLS_SETTING_KEY))).toMatchObject({
+      schemaVersion: 2,
+      controls: 'touch',
+    });
     expect(loadControlsSetting(storage)).toBe('touch');
     saveControlsSetting('desktop', storage);
     expect(loadControlsSetting(storage)).toBe('desktop');

@@ -40,8 +40,10 @@ export function cameraOffsetFor(backend, driving) {
 
 /** Valid values for the Controls setting (ticket #41). */
 export const CONTROLS_MODES = ['auto', 'touch', 'desktop'];
-/** localStorage key for the saved Controls setting. */
-export const CONTROLS_SETTING_KEY = 'blink-controls-setting';
+/** localStorage key for the saved Settings object containing Controls (ticket #115). */
+export const CONTROLS_SETTING_KEY = 'orbit_eats_settings_v2';
+/** Legacy v1 localStorage key for the Controls setting. */
+export const LEGACY_CONTROLS_SETTING_KEY = 'blink-controls-setting';
 
 const VALID_BACKENDS = new Set(['touch', 'desktop']);
 const VALID_MODES = new Set(CONTROLS_MODES);
@@ -99,22 +101,40 @@ export function setControlsSetting(selector, mode) {
  */
 export function loadControlsSetting(storage = globalThis.localStorage) {
   try {
-    const saved = storage?.getItem?.(CONTROLS_SETTING_KEY);
-    return VALID_MODES.has(saved) ? saved : 'auto';
+    const raw = storage?.getItem?.(CONTROLS_SETTING_KEY);
+    if (!raw) return 'auto';
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'auto';
+    return VALID_MODES.has(parsed.controls) ? parsed.controls : 'auto';
   } catch {
     return 'auto';
   }
 }
 
 /**
- * Persist the Controls setting to storage.
+ * Persist the Controls setting into the versioned Settings JSON payload.
  * @param {string} mode
- * @param {{ setItem: Function } | null} [storage]
+ * @param {{ getItem?: Function, setItem: Function } | null} [storage]
  */
 export function saveControlsSetting(mode, storage = globalThis.localStorage) {
   if (!VALID_MODES.has(mode)) return;
   try {
-    storage?.setItem?.(CONTROLS_SETTING_KEY, mode);
+    let base = {};
+    const existing = storage?.getItem?.(CONTROLS_SETTING_KEY);
+    if (existing) {
+      try {
+        const parsed = JSON.parse(existing);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          base = parsed;
+        }
+      } catch {
+        base = {};
+      }
+    }
+    storage?.setItem?.(
+      CONTROLS_SETTING_KEY,
+      JSON.stringify({ ...base, schemaVersion: 2, controls: mode }),
+    );
   } catch {
     // Ignore storage quota / privacy mode errors.
   }

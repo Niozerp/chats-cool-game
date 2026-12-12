@@ -7,6 +7,7 @@ import { loadMetaState } from './metaProgression.js';
 import { createPlanet } from './planet.js';
 import { createPlayerOnSphere } from './player.js';
 import { createProgressionState } from './progression.js';
+import { createImportConfirmation } from './saveData.js';
 import { createCameraShake, createResetConfirmation, loadSettings } from './settings.js';
 import { createShopState } from './shop.js';
 import { localFrame, moveOnSphere } from './sphere.js';
@@ -66,6 +67,7 @@ export function createRunState(options = {}) {
     menu: createMenuState(),
     settings: options.settings ?? loadSettings(),
     resetConfirm: createResetConfirmation(),
+    importConfirm: createImportConfirmation(),
     cameraShake: createCameraShake(),
     metaState: options.metaState ?? loadMetaState(),
     player,

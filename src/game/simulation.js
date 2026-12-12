@@ -84,6 +84,7 @@ import {
   freshSeed,
   muzzleOriginOnSphere,
 } from './runState.js';
+import { cancelSaveImport, confirmSaveImport } from './saveData.js';
 import { cancelReset, confirmReset } from './settings.js';
 import {
   applyCarGear,
@@ -186,8 +187,9 @@ export function createSimulation({
     const prev = lastMenuScreen;
     const next = state.menu.screen;
     lastMenuScreen = next;
-    if (next !== 'settings' && state.resetConfirm.pending) {
-      cancelReset(state.resetConfirm);
+    if (next !== 'settings') {
+      if (state.resetConfirm.pending) cancelReset(state.resetConfirm);
+      if (state.importConfirm?.pending) cancelSaveImport(state.importConfirm);
     }
     const payload = { prev, next };
     for (const fn of screenChangeListeners) fn(payload);
@@ -396,6 +398,7 @@ export function createSimulation({
   function openSettingsMenu() {
     state.menu = openSettings(state.menu);
     cancelReset(state.resetConfirm);
+    if (state.importConfirm) cancelSaveImport(state.importConfirm);
     notifyScreenChange();
     feedback.emit('onUiRefresh', { kind: 'resetConfirm' });
   }
@@ -403,6 +406,7 @@ export function createSimulation({
   function closeSettingsMenu() {
     if (state.menu.screen !== 'settings') return;
     cancelReset(state.resetConfirm);
+    if (state.importConfirm) cancelSaveImport(state.importConfirm);
     state.menu = closeSettings(state.menu);
     notifyScreenChange();
     feedback.emit('onUiRefresh', { kind: 'resetConfirm' });
@@ -549,18 +553,41 @@ export function createSimulation({
     return res;
   }
 
+  function applyMetaInPlace(nextMeta) {
+    state.metaState.schemaVersion = nextMeta.schemaVersion;
+    state.metaState.stars = nextMeta.stars;
+    state.metaState.upgrades = { ...nextMeta.upgrades };
+    state.metaState.career = { ...nextMeta.career };
+    state.metaState.milestones = {
+      claimed: [...(nextMeta.milestones?.claimed ?? [])],
+      unlockedCars: [...(nextMeta.milestones?.unlockedCars ?? [])],
+      unlockedPerks: [...(nextMeta.milestones?.unlockedPerks ?? [])],
+    };
+  }
+
   function resetAllProgress() {
     confirmReset(state.resetConfirm, storage, () => {
       clearCheckpoint(storage);
-      const freshMeta = createMetaState();
-      state.metaState.stars = freshMeta.stars;
-      state.metaState.upgrades = freshMeta.upgrades;
-      state.metaState.career = freshMeta.career;
+      applyMetaInPlace(createMetaState());
       if (state.deliveryState) state.deliveryState.stars = 0;
       feedback.emit('onUiRefresh', { kind: 'spendStars' });
       feedback.emit('onUiRefresh', { kind: 'hud' });
+      feedback.emit('onUiRefresh', { kind: 'menu' });
     });
     feedback.emit('onUiRefresh', { kind: 'resetConfirm' });
+  }
+
+  function confirmImportedSave() {
+    const res = confirmSaveImport(state.importConfirm, storage, (data) => {
+      applyMetaInPlace(data.meta);
+      Object.assign(state.settings, data.settings);
+      feedback.emit('onUiRefresh', { kind: 'settings', settings: state.settings });
+      feedback.emit('onUiRefresh', { kind: 'spendStars' });
+      feedback.emit('onUiRefresh', { kind: 'hud' });
+      feedback.emit('onUiRefresh', { kind: 'menu' });
+    });
+    feedback.emit('onUiRefresh', { kind: 'resetConfirm' });
+    return res;
   }
 
   function handleKilledZombies(killedList, cause, passiveMods) {
@@ -980,6 +1007,7 @@ export function createSimulation({
     selectPerk,
     buyPassiveUpgradeAction,
     resetAllProgress,
+    confirmImportedSave,
     notifyScreenChange,
     onPlanetReset(fn) {
       planetResetListeners.add(fn);

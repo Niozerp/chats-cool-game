@@ -6,6 +6,12 @@
 import { hasCheckpoint } from '../game/checkpoint.js';
 import { formatCareerLine, getPassiveUpgradeOffers } from '../game/metaProgression.js';
 import {
+  cancelSaveImport,
+  requestPersistentStorage,
+  serializeSaveExport,
+  stageSaveImport,
+} from '../game/saveData.js';
+import {
   cancelReset,
   requestReset,
   setCameraShakeEnabled,
@@ -49,6 +55,19 @@ export function createModals({
   const settingsCloseEl = doc.getElementById('settings-close');
   const settingSoundEl = doc.getElementById('setting-sound');
   const settingShakeEl = doc.getElementById('setting-shake');
+  const settingExportSaveEl = doc.getElementById('setting-export-save');
+  const settingImportSaveEl = doc.getElementById('setting-import-save');
+  const importPanelEl = doc.getElementById('import-panel');
+  const settingImportFileBtnEl = doc.getElementById('setting-import-file-btn');
+  const settingImportFileEl = doc.getElementById('setting-import-file');
+  const settingImportTextEl = doc.getElementById('setting-import-text');
+  const settingImportPanelCloseEl = doc.getElementById('setting-import-panel-close');
+  const settingImportStageEl = doc.getElementById('setting-import-stage');
+  const importConfirmRowEl = doc.getElementById('import-confirm-row');
+  const importConfirmTextEl = doc.getElementById('import-confirm-text');
+  const settingImportCancelEl = doc.getElementById('setting-import-cancel');
+  const settingImportConfirmEl = doc.getElementById('setting-import-confirm');
+  const saveDataStatusEl = doc.getElementById('save-data-status');
   const settingResetEl = doc.getElementById('setting-reset');
   const resetConfirmRowEl = doc.getElementById('reset-confirm-row');
   const settingResetConfirmEl = doc.getElementById('setting-reset-confirm');
@@ -111,8 +130,56 @@ export function createModals({
     // Controls mode buttons are synced by inputManager.syncBackendUi(); hook for #129/#130.
   }
 
+  function setSaveDataStatus(message, isError = false) {
+    if (!saveDataStatusEl) return;
+    if (!message) {
+      saveDataStatusEl.hidden = true;
+      saveDataStatusEl.textContent = '';
+      saveDataStatusEl.classList.remove('error');
+      return;
+    }
+    saveDataStatusEl.textContent = message;
+    saveDataStatusEl.classList.toggle('error', Boolean(isError));
+    saveDataStatusEl.hidden = false;
+  }
+
   function syncDataSettingsUi() {
     if (resetConfirmRowEl) resetConfirmRowEl.hidden = !state.resetConfirm.pending;
+    const importPending = Boolean(state.importConfirm?.pending);
+    if (importConfirmRowEl) importConfirmRowEl.hidden = !importPending;
+    if (importConfirmTextEl && importPending && state.importConfirm?.summary) {
+      const s = state.importConfirm.summary;
+      const cpNote = s.hasCheckpoint ? ', plus active Run checkpoint' : '';
+      importConfirmTextEl.textContent = `Overwrite current save with ★ ${s.stars}, ${s.upgradeRanks} upgrade ranks, ${s.totalDeliveries} Deliveries${cpNote}?`;
+    }
+  }
+
+  function triggerJsonDownload(jsonText, filename = 'orbit-eats-save.json') {
+    try {
+      const blob = new Blob([jsonText], { type: 'application/json' });
+      const url = win.URL?.createObjectURL?.(blob);
+      if (!url) return false;
+      const link = doc.createElement('a');
+      link.href = url;
+      link.download = filename;
+      doc.body.appendChild(link);
+      link.click();
+      link.remove();
+      win.URL?.revokeObjectURL?.(url);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function stageImportFromText(rawText) {
+    const res = stageSaveImport(state.importConfirm, rawText);
+    if (!res.ok) {
+      setSaveDataStatus(res.error, true);
+    } else {
+      setSaveDataStatus('', false);
+    }
+    syncDataSettingsUi();
   }
 
   function syncResetConfirmUi() {
@@ -284,8 +351,11 @@ export function createModals({
     if (runOverEl) runOverEl.hidden = state.menu.screen !== 'runOver';
     if (spendStarsScreenEl) spendStarsScreenEl.hidden = state.menu.screen !== 'spendStars';
     if (leaveEl) leaveEl.hidden = state.menu.screen !== 'playing';
-    if (state.menu.screen !== 'settings' && state.resetConfirm.pending) {
-      cancelReset(state.resetConfirm);
+    if (state.menu.screen !== 'settings') {
+      if (state.resetConfirm.pending) cancelReset(state.resetConfirm);
+      if (state.importConfirm?.pending) cancelSaveImport(state.importConfirm);
+      if (importPanelEl) importPanelEl.hidden = true;
+      setSaveDataStatus('', false);
       syncResetConfirmUi();
     }
     syncPwaUpdateBanner();
@@ -354,6 +424,78 @@ export function createModals({
     settingShakeEl.addEventListener('click', () => {
       setCameraShakeEnabled(state.settings, !state.settings.cameraShake);
       syncSettingsUi();
+    });
+  }
+  if (settingExportSaveEl) {
+    settingExportSaveEl.addEventListener('click', () => {
+      const json = serializeSaveExport();
+      const downloaded = triggerJsonDownload(json);
+      void requestPersistentStorage({ navigatorObj: win.navigator, userInitiated: true });
+      const kb = (json.length / 1024).toFixed(1);
+      setSaveDataStatus(
+        downloaded ? `Save exported (${kb} KB).` : `Save prepared (${kb} KB).`,
+        false,
+      );
+    });
+  }
+  if (settingImportSaveEl) {
+    settingImportSaveEl.addEventListener('click', () => {
+      if (!importPanelEl) return;
+      const opening = importPanelEl.hidden;
+      importPanelEl.hidden = !opening;
+      cancelSaveImport(state.importConfirm);
+      setSaveDataStatus('', false);
+      syncDataSettingsUi();
+      if (opening && settingImportTextEl) settingImportTextEl.focus();
+    });
+  }
+  if (settingImportPanelCloseEl) {
+    settingImportPanelCloseEl.addEventListener('click', () => {
+      if (importPanelEl) importPanelEl.hidden = true;
+      cancelSaveImport(state.importConfirm);
+      setSaveDataStatus('', false);
+      syncDataSettingsUi();
+    });
+  }
+  if (settingImportFileBtnEl && settingImportFileEl) {
+    settingImportFileBtnEl.addEventListener('click', () => settingImportFileEl.click());
+    settingImportFileEl.addEventListener('change', async () => {
+      const file = settingImportFileEl.files?.[0];
+      settingImportFileEl.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        if (settingImportTextEl) settingImportTextEl.value = text;
+        stageImportFromText(text);
+      } catch {
+        setSaveDataStatus('Could not read the selected file.', true);
+      }
+    });
+  }
+  if (settingImportStageEl) {
+    settingImportStageEl.addEventListener('click', () => {
+      stageImportFromText(settingImportTextEl?.value ?? '');
+    });
+  }
+  if (settingImportCancelEl) {
+    settingImportCancelEl.addEventListener('click', () => {
+      cancelSaveImport(state.importConfirm);
+      syncDataSettingsUi();
+      setSaveDataStatus('Import cancelled.', false);
+    });
+  }
+  if (settingImportConfirmEl) {
+    settingImportConfirmEl.addEventListener('click', () => {
+      const res = getActions().confirmImportedSave();
+      if (res?.ok) {
+        if (importPanelEl) importPanelEl.hidden = true;
+        if (settingImportTextEl) settingImportTextEl.value = '';
+        void requestPersistentStorage({ navigatorObj: win.navigator, userInitiated: true });
+        setSaveDataStatus(`Save imported (★ ${res.summary.stars} restored).`, false);
+      } else {
+        setSaveDataStatus(res?.error ?? 'Save import failed.', true);
+      }
+      syncDataSettingsUi();
     });
   }
   if (settingResetEl) {

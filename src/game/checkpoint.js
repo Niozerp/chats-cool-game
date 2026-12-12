@@ -17,8 +17,10 @@ import {
   freshnessDurationForDistance,
 } from './delivery.js';
 
-export const CHECKPOINT_STORAGE_KEY = 'blink-run-checkpoint';
-export const CHECKPOINT_VERSION = 1;
+export const CHECKPOINT_STORAGE_KEY = 'orbit_eats_checkpoint_v2';
+export const LEGACY_CHECKPOINT_STORAGE_KEY = 'blink-run-checkpoint';
+export const CHECKPOINT_SCHEMA_VERSION = 2;
+export const CHECKPOINT_VERSION = 2;
 
 function cloneVec3(v) {
   if (!v || !Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) {
@@ -53,6 +55,7 @@ export function createCheckpointSnapshot({
 }) {
   const cur = delivery?.current ?? null;
   return {
+    schemaVersion: CHECKPOINT_SCHEMA_VERSION,
     version: CHECKPOINT_VERSION,
     seed: (Math.trunc(Number(seed)) >>> 0),
     runTime: Math.max(0, Number(runTime) || 0),
@@ -140,15 +143,48 @@ export function createCheckpointSnapshot({
   };
 }
 
-function isValidCheckpoint(data) {
-  if (!data || typeof data !== 'object') return false;
-  if (data.version !== CHECKPOINT_VERSION) return false;
+function hasSupportedCheckpointVersion(data) {
+  const isV2 =
+    (data.schemaVersion === CHECKPOINT_SCHEMA_VERSION &&
+      (data.version === undefined || data.version === CHECKPOINT_VERSION)) ||
+    (data.version === CHECKPOINT_VERSION && data.schemaVersion === undefined);
+  const isLegacyV1 = data.version === 1 && data.schemaVersion === undefined;
+  return isV2 || isLegacyV1;
+}
+
+export function isValidCheckpoint(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  if (!hasSupportedCheckpointVersion(data)) return false;
   if (!Number.isFinite(data.seed)) return false;
   if (!Number.isFinite(data.runTime) || data.runTime < 0) return false;
   if (!isValidVec3(data.player?.pos) || !isValidVec3(data.player?.forward)) return false;
   if (!isValidVec3(data.car?.pos) || !isValidVec3(data.car?.forward)) return false;
-  if (!data.delivery || typeof data.delivery !== 'object') return false;
+  if (!data.delivery || typeof data.delivery !== 'object' || Array.isArray(data.delivery)) {
+    return false;
+  }
   return true;
+}
+
+/**
+ * Validate and normalize a v1 or v2 checkpoint snapshot into schemaVersion 2.
+ * Migrates legacy numeric `shop.gunIndex` to string `shop.gunId` (ticket #81).
+ */
+export function normalizeCheckpoint(data) {
+  if (!isValidCheckpoint(data)) return null;
+  const normalized = {
+    ...data,
+    schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+    version: CHECKPOINT_VERSION,
+  };
+  if (normalized.shop && typeof normalized.shop === 'object') {
+    const { gunIndex: _legacyGunIndex, ...restShop } = normalized.shop;
+    normalized.shop = {
+      ...restShop,
+      gunId: resolveGunId(normalized.shop),
+    };
+  }
+  normalized.foundGunOverrides = sanitizeFoundGunOverrides(normalized.foundGunOverrides);
+  return normalized;
 }
 
 /**
@@ -156,10 +192,11 @@ function isValidCheckpoint(data) {
  * @returns {boolean} true if saved
  */
 export function saveCheckpoint(snapshot, storage = globalThis.localStorage) {
-  if (!isValidCheckpoint(snapshot)) return false;
+  const normalized = normalizeCheckpoint(snapshot);
+  if (!normalized) return false;
   try {
     if (!storage?.setItem) return false;
-    storage.setItem(CHECKPOINT_STORAGE_KEY, JSON.stringify(snapshot));
+    storage.setItem(CHECKPOINT_STORAGE_KEY, JSON.stringify(normalized));
     return true;
   } catch {
     return false;
@@ -175,12 +212,7 @@ export function loadCheckpoint(storage = globalThis.localStorage) {
     const raw = storage?.getItem?.(CHECKPOINT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!isValidCheckpoint(parsed)) return null;
-    if (parsed.shop && typeof parsed.shop === 'object') {
-      parsed.shop.gunId = resolveGunId(parsed.shop);
-    }
-    parsed.foundGunOverrides = sanitizeFoundGunOverrides(parsed.foundGunOverrides);
-    return parsed;
+    return normalizeCheckpoint(parsed);
   } catch {
     return null;
   }
@@ -194,11 +226,12 @@ export function hasCheckpoint(storage = globalThis.localStorage) {
 }
 
 /**
- * Remove any saved Run checkpoint (e.g. when a Run ends).
+ * Remove any saved Run checkpoint (both v2 and legacy v1 keys).
  */
 export function clearCheckpoint(storage = globalThis.localStorage) {
   try {
     storage?.removeItem?.(CHECKPOINT_STORAGE_KEY);
+    storage?.removeItem?.(LEGACY_CHECKPOINT_STORAGE_KEY);
   } catch {
     // Ignore storage errors.
   }

@@ -14,6 +14,7 @@ import {
   stepDesktopState,
 } from './desktopControls.js';
 import {
+  CONTROLS_MODES,
   activeBackend as resolveActiveBackend,
   bindHudButtonClick,
   createInputSelector,
@@ -113,6 +114,7 @@ export function createInputManager({
 
   function applyControlsSetting(mode) {
     setControlsSettingAndResetInactive(inputSelector, mode, inputResetters);
+    if (state?.settings) state.settings.controls = inputSelector.setting;
     saveControlsSetting(inputSelector.setting);
     syncBackendUi();
   }
@@ -295,7 +297,9 @@ export function createInputManager({
       return { controls: inputSelector.setting };
     },
     applySettings(nextSettings) {
-      if (nextSettings?.controls) applyControlsSetting(nextSettings.controls);
+      if (nextSettings?.controls && CONTROLS_MODES.includes(nextSettings.controls)) {
+        applyControlsSetting(nextSettings.controls);
+      }
     },
     applyControlsSetting,
     setMenuScreen(prevScreen, nextScreen) {

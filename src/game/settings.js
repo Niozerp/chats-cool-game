@@ -1,61 +1,173 @@
-// Logic layer: persistent Settings (Controls, Sound, Camera shake), camera
-// shake state, and confirmed Reset progress (ticket #56). Pure - no three.js
-// and no DOM.
+// Logic layer: persistent Settings (schemaVersion 2), camera shake state,
+// and confirmed Reset progress (tickets #56, #115). Pure - no three.js or DOM.
 
-import { loadControlsSetting, saveControlsSetting } from '../input/input.js';
-import { META_STORAGE_KEY } from './metaProgression.js';
-import { CHECKPOINT_STORAGE_KEY } from './checkpoint.js';
+import { CHECKPOINT_STORAGE_KEY, LEGACY_CHECKPOINT_STORAGE_KEY } from './checkpoint.js';
+import { LEGACY_META_STORAGE_KEY, META_STORAGE_KEY } from './metaProgression.js';
 
-export const SOUND_SETTING_KEY = 'blink-sound-setting';
-export const CAMERA_SHAKE_SETTING_KEY = 'blink-camera-shake-setting';
+export const SETTINGS_SCHEMA_VERSION = 2;
+export const SETTINGS_STORAGE_KEY = 'orbit_eats_settings_v2';
+export const MIGRATION_SENTINEL_KEY = 'orbit_eats_migrated_v2';
+
+export const LEGACY_SOUND_SETTING_KEY = 'blink-sound-setting';
+export const LEGACY_CAMERA_SHAKE_SETTING_KEY = 'blink-camera-shake-setting';
+
+export const VALID_SETTINGS_CONTROLS = Object.freeze(['auto', 'touch', 'desktop', 'gamepad']);
+export const VALID_GRAPHICS_QUALITIES = Object.freeze(['auto', 'low', 'medium', 'high', 'ultra']);
+export const VALID_TOUCH_SIZES = Object.freeze(['small', 'medium', 'large']);
+
+const CONTROLS_SET = new Set(VALID_SETTINGS_CONTROLS);
+const QUALITY_SET = new Set(VALID_GRAPHICS_QUALITIES);
+const TOUCH_SIZE_SET = new Set(VALID_TOUCH_SIZES);
 
 /**
  * Storage keys cleared by Reset progress (Stars, Passive Upgrades, career
- * line, and checkpoint). Settings keys are intentionally excluded.
+ * line, Milestones, and checkpoint — both v2 and legacy v1). Settings keys
+ * and the migration sentinel are intentionally preserved.
  */
-export const PROGRESS_STORAGE_KEYS = [META_STORAGE_KEY, CHECKPOINT_STORAGE_KEY];
+export const PROGRESS_STORAGE_KEYS = [
+  META_STORAGE_KEY,
+  CHECKPOINT_STORAGE_KEY,
+  LEGACY_META_STORAGE_KEY,
+  LEGACY_CHECKPOINT_STORAGE_KEY,
+];
 
-function readBool(storage, key, fallback) {
-  try {
-    const raw = storage?.getItem?.(key);
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    return fallback;
-  } catch {
-    return fallback;
-  }
+function clampUnit(value, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(1, num));
 }
 
-function writeBool(storage, key, value) {
-  try {
-    storage?.setItem?.(key, value ? 'true' : 'false');
-  } catch {
-    // Ignore storage quota / privacy mode errors.
+function clampRange(value, min, max, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+function sanitizeKeybindings(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [action, binding] of Object.entries(raw)) {
+    if (typeof action !== 'string' || !action.trim()) continue;
+    if (typeof binding === 'string' && binding.trim()) {
+      out[action.trim()] = binding.trim();
+    } else if (Array.isArray(binding)) {
+      const codes = binding
+        .filter((c) => typeof c === 'string' && c.trim().length > 0)
+        .map((c) => c.trim());
+      if (codes.length > 0) out[action.trim()] = codes;
+    }
   }
+  return out;
+}
+
+function sanitizeOnboardingHints(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { dismissed: [] };
+  }
+  const list = Array.isArray(raw.dismissed) ? raw.dismissed : [];
+  const seen = new Set();
+  const dismissed = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    dismissed.push(trimmed);
+  }
+  return { dismissed };
 }
 
 /**
- * Load all persisted Settings with safe defaults.
- * @param {Storage | null} [storage]
- * @returns {{ controls: 'auto' | 'touch' | 'desktop', sound: boolean, cameraShake: boolean }}
+ * Create a fresh v2 Settings object with all reserved additive fields.
  */
-export function loadSettings(storage = globalThis.localStorage) {
+export function createDefaultSettings() {
   return {
-    controls: loadControlsSetting(storage),
-    sound: readBool(storage, SOUND_SETTING_KEY, true),
-    cameraShake: readBool(storage, CAMERA_SHAKE_SETTING_KEY, true),
+    schemaVersion: SETTINGS_SCHEMA_VERSION,
+    controls: 'auto',
+    sound: true,
+    cameraShake: true,
+    masterVolume: 1,
+    sfxVolume: 1,
+    musicVolume: 0.7,
+    graphicsQuality: 'auto',
+    reducedMotion: false,
+    perfHud: false,
+    keybindings: {},
+    onboardingHints: { dismissed: [] },
+    gamepadDeadzone: 0.15,
+    touchSize: 'medium',
+    aimAssist: true,
+    rumble: true,
   };
 }
 
 /**
- * Persist all Settings to storage.
- * @param {{ controls?: string, sound: boolean, cameraShake: boolean }} settings
+ * Normalize a raw settings object into a complete v2 Settings shape.
+ */
+export function normalizeSettings(raw) {
+  const base = createDefaultSettings();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  if (CONTROLS_SET.has(raw.controls)) base.controls = raw.controls;
+  if (typeof raw.sound === 'boolean') base.sound = raw.sound;
+  if (typeof raw.cameraShake === 'boolean') base.cameraShake = raw.cameraShake;
+  base.masterVolume = clampUnit(raw.masterVolume, base.masterVolume);
+  base.sfxVolume = clampUnit(raw.sfxVolume, base.sfxVolume);
+  base.musicVolume = clampUnit(raw.musicVolume, base.musicVolume);
+  if (QUALITY_SET.has(raw.graphicsQuality)) base.graphicsQuality = raw.graphicsQuality;
+  if (typeof raw.reducedMotion === 'boolean') base.reducedMotion = raw.reducedMotion;
+  if (typeof raw.perfHud === 'boolean') base.perfHud = raw.perfHud;
+  base.keybindings = sanitizeKeybindings(raw.keybindings);
+  base.onboardingHints = sanitizeOnboardingHints(raw.onboardingHints);
+  base.gamepadDeadzone = clampRange(raw.gamepadDeadzone, 0.05, 0.5, base.gamepadDeadzone);
+  if (TOUCH_SIZE_SET.has(raw.touchSize)) base.touchSize = raw.touchSize;
+  if (typeof raw.aimAssist === 'boolean') base.aimAssist = raw.aimAssist;
+  if (typeof raw.rumble === 'boolean') base.rumble = raw.rumble;
+  return base;
+}
+
+/**
+ * Load all persisted Settings from `orbit_eats_settings_v2` with safe defaults.
  * @param {Storage | null} [storage]
  */
+export function loadSettings(storage = globalThis.localStorage) {
+  const base = createDefaultSettings();
+  try {
+    const raw = storage?.getItem?.(SETTINGS_STORAGE_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base;
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== SETTINGS_SCHEMA_VERSION) {
+      return base;
+    }
+    return normalizeSettings(parsed);
+  } catch {
+    return base;
+  }
+}
+
+/**
+ * Persist all Settings to `orbit_eats_settings_v2`.
+ * @param {Record<string, any>} settings
+ * @param {Storage | null} [storage]
+ * @returns {boolean}
+ */
 export function saveSettings(settings, storage = globalThis.localStorage) {
-  if (settings.controls) saveControlsSetting(settings.controls, storage);
-  writeBool(storage, SOUND_SETTING_KEY, Boolean(settings.sound));
-  writeBool(storage, CAMERA_SHAKE_SETTING_KEY, Boolean(settings.cameraShake));
+  if (!storage || typeof storage.setItem !== 'function') return false;
+  try {
+    const normalized = normalizeSettings(settings);
+    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function mergeAndSaveSetting(settings, patch, storage) {
+  const current = loadSettings(storage);
+  const merged = normalizeSettings({ ...current, ...settings, ...patch });
+  Object.assign(settings, patch);
+  saveSettings(merged, storage);
+  return merged;
 }
 
 /**
@@ -66,8 +178,8 @@ export function saveSettings(settings, storage = globalThis.localStorage) {
  * @returns {boolean}
  */
 export function setSoundEnabled(settings, enabled, storage = globalThis.localStorage) {
-  settings.sound = Boolean(enabled);
-  writeBool(storage, SOUND_SETTING_KEY, settings.sound);
+  const next = Boolean(enabled);
+  mergeAndSaveSetting(settings, { sound: next }, storage);
   return settings.sound;
 }
 
@@ -79,8 +191,8 @@ export function setSoundEnabled(settings, enabled, storage = globalThis.localSto
  * @returns {boolean}
  */
 export function setCameraShakeEnabled(settings, enabled, storage = globalThis.localStorage) {
-  settings.cameraShake = Boolean(enabled);
-  writeBool(storage, CAMERA_SHAKE_SETTING_KEY, settings.cameraShake);
+  const next = Boolean(enabled);
+  mergeAndSaveSetting(settings, { cameraShake: next }, storage);
   return settings.cameraShake;
 }
 
@@ -137,8 +249,9 @@ export function stepCameraShake(shake, dt, enabled) {
 }
 
 /**
- * Clear Stars, Passive Upgrades, career line, and checkpoint from storage
- * while preserving user Settings.
+ * Clear Stars, Passive Upgrades, career line, Milestones, and checkpoint from
+ * storage (v2 and legacy v1 keys) while preserving user Settings and keeping
+ * the migration sentinel so reload never resurrects legacy Stars.
  * @param {Storage | null} [storage]
  * @param {Function} [onReset]
  */
@@ -147,6 +260,7 @@ export function resetProgress(storage = globalThis.localStorage, onReset = null)
     for (const key of PROGRESS_STORAGE_KEYS) {
       storage?.removeItem?.(key);
     }
+    storage?.setItem?.(MIGRATION_SENTINEL_KEY, '1');
   } catch {
     // Ignore storage errors.
   }

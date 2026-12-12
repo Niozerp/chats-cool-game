@@ -9,10 +9,12 @@ import {
   closeSettings,
 } from '../src/ui/menus.js';
 import {
-  SOUND_SETTING_KEY,
-  CAMERA_SHAKE_SETTING_KEY,
+  SETTINGS_STORAGE_KEY,
+  MIGRATION_SENTINEL_KEY,
   PROGRESS_STORAGE_KEYS,
+  createDefaultSettings,
   loadSettings,
+  saveSettings,
   setSoundEnabled,
   setCameraShakeEnabled,
   createCameraShake,
@@ -24,8 +26,7 @@ import {
   confirmReset,
   resetProgress,
 } from '../src/game/settings.js';
-import { CONTROLS_SETTING_KEY } from '../src/input/input.js';
-import { META_STORAGE_KEY } from '../src/game/metaProgression.js';
+import { LEGACY_META_STORAGE_KEY, META_STORAGE_KEY } from '../src/game/metaProgression.js';
 import { CHECKPOINT_STORAGE_KEY } from '../src/game/checkpoint.js';
 import { createSoundEngine } from '../src/audio/audio.js';
 
@@ -77,10 +78,11 @@ function createMemoryStorage(initial = {}) {
   };
 }
 
-describe('Settings persistence (ticket #56)', () => {
+describe('Settings persistence (ticket #56, #115)', () => {
   it('loads sensible defaults when storage is empty', () => {
     const storage = createMemoryStorage();
-    expect(loadSettings(storage)).toEqual({
+    expect(loadSettings(storage)).toMatchObject({
+      schemaVersion: 2,
       controls: 'auto',
       sound: true,
       cameraShake: true,
@@ -94,9 +96,12 @@ describe('Settings persistence (ticket #56)', () => {
     setSoundEnabled(settings, false, storage);
     setCameraShakeEnabled(settings, false, storage);
 
-    expect(storage.getItem(SOUND_SETTING_KEY)).toBe('false');
-    expect(storage.getItem(CAMERA_SHAKE_SETTING_KEY)).toBe('false');
-    expect(loadSettings(storage)).toEqual({
+    const stored = JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY));
+    expect(stored.schemaVersion).toBe(2);
+    expect(stored.sound).toBe(false);
+    expect(stored.cameraShake).toBe(false);
+    expect(loadSettings(storage)).toMatchObject({
+      schemaVersion: 2,
       controls: 'auto',
       sound: false,
       cameraShake: false,
@@ -114,15 +119,13 @@ describe('Settings persistence (ticket #56)', () => {
   });
 });
 
-describe('Reset progress with confirmation (ticket #56)', () => {
+describe('Reset progress with confirmation (ticket #56, #115)', () => {
   it('requires confirmation before clearing Stars, Passive Upgrades, career, and checkpoint', () => {
     const storage = createMemoryStorage({
-      [CONTROLS_SETTING_KEY]: 'desktop',
-      [SOUND_SETTING_KEY]: 'false',
-      [CAMERA_SHAKE_SETTING_KEY]: 'false',
-      [META_STORAGE_KEY]: JSON.stringify({ stars: 42, upgrades: { speed: 2 } }),
-      [CHECKPOINT_STORAGE_KEY]: JSON.stringify({ seed: 123 }),
+      [META_STORAGE_KEY]: JSON.stringify({ schemaVersion: 2, stars: 42, upgrades: { carHealth: 2 } }),
+      [CHECKPOINT_STORAGE_KEY]: JSON.stringify({ schemaVersion: 2, version: 2, seed: 123 }),
     });
+    saveSettings({ ...createDefaultSettings(), controls: 'desktop', sound: false, cameraShake: false }, storage);
 
     const confirm = createResetConfirmation();
     expect(confirm.pending).toBe(false);
@@ -146,22 +149,29 @@ describe('Reset progress with confirmation (ticket #56)', () => {
     expect(callbackCalled).toBe(true);
     expect(storage.has(META_STORAGE_KEY)).toBe(false);
     expect(storage.has(CHECKPOINT_STORAGE_KEY)).toBe(false);
-    expect(storage.getItem(CONTROLS_SETTING_KEY)).toBe('desktop');
-    expect(storage.getItem(SOUND_SETTING_KEY)).toBe('false');
-    expect(storage.getItem(CAMERA_SHAKE_SETTING_KEY)).toBe('false');
+    expect(storage.getItem(MIGRATION_SENTINEL_KEY)).toBe('1');
+    expect(loadSettings(storage)).toMatchObject({
+      controls: 'desktop',
+      sound: false,
+      cameraShake: false,
+    });
   });
 
-  it('clears only the canonical progress storage keys via resetProgress', () => {
-    expect(PROGRESS_STORAGE_KEYS).toEqual([META_STORAGE_KEY, CHECKPOINT_STORAGE_KEY]);
+  it('clears v2 and legacy progress storage keys via resetProgress while preserving Settings', () => {
+    expect(PROGRESS_STORAGE_KEYS).toContain(META_STORAGE_KEY);
+    expect(PROGRESS_STORAGE_KEYS).toContain(CHECKPOINT_STORAGE_KEY);
+    expect(PROGRESS_STORAGE_KEYS).toContain(LEGACY_META_STORAGE_KEY);
     const storage = createMemoryStorage({
-      [META_STORAGE_KEY]: JSON.stringify({ stars: 10 }),
-      [CHECKPOINT_STORAGE_KEY]: JSON.stringify({ seed: 1 }),
-      [SOUND_SETTING_KEY]: 'true',
+      [META_STORAGE_KEY]: JSON.stringify({ schemaVersion: 2, stars: 10 }),
+      [CHECKPOINT_STORAGE_KEY]: JSON.stringify({ schemaVersion: 2, version: 2, seed: 1 }),
+      [LEGACY_META_STORAGE_KEY]: JSON.stringify({ stars: 99 }),
     });
+    saveSettings({ ...createDefaultSettings(), sound: true }, storage);
     resetProgress(storage);
     expect(storage.has(META_STORAGE_KEY)).toBe(false);
     expect(storage.has(CHECKPOINT_STORAGE_KEY)).toBe(false);
-    expect(storage.getItem(SOUND_SETTING_KEY)).toBe('true');
+    expect(storage.has(LEGACY_META_STORAGE_KEY)).toBe(false);
+    expect(loadSettings(storage).sound).toBe(true);
   });
 });
 

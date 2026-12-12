@@ -9,6 +9,7 @@ import { createSoundEngine } from './audio/audio.js';
 import { loadCheckpoint } from './game/checkpoint.js';
 import { installDebugBridge } from './game/debugBridge.js';
 import { FIXED_DT, createRunState } from './game/runState.js';
+import { migrateLegacySaves, requestPersistentStorage } from './game/saveData.js';
 import { triggerCameraShake } from './game/settings.js';
 import { createFeedbackRouter, createSimulation } from './game/simulation.js';
 import { terrainSurfacePoint } from './game/terrain.js';
@@ -33,6 +34,7 @@ window.addEventListener('vite:preloadError', () => {
   window.location.reload();
 });
 
+migrateLegacySaves();
 const state = createRunState();
 const sfx = createSoundEngine();
 addEventListener('pointerdown', () => sfx.unlock(), { once: true });
@@ -214,8 +216,17 @@ const feedback = createFeedbackRouter([
       else if (kind === 'shop') modals.renderShopModal();
       else if (kind === 'perk') modals.renderPerkModal();
       else if (kind === 'spendStars') modals.renderSpendStarsScreen();
-      else if (kind === 'runOver') modals.renderRunOverSummary(summary);
-      else if (kind === 'resetConfirm') modals.syncResetConfirmUi();
+      else if (kind === 'runOver') {
+        modals.renderRunOverSummary(summary);
+        void requestPersistentStorage({ userInitiated: false });
+      } else if (kind === 'settings') {
+        inputManager.applySettings(state.settings);
+        modals.syncSettingsUi();
+      } else if (kind === 'menu') {
+        modals.renderMenu();
+      } else if (kind === 'resetConfirm') {
+        modals.syncResetConfirmUi();
+      }
     },
   },
 ]);
