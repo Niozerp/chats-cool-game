@@ -6,7 +6,6 @@
 import { hasCheckpoint } from '../game/checkpoint.js';
 import {
   formatCareerLine,
-  formatMilestoneCallout,
   getMilestoneStatuses,
   getPassiveUpgradeOffers,
   getTotalSpentUpgradeStars,
@@ -25,6 +24,7 @@ import {
   requestReset,
   saveSettings,
   setCameraShakeEnabled,
+  setReducedMotionEnabled,
   setSoundEnabled,
 } from '../game/settings.js';
 import { clampGamepadDeadzone } from '../input/gamepadControls.js';
@@ -40,6 +40,9 @@ import {
   serializeKeybindingsForSettings,
 } from '../input/keybindings.js';
 import { driveAgain, play } from './menus.js';
+import { formatShiftReceipt } from './shiftReceipt.js';
+
+export const SETTINGS_TABS = Object.freeze(['audio', 'graphics', 'controls', 'data']);
 
 export function createModals({
   state,
@@ -73,9 +76,12 @@ export function createModals({
   const shiftCashOutBtnEl = doc.getElementById('shift-cash-out');
   const shiftEnterOvertimeBtnEl = doc.getElementById('shift-enter-overtime');
   const runOverEl = doc.getElementById('run-over-screen');
+  const shiftReceiptEl = doc.getElementById('shift-receipt');
+  const runOverStampEl = doc.getElementById('run-over-stamp');
   const runOverTitleEl = doc.getElementById('run-over-title');
   const runOverListEl = doc.getElementById('run-over-list');
   const runOverMilestonesEl = doc.getElementById('run-over-milestones');
+  const runOverTitleBtnEl = doc.getElementById('run-over-title-btn');
   const spendStarsScreenEl = doc.getElementById('spend-stars-screen');
   const spendStarsBalanceEl = doc.getElementById('spend-stars-balance');
   const spendStarsCareerEl = doc.getElementById('spend-stars-career');
@@ -91,6 +97,16 @@ export function createModals({
   const pauseNoticeEl = doc.getElementById('pause-notice');
   const pauseBuildSummaryEl = doc.getElementById('pause-build-summary');
   const settingsScreenEl = doc.getElementById('settings-screen');
+  const settingsTabsEl = doc.getElementById('settings-tabs');
+  const settingsTabEls = Array.from(
+    typeof doc.querySelectorAll === 'function' ? doc.querySelectorAll('[data-settings-tab]') : [],
+  );
+  const settingsPanelEls = {
+    audio: doc.getElementById('settings-panel-audio'),
+    graphics: doc.getElementById('settings-panel-graphics'),
+    controls: doc.getElementById('settings-panel-controls'),
+    data: doc.getElementById('settings-panel-data'),
+  };
   const pauseBtnEl = doc.getElementById('pause-btn');
   const pauseResumeEl = doc.getElementById('pause-resume');
   const pauseSettingsEl = doc.getElementById('pause-settings');
@@ -116,6 +132,7 @@ export function createModals({
   const settingMusicVolumeEl = doc.getElementById('setting-music-volume');
   const settingMusicVolumeValEl = doc.getElementById('setting-music-volume-value');
   const settingShakeEl = doc.getElementById('setting-shake');
+  const settingReducedMotionEl = doc.getElementById('setting-reduced-motion');
   const settingGraphicsQualityEl = doc.getElementById('setting-graphics-quality');
   const settingPerfHudEl = doc.getElementById('setting-perf-hud');
   const settingExportSaveEl = doc.getElementById('setting-export-save');
@@ -149,6 +166,8 @@ export function createModals({
   let keybindCapture = null;
   let keybindCaptureCallback = onKeybindCaptureChange;
   let spendStarsTab = 'upgrades';
+  let settingsTab = 'audio';
+  let lastRenderedScreen = null;
 
   function syncPwaUpdateBanner() {
     if (!pwaUpdateBannerEl) return;
@@ -201,9 +220,17 @@ export function createModals({
   }
 
   function syncGraphicsSettingsUi() {
+    const reducedMotion = Boolean(state.settings.reducedMotion);
+    if (doc.body?.dataset) {
+      doc.body.dataset.reducedMotion = String(reducedMotion);
+    }
     if (settingShakeEl) {
       settingShakeEl.textContent = state.settings.cameraShake ? 'On' : 'Off';
       settingShakeEl.setAttribute('aria-pressed', String(state.settings.cameraShake));
+    }
+    if (settingReducedMotionEl) {
+      settingReducedMotionEl.textContent = reducedMotion ? 'On' : 'Off';
+      settingReducedMotionEl.setAttribute('aria-pressed', String(reducedMotion));
     }
     if (settingGraphicsQualityEl) {
       const q = VALID_GRAPHICS_QUALITIES.includes(state.settings.graphicsQuality)
@@ -215,6 +242,33 @@ export function createModals({
       const enabled = Boolean(state.settings.perfHud);
       settingPerfHudEl.textContent = enabled ? 'On' : 'Off';
       settingPerfHudEl.setAttribute('aria-pressed', String(enabled));
+    }
+  }
+
+  function syncSettingsTabsUi() {
+    for (const btn of settingsTabEls) {
+      const tabId = btn.dataset?.settingsTab;
+      const active = tabId === settingsTab;
+      btn.classList?.toggle('is-active', active);
+      btn.setAttribute?.('aria-selected', String(active));
+      btn.tabIndex = active ? 0 : -1;
+    }
+    for (const tabId of SETTINGS_TABS) {
+      const panel = settingsPanelEls[tabId];
+      if (panel) panel.hidden = tabId !== settingsTab;
+    }
+  }
+
+  function setSettingsTab(nextTab, { focusTab = false } = {}) {
+    const resolved = SETTINGS_TABS.includes(nextTab) ? nextTab : 'audio';
+    if (resolved !== 'controls' && keybindCapture) {
+      cancelKeybindCapture();
+    }
+    settingsTab = resolved;
+    syncSettingsTabsUi();
+    if (focusTab) {
+      const target = settingsTabEls.find((el) => el.dataset?.settingsTab === resolved);
+      target?.focus?.();
     }
   }
 
@@ -396,6 +450,7 @@ export function createModals({
   }
 
   function syncSettingsUi() {
+    syncSettingsTabsUi();
     syncAudioSettingsUi();
     syncGraphicsSettingsUi();
     syncControlsSettingsUi();
@@ -421,14 +476,25 @@ export function createModals({
   }
 
   function renderRunOverSummary(summary) {
-    if (runOverTitleEl && summary) {
-      runOverTitleEl.textContent = summary.victory ? 'Shift Complete!' : 'Run Over';
+    if (!summary) return;
+    const receipt = formatShiftReceipt(summary);
+    if (shiftReceiptEl) {
+      shiftReceiptEl.dataset.status = receipt.statusVariant;
     }
-    if (runOverListEl && summary) {
+    if (runOverStampEl) {
+      runOverStampEl.textContent = receipt.stamp;
+      runOverStampEl.dataset.status = receipt.statusVariant;
+    }
+    if (runOverTitleEl) {
+      runOverTitleEl.textContent = receipt.title;
+    }
+    if (runOverListEl) {
       runOverListEl.innerHTML = '';
-      for (const item of summary.items) {
+      for (const item of receipt.rows) {
         const row = doc.createElement('div');
-        row.className = 'run-over-item';
+        row.className = item.emphasis
+          ? `run-over-item receipt-row is-${item.emphasis}`
+          : 'run-over-item receipt-row';
         row.dataset.summaryKey = item.key;
         const dt = doc.createElement('dt');
         dt.textContent = item.label;
@@ -439,25 +505,21 @@ export function createModals({
         runOverListEl.appendChild(row);
       }
     }
-    if (runOverMilestonesEl && summary) {
-      const unlocked = Array.isArray(summary.newlyUnlockedMilestones)
-        ? summary.newlyUnlockedMilestones
-        : [];
+    if (runOverMilestonesEl) {
       runOverMilestonesEl.innerHTML = '';
-      if (unlocked.length === 0) {
+      if (receipt.milestones.length === 0) {
         runOverMilestonesEl.hidden = true;
       } else {
         runOverMilestonesEl.hidden = false;
         const title = doc.createElement('div');
         title.className = 'run-over-milestones-title';
-        title.textContent =
-          unlocked.length === 1 ? 'Milestone Unlocked' : `${unlocked.length} Milestones Unlocked`;
+        title.textContent = receipt.milestoneTitle;
         runOverMilestonesEl.appendChild(title);
-        for (const m of unlocked) {
+        for (const m of receipt.milestones) {
           const line = doc.createElement('div');
           line.className = 'run-over-milestone-row';
           line.dataset.milestoneId = m.id;
-          line.textContent = m.callout || formatMilestoneCallout(m);
+          line.textContent = m.text;
           runOverMilestonesEl.appendChild(line);
         }
       }
@@ -808,6 +870,32 @@ export function createModals({
       syncResetConfirmUi();
     }
     syncPwaUpdateBanner();
+    const screenChanged = lastRenderedScreen !== state.menu.screen;
+    lastRenderedScreen = state.menu.screen;
+    if (screenChanged && state.menu.screen !== 'playing' && state.menu.screen !== 'title') {
+      const activeModal =
+        state.menu.screen === 'paused'
+          ? pauseScreenEl
+          : state.menu.screen === 'settings'
+            ? settingsScreenEl
+            : state.menu.screen === 'levelUp'
+              ? perkScreenEl
+              : state.menu.screen === 'shop'
+                ? shopScreenEl
+                : state.menu.screen === 'shiftComplete'
+                  ? shiftCompleteScreenEl
+                  : state.menu.screen === 'runOver'
+                    ? runOverEl
+                    : state.menu.screen === 'spendStars'
+                      ? spendStarsScreenEl
+                      : null;
+      if (activeModal && typeof activeModal.querySelector === 'function') {
+        const firstFocusable = activeModal.querySelector(
+          'button:not([hidden]):not(:disabled), input:not([hidden]):not(:disabled), select:not([hidden]):not(:disabled)',
+        );
+        firstFocusable?.focus?.();
+      }
+    }
   }
 
   // Bind DOM listeners.
@@ -845,6 +933,36 @@ export function createModals({
   const driveAgainBtn = doc.getElementById('drive-again');
   if (driveAgainBtn) {
     driveAgainBtn.addEventListener('click', () => getActions().startFreshRun(driveAgain));
+  }
+  if (runOverTitleBtnEl) {
+    runOverTitleBtnEl.addEventListener('click', () => getActions().leaveToTitle());
+  }
+  for (const btn of settingsTabEls) {
+    btn.addEventListener('click', () => {
+      setSettingsTab(btn.dataset?.settingsTab);
+    });
+  }
+  if (settingsTabsEl) {
+    settingsTabsEl.addEventListener('keydown', (e) => {
+      const idx = SETTINGS_TABS.indexOf(settingsTab);
+      if (idx < 0) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault?.();
+        setSettingsTab(SETTINGS_TABS[(idx + 1) % SETTINGS_TABS.length], { focusTab: true });
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault?.();
+        setSettingsTab(
+          SETTINGS_TABS[(idx - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length],
+          { focusTab: true },
+        );
+      } else if (e.key === 'Home') {
+        e.preventDefault?.();
+        setSettingsTab(SETTINGS_TABS[0], { focusTab: true });
+      } else if (e.key === 'End') {
+        e.preventDefault?.();
+        setSettingsTab(SETTINGS_TABS[SETTINGS_TABS.length - 1], { focusTab: true });
+      }
+    });
   }
   if (leaveEl) {
     bindHudButtonClick(leaveEl, () => getActions().leaveToTitle());
@@ -894,8 +1012,14 @@ export function createModals({
   bindVolumeSlider(settingMusicVolumeEl, 'musicVolume');
   if (settingShakeEl) {
     settingShakeEl.addEventListener('click', () => {
-      setCameraShakeEnabled(state.settings, !state.settings.cameraShake);
+      setCameraShakeEnabled(state.settings, !state.settings.cameraShake, storage);
       syncSettingsUi();
+    });
+  }
+  if (settingReducedMotionEl) {
+    settingReducedMotionEl.addEventListener('click', () => {
+      setReducedMotionEnabled(state.settings, !state.settings.reducedMotion, storage);
+      syncGraphicsSettingsUi();
     });
   }
   if (settingGraphicsQualityEl) {
@@ -1143,6 +1267,10 @@ export function createModals({
     setSpendStarsTab,
     getSpendStarsTab() {
       return spendStarsTab;
+    },
+    setSettingsTab,
+    getSettingsTab() {
+      return settingsTab;
     },
     renderPerkModal,
     renderPauseBuildSummary,

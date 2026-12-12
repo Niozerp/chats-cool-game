@@ -91,7 +91,7 @@ export function applyGamepadMenuNav(doc, screen, nav, actions = {}) {
   const container = containerId ? doc.getElementById?.(containerId) : null;
   if (!container || container.hidden) return false;
   const candidates = Array.from(
-    container.querySelectorAll?.('button, input:not([type="hidden"]), textarea') ?? [],
+    container.querySelectorAll?.('button, input:not([type="hidden"]), select, textarea') ?? [],
   ).filter((el) => {
     if (!el || el.hidden || el.disabled) return false;
     if (typeof el.closest === 'function' && el.closest('[hidden]')) return false;

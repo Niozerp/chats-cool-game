@@ -32,6 +32,10 @@ const FOV_EASE_RATE = 8.0;
 const LOOKAHEAD_EASE_RATE = 6.5;
 const DRIFT_YAW_EASE_RATE = 6.0;
 const MAX_DRIFT_YAW_RAD = 0.15;
+export const TITLE_DIORAMA_DIST = 26;
+export const TITLE_DIORAMA_HEIGHT = 18;
+export const TITLE_ORBIT_SPEED = 0.16;
+export const TITLE_STATIC_ORBIT_ANGLE = 0.55;
 
 function dampAlpha(rate, dt) {
   const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0;
@@ -109,6 +113,8 @@ export function createCameraRig({ camera, scene }) {
   let lookAheadZ = 0;
   let currentDriftYaw = 0;
   let lastShakeOffset = { x: 0, y: 0 };
+  let titleOrbitAngle = TITLE_STATIC_ORBIT_ANGLE;
+  let cameraMode = 'chase';
 
   function reset() {
     initialized = false;
@@ -119,6 +125,8 @@ export function createCameraRig({ camera, scene }) {
     lookAheadZ = 0;
     currentDriftYaw = 0;
     lastShakeOffset = { x: 0, y: 0 };
+    titleOrbitAngle = TITLE_STATIC_ORBIT_ANGLE;
+    cameraMode = 'chase';
     if (camera && Number.isFinite(camera.fov) && Math.abs(camera.fov - baseFov) > 1e-4) {
       camera.fov = baseFov;
       camera.updateProjectionMatrix?.();
@@ -131,6 +139,61 @@ export function createCameraRig({ camera, scene }) {
     const reducedMotion = Boolean(state.settings?.reducedMotion);
     const focusFrame = localFrame(focus.pos, state.viewForward);
     state.viewForward = focusFrame.forward;
+
+    if (state.menu?.screen === 'title') {
+      cameraMode = 'titleDiorama';
+      if (!initialized) {
+        currentDist = TITLE_DIORAMA_DIST;
+        currentHeight = TITLE_DIORAMA_HEIGHT;
+        titleOrbitAngle = TITLE_STATIC_ORBIT_ANGLE;
+        initialized = true;
+      } else {
+        const alpha = reducedMotion ? 1 : dampAlpha(OFFSET_EASE_RATE * 0.5, dt);
+        currentDist += (TITLE_DIORAMA_DIST - currentDist) * alpha;
+        currentHeight += (TITLE_DIORAMA_HEIGHT - currentHeight) * alpha;
+      }
+      if (!reducedMotion) {
+        titleOrbitAngle += dt * TITLE_ORBIT_SPEED;
+      }
+      currentFov = baseFov;
+      lastTargetFov = baseFov;
+      if (camera && Math.abs(camera.fov - baseFov) > 1e-4) {
+        camera.fov = baseFov;
+        camera.updateProjectionMatrix?.();
+      }
+      lastShakeOffset = { x: 0, y: 0 };
+      const terrain = state.planet.terrain;
+      const focusTerrainH = terrain ? sampleTerrainHeight(terrain, focus.pos) : 0;
+      const orbitForward = rotateInTangentPlane(state.viewForward, focus.pos, titleOrbitAngle);
+      const camAnchor = surfacePoint(
+        focus.pos,
+        state.planet.radius,
+        focusTerrainH + currentHeight,
+      );
+      camera.position.set(
+        camAnchor.x - orbitForward.x * currentDist,
+        camAnchor.y - orbitForward.y * currentDist,
+        camAnchor.z - orbitForward.z * currentDist,
+      );
+      const camDir = normalize(camera.position);
+      const camGroundH = terrain ? sampleTerrainHeight(terrain, camDir) : 0;
+      const minCamR = state.planet.radius + camGroundH + 4.0;
+      const camLen = camera.position.length();
+      if (camLen < minCamR) camera.position.multiplyScalar(minCamR / camLen);
+      camera.up.set(focus.pos.x, focus.pos.y, focus.pos.z);
+      const lookAtPt = surfacePoint(focus.pos, state.planet.radius, focusTerrainH + 1.8);
+      camera.lookAt(lookAtPt.x, lookAtPt.y, lookAtPt.z);
+      camera.updateMatrixWorld();
+      const camAltitude = Math.max(2, camera.position.length() - (state.planet.radius + camGroundH));
+      const horizonDist = horizonDistance(camAltitude, state.planet.radius);
+      if (scene?.fog) {
+        scene.fog.near = horizonDist * 0.45;
+        scene.fog.far = horizonDist;
+      }
+      return { focus, camAltitude, horizonDist };
+    }
+
+    cameraMode = 'chase';
     if (state.driving) {
       const diff = signedTangentAngle(state.viewForward, focus.forward, focus.pos);
       state.viewForward = rotateInTangentPlane(
@@ -271,6 +334,8 @@ export function createCameraRig({ camera, scene }) {
 
   function getCameraState() {
     return {
+      mode: cameraMode,
+      titleOrbitAngle,
       dist: currentDist,
       height: currentHeight,
       fov: currentFov,

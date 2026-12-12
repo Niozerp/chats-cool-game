@@ -27,9 +27,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest,woff2}'],
-        // Precache Tier 0 app shell (root html/icons + top-level assets/*.{js,css}),
-        // never kit GLBs or future skyboxes/audio under assets/<kit>/ or asset-index.json.
-        globIgnores: ['assets/*/*', 'assets/*/*/**', 'assets/asset-index.json'],
+        // Precache Tier 0 app shell (root html/icons + top-level assets/*.{js,css,woff2}),
+        // never kit GLBs, og-card.png share art, or asset-index.json.
+        globIgnores: ['assets/*/*', 'assets/*/*/**', 'assets/asset-index.json', 'og-card.png'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {

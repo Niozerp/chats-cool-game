@@ -330,6 +330,7 @@ export function buildRunSummary(stats) {
   ];
   const victory = Boolean(stats?.victory || stats?.causeOfDeath === 'shiftComplete');
   const shiftCompleted = Boolean(stats?.shiftCompleted || victory);
+  const bestHotStreak = Math.max(0, Math.floor(Number(stats?.bestHotStreak) || 0));
   const bossesDefeated = Math.max(0, Math.floor(Number(stats?.bossesDefeated) || 0));
   const overtimeTime = Math.max(0, Number(stats?.overtimeTime) || 0);
   const newlyUnlockedMilestones = Array.isArray(stats?.newlyUnlockedMilestones)
@@ -351,6 +352,7 @@ export function buildRunSummary(stats) {
     causeOfDeath,
     victory,
     shiftCompleted,
+    bestHotStreak,
     bossesDefeated,
     overtimeTime,
     items,

@@ -1,0 +1,545 @@
+/* Orbit Eats Brand Identity, Self-Hosted Typography, Live Title, 4-Tab Settings,
+   Shift Receipt & Accessibility (ticket #131). */
+
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 700;
+  src: url('../assets/fonts/fredoka-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('../assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --oe-navy: #0e1626;
+  --oe-navy-deep: #0f172a;
+  --oe-amber: #fbbf24;
+  --oe-amber-bright: #ffcc22;
+  --oe-coral: #ff5757;
+  --oe-mint: #34d399;
+  --oe-mint-bright: #38e07b;
+  --toy-bg: rgba(14, 22, 38, 0.84);
+  --toy-border: rgba(255, 255, 255, 0.34);
+  --toy-green: var(--oe-mint-bright);
+  --toy-coral: var(--oe-coral);
+  --toy-amber: var(--oe-amber);
+  --font-display: 'Fredoka', system-ui, -apple-system, sans-serif;
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+body {
+  font-family: var(--font-ui);
+  background-color: var(--oe-navy);
+}
+
+.screen h1,
+.screen h2,
+.receipt-brand,
+#run-over-stamp {
+  font-family: var(--font-display);
+}
+
+.screen button,
+#delivery-hud,
+#wallet-hud,
+#health-hud,
+#level-hud,
+#gun-hud,
+#controls-hint,
+#found-car-prompt,
+#found-gun-prompt,
+#dinner-rush-banner,
+#boss-hud,
+#synergy-banner,
+#pause-btn,
+#mute-btn,
+#leave-level,
+#drift,
+#jump,
+#action,
+.settings-row,
+.settings-select,
+.settings-tab {
+  font-family: var(--font-ui);
+}
+
+/* Global tabular-nums on numeric readouts */
+#wallet-hud,
+#freshness-pct,
+#car-health-text,
+#compass-dist,
+#level-hud,
+#level-text,
+#boss-hp-text,
+#perf-hud,
+#debug-line,
+#spend-stars-balance,
+.settings-slider-value,
+#setting-deadzone-value,
+.receipt-rows dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard & Gamepad focus rings across every interactive control */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--oe-amber-bright);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(14, 22, 38, 0.88);
+}
+
+/* ---- Live 3D Planet Title Screen ---- */
+#title-screen {
+  background: radial-gradient(
+    circle at 66% 48%,
+    rgba(14, 22, 38, 0.12) 0%,
+    rgba(14, 22, 38, 0.5) 54%,
+    rgba(15, 23, 42, 0.86) 100%
+  );
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 44px);
+}
+
+.title-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(390px, 92vw);
+  padding: 24px 26px;
+  border-radius: 24px;
+  background: rgba(15, 23, 42, 0.76);
+  border: 2px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.title-brand-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+@keyframes oe-emblem-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+#brand-emblem {
+  width: 96px;
+  height: 96px;
+  filter: drop-shadow(0 8px 18px rgba(14, 22, 38, 0.55));
+  animation: oe-emblem-float 3.8s ease-in-out infinite;
+}
+
+#title-screen h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(36px, 5.5vw, 52px);
+  line-height: 1.02;
+  letter-spacing: 0.01em;
+  color: #fff;
+  text-shadow: 0 4px 0 rgba(14, 22, 38, 0.9), 0 8px 24px rgba(251, 191, 36, 0.35);
+}
+
+#title-screen .subtitle {
+  margin: 0;
+  color: #fef3c7;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.title-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.screen .title-actions button {
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  padding: 12px 20px;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: rgba(15, 23, 42, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.34);
+}
+
+.screen .title-actions button#play {
+  background: linear-gradient(135deg, var(--oe-amber-bright), var(--oe-coral));
+  border-color: rgba(255, 255, 255, 0.85);
+  color: var(--oe-navy);
+  font-weight: 700;
+  font-size: 21px;
+  box-shadow: 0 10px 26px rgba(255, 87, 87, 0.36);
+}
+
+.screen .title-actions button#resume-run {
+  background: linear-gradient(135deg, var(--oe-mint), #10b981);
+  border-color: rgba(255, 255, 255, 0.8);
+  color: var(--oe-navy);
+  font-weight: 700;
+}
+
+.screen .title-actions button#title-install-app {
+  background: rgba(52, 211, 153, 0.2);
+  border-color: rgba(52, 211, 153, 0.7);
+  color: #d1fae5;
+}
+
+.screen .title-actions button[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  #title-screen {
+    align-items: center;
+  }
+}
+
+@media (max-height: 480px) {
+  #title-screen {
+    padding: 10px 18px;
+  }
+  .title-shell {
+    padding: 14px 18px;
+    gap: 8px;
+    width: min(360px, 88vw);
+  }
+  .title-brand-lockup {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+  }
+  #brand-emblem {
+    width: 56px;
+    height: 56px;
+  }
+  #title-screen h1 {
+    font-size: 32px;
+  }
+  #title-screen .subtitle {
+    font-size: 14px;
+  }
+  .title-actions {
+    gap: 6px;
+  }
+  .screen .title-actions button {
+    min-height: 48px;
+    padding: 8px 16px;
+    font-size: 16px;
+  }
+}
+
+/* ---- 4-Tab Settings Modal (mobile-landscape friendly) ---- */
+#settings-screen {
+  height: 100dvh;
+  padding: 14px 16px;
+  gap: 10px;
+  justify-content: center;
+  background: radial-gradient(circle at top, rgba(15, 23, 42, 0.9), rgba(14, 22, 38, 0.96));
+}
+
+.settings-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(560px, 95vw);
+  max-height: calc(100dvh - 28px);
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid rgba(251, 191, 36, 0.42);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-header h2 {
+  margin: 0;
+  font-size: 24px;
+  color: var(--oe-amber);
+}
+
+.settings-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.screen button.settings-tab {
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 800;
+  background: rgba(14, 22, 38, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  color: #cbd5e1;
+  box-shadow: none;
+}
+
+.screen button.settings-tab.is-active {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.3), rgba(52, 211, 153, 0.24));
+  border-color: var(--oe-amber);
+  color: #fff;
+}
+
+.settings-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(100dvh - 210px);
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-panel[hidden] {
+  display: none;
+}
+
+.settings-hints-slot[hidden] {
+  display: none;
+}
+
+.settings-footer {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.screen .settings-footer button#settings-close {
+  min-width: 180px;
+  min-height: 48px;
+  padding: 10px 24px;
+  font-size: 16px;
+}
+
+@media (max-height: 460px) {
+  #settings-screen {
+    padding: 8px 12px;
+  }
+  .settings-shell {
+    padding: 10px 14px;
+    gap: 8px;
+    max-height: calc(100dvh - 16px);
+  }
+  .settings-header h2 {
+    font-size: 20px;
+  }
+  .settings-panel-body {
+    max-height: calc(100dvh - 168px);
+  }
+}
+
+/* ---- Shift Receipt Run Over Card ---- */
+#run-over-screen {
+  background: radial-gradient(circle at top, rgba(15, 23, 42, 0.88), rgba(14, 22, 38, 0.96));
+  padding: 16px;
+}
+
+#shift-receipt {
+  width: min(460px, 94vw);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(14, 22, 38, 0.98));
+  border: 2px solid rgba(251, 191, 36, 0.52);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5);
+}
+
+#shift-receipt[data-status="victory"] {
+  border-color: var(--oe-mint);
+}
+
+#shift-receipt[data-status="overtime"] {
+  border-color: var(--oe-amber);
+}
+
+.receipt-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 2px dashed rgba(255, 255, 255, 0.24);
+  text-align: center;
+}
+
+.receipt-brand {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--oe-amber);
+}
+
+#run-over-stamp {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: rgba(255, 87, 87, 0.22);
+  border: 2px solid var(--oe-coral);
+  color: #fecaca;
+}
+
+#run-over-stamp[data-status="victory"] {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: var(--oe-mint);
+  color: #bbf7d0;
+}
+
+#run-over-stamp[data-status="overtime"] {
+  background: rgba(251, 191, 36, 0.24);
+  border-color: var(--oe-amber);
+  color: #fef3c7;
+}
+
+#run-over-screen h1 {
+  font-size: clamp(26px, 4.8vw, 36px);
+  margin: 2px 0 0;
+}
+
+#run-over-list.receipt-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  max-width: none;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#run-over-list.receipt-rows .receipt-row {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 2px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.18);
+}
+
+#run-over-list.receipt-rows .receipt-row:last-child {
+  border-bottom: 0;
+}
+
+#run-over-list.receipt-rows dt {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: #cbd5e1;
+}
+
+#run-over-list.receipt-rows dd {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+  text-align: right;
+}
+
+#run-over-list.receipt-rows .receipt-row.is-mint dd {
+  color: var(--oe-mint-bright);
+}
+
+#run-over-list.receipt-rows .receipt-row.is-amber dd {
+  color: var(--oe-amber-bright);
+}
+
+.receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 2px dashed rgba(255, 255, 255, 0.24);
+}
+
+.screen .receipt-actions button {
+  flex: 1 1 120px;
+  min-width: 120px;
+  min-height: 48px;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+
+.screen .receipt-actions button#drive-again {
+  background: linear-gradient(135deg, var(--oe-amber-bright), var(--oe-coral));
+  border-color: rgba(255, 255, 255, 0.8);
+  color: var(--oe-navy);
+}
+
+/* ---- Reduced Motion Overrides ---- */
+body[data-reduced-motion="true"] #brand-emblem,
+body[data-reduced-motion="true"] #heart-vignette::before,
+body[data-reduced-motion="true"] #health-hud,
+body[data-reduced-motion="true"] #health-hud #hearts-row .heart.filled {
+  animation: none !important;
+}
+
+body[data-reduced-motion="true"] .screen button:hover:not(:disabled) {
+  transform: none;
+}
+
+body[data-reduced-motion="true"] * {
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #brand-emblem {
+    animation: none;
+  }
+  .screen button:hover:not(:disabled) {
+    transform: none;
+  }
+}

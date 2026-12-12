@@ -126,11 +126,29 @@ export function normalizeSettings(raw) {
 }
 
 /**
- * Load all persisted Settings from `orbit_eats_settings_v2` with safe defaults.
- * @param {Storage | null} [storage]
+ * Detect the user's OS/browser prefers-reduced-motion preference safely.
+ * @param {Window & typeof globalThis | { matchMedia?: Function } | null} [win]
+ * @returns {boolean}
  */
-export function loadSettings(storage = globalThis.localStorage) {
+export function detectSystemReducedMotion(win = globalThis) {
+  try {
+    return Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Load all persisted Settings from `orbit_eats_settings_v2` with safe defaults.
+ * When `reducedMotion` is not explicitly saved in storage, auto-defaults from
+ * `prefers-reduced-motion: reduce`.
+ * @param {Storage | null} [storage]
+ * @param {{ win?: any }} [opts]
+ */
+export function loadSettings(storage = globalThis.localStorage, opts = {}) {
   const base = createDefaultSettings();
+  const sysReduced = detectSystemReducedMotion(opts?.win ?? globalThis);
+  base.reducedMotion = sysReduced;
   try {
     const raw = storage?.getItem?.(SETTINGS_STORAGE_KEY);
     if (!raw) return base;
@@ -139,7 +157,11 @@ export function loadSettings(storage = globalThis.localStorage) {
     if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== SETTINGS_SCHEMA_VERSION) {
       return base;
     }
-    return normalizeSettings(parsed);
+    const normalized = normalizeSettings(parsed);
+    if (typeof parsed.reducedMotion !== 'boolean') {
+      normalized.reducedMotion = sysReduced;
+    }
+    return normalized;
   } catch {
     return base;
   }
@@ -194,6 +216,19 @@ export function setCameraShakeEnabled(settings, enabled, storage = globalThis.lo
   const next = Boolean(enabled);
   mergeAndSaveSetting(settings, { cameraShake: next }, storage);
   return settings.cameraShake;
+}
+
+/**
+ * Toggle Reduced Motion setting and persist.
+ * @param {{ reducedMotion: boolean }} settings
+ * @param {boolean} enabled
+ * @param {Storage | null} [storage]
+ * @returns {boolean}
+ */
+export function setReducedMotionEnabled(settings, enabled, storage = globalThis.localStorage) {
+  const next = Boolean(enabled);
+  mergeAndSaveSetting(settings, { reducedMotion: next }, storage);
+  return settings.reducedMotion;
 }
 
 /**

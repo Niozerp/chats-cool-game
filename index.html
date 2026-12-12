@@ -6,6 +6,17 @@
   <title>Orbit Eats</title>
   <meta name="description" content="Hot food. Small planet. Too many zombies. Arcade planet delivery roguelite." />
   <meta name="theme-color" content="#0e1626" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Orbit Eats" />
+  <meta property="og:description" content="Hot food. Small planet. Too many zombies. Arcade planet delivery roguelite." />
+  <meta property="og:image" content="https://niozerp.github.io/chats-cool-game/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Orbit Eats — Hot food. Small planet. Too many zombies." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Orbit Eats" />
+  <meta name="twitter:description" content="Hot food. Small planet. Too many zombies." />
+  <meta name="twitter:image" content="https://niozerp.github.io/chats-cool-game/og-card.png" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
   <style>
@@ -121,7 +132,7 @@
       background: rgba(255, 138, 36, 0.48);
       border: 3px solid rgba(255, 255, 255, 0.68);
       color: #fff;
-      font: 800 13px system-ui, sans-serif;
+      font: 800 14px system-ui, sans-serif;
       display: none;
       touch-action: none;
       user-select: none;
@@ -135,7 +146,7 @@
     /* Keep stick + DRIFT inside the left half on narrow portrait phones. */
     @media (max-width: 520px) {
       #stick { left: 12px; bottom: 20px; width: 104px; height: 104px; }
-      #drift { left: 122px; bottom: 24px; width: 56px; height: 56px; font-size: 11px; }
+      #drift { left: 122px; bottom: 24px; width: 58px; height: 58px; font-size: 14px; }
     }
     /* Touch Controls Size: Large scaling (ticket #129; >= 48px hit targets in all sizes). */
     body[data-touch-size="large"] #stick,
@@ -175,7 +186,7 @@
     }
     @media (max-width: 520px) {
       body[data-touch-size="large"] #stick { left: 12px; bottom: 18px; width: 124px; height: 124px; }
-      body[data-touch-size="large"] #drift { left: 142px; bottom: 22px; width: 70px; height: 70px; font-size: 13px; }
+      body[data-touch-size="large"] #drift { left: 142px; bottom: 22px; width: 70px; height: 70px; font-size: 14px; }
     }
     /* Jump button: left of fire */
     #jump {
@@ -222,7 +233,7 @@
       border-radius: 999px;
       background: rgba(0, 0, 0, 0.42);
       color: rgba(255, 255, 255, 0.85);
-      font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
       pointer-events: none;
       user-select: none;
@@ -258,13 +269,13 @@
       text-overflow: ellipsis;
     }
     #delivery-phase {
-      padding: 3px 9px;
+      padding: 3px 10px;
       border-radius: 999px;
-      font: 800 11px system-ui, sans-serif;
-      letter-spacing: 0.06em;
+      font: 800 14px system-ui, sans-serif;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
-      background: #f59e0b;
-      color: #111827;
+      background: #fbbf24;
+      color: #0e1626;
       flex-shrink: 0;
     }
     #delivery-hud[data-phase="dropoff"] #delivery-phase {
@@ -283,9 +294,9 @@
     #delivery-badges[hidden] { display: none; }
     #delivery-modifier-badge,
     #hot-streak-pill {
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
-      font: 800 11px system-ui, sans-serif;
+      font: 800 14px system-ui, sans-serif;
       letter-spacing: 0.05em;
       text-transform: uppercase;
       white-space: nowrap;
@@ -319,10 +330,10 @@
       display: flex;
     }
     #freshness-label {
-      font: 800 10px system-ui, sans-serif;
-      letter-spacing: 0.06em;
+      font: 800 14px system-ui, sans-serif;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: rgba(255, 255, 255, 0.8);
+      color: rgba(255, 255, 255, 0.88);
       flex-shrink: 0;
     }
     #freshness-track {
@@ -340,10 +351,10 @@
       background: var(--toy-green);
       transition: width 0.1s linear, background-color 0.2s ease;
     }
-    #freshness-fill[data-level="mid"] { background: #f59e0b; }
+    #freshness-fill[data-level="mid"] { background: #fbbf24; }
     #freshness-fill[data-level="low"] { background: var(--toy-coral); }
     #freshness-pct {
-      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 700 14px ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
       min-width: 34px;
       text-align: right;
@@ -477,10 +488,10 @@
       display: flex;
     }
     #car-health-label {
-      font: 800 11px system-ui, sans-serif;
-      letter-spacing: 0.06em;
+      font: 800 14px system-ui, sans-serif;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: rgba(255, 255, 255, 0.8);
+      color: rgba(255, 255, 255, 0.88);
     }
     #car-health-track {
       width: 92px;
@@ -496,10 +507,10 @@
       background: var(--toy-green);
       transition: width 0.08s linear, background-color 0.2s ease;
     }
-    #car-health-fill[data-level="mid"] { background: #f59e0b; }
+    #car-health-fill[data-level="mid"] { background: #fbbf24; }
     #car-health-fill[data-level="low"] { background: var(--toy-coral); }
     #car-health-text {
-      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 700 14px ui-monospace, SFMono-Regular, Menlo, monospace;
       min-width: 58px;
       text-align: right;
     }
@@ -536,12 +547,12 @@
       color: #06b6d4;
     }
     #compass-dist {
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
       background: var(--toy-bg);
       border: 1.5px solid var(--toy-border);
       color: #fff;
-      font: 800 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 800 14px ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -581,9 +592,9 @@
       transform: translateX(-50%);
       padding: 6px 14px;
       border-radius: 999px;
-      background: rgba(0, 0, 0, 0.42);
-      color: rgba(255, 255, 255, 0.85);
-      font: 600 12px system-ui, sans-serif;
+      background: rgba(14, 22, 38, 0.72);
+      color: rgba(255, 255, 255, 0.9);
+      font: 600 14px system-ui, sans-serif;
       pointer-events: none;
       user-select: none;
     }
@@ -688,7 +699,7 @@
     #level-hud {
       position: fixed;
       left: 50%;
-      bottom: 44px;
+      bottom: 50px;
       transform: translateX(-50%);
       display: flex;
       align-items: center;
@@ -698,7 +709,7 @@
       background: var(--toy-bg);
       border: 2px solid var(--toy-border);
       color: #fff;
-      font: 800 13px system-ui, sans-serif;
+      font: 800 14px system-ui, sans-serif;
       font-variant-numeric: tabular-nums;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
       pointer-events: none;
@@ -728,8 +739,8 @@
       transition: width 0.12s ease;
     }
     #level-text {
-      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: rgba(255, 255, 255, 0.88);
+      font: 700 14px ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: rgba(255, 255, 255, 0.9);
       white-space: nowrap;
     }
     /* Equipped Gun HUD readout (ticket #52). */
@@ -745,7 +756,7 @@
       background: var(--toy-bg);
       border: 2px solid var(--toy-border);
       color: #fff;
-      font: 800 13px system-ui, sans-serif;
+      font: 800 14px system-ui, sans-serif;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
       pointer-events: none;
       user-select: none;
@@ -1356,8 +1367,8 @@
     }
     .settings-row .controls-options button {
       min-height: 48px;
-      padding: 6px 10px;
-      font-size: 13px;
+      padding: 6px 12px;
+      font-size: 14px;
     }
     .settings-range-wrap {
       display: flex;
@@ -1434,11 +1445,11 @@
       gap: 6px;
     }
     .screen button.keybind-slot-btn {
-      min-width: 68px;
-      min-height: 38px;
-      padding: 4px 8px;
+      min-width: 72px;
+      min-height: 48px;
+      padding: 6px 10px;
       border-radius: 10px;
-      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 700 14px ui-monospace, SFMono-Regular, Menlo, monospace;
       background: rgba(15, 23, 42, 0.85);
       border: 1px solid rgba(255, 255, 255, 0.35);
       color: #f8fafc;
@@ -1449,9 +1460,10 @@
       color: #fef3c7;
     }
     .screen button.keybind-reset-btn {
-      min-height: 36px;
-      padding: 4px 10px;
-      font: 700 12px system-ui, sans-serif;
+      min-width: 124px;
+      min-height: 48px;
+      padding: 6px 12px;
+      font: 700 14px system-ui, sans-serif;
     }
     #keybind-notice {
       padding: 8px 10px;
@@ -1509,14 +1521,14 @@
     }
     #perf-hud {
       position: fixed;
-      top: 112px;
+      top: 116px;
       left: 24px;
       padding: 6px 10px;
       border-radius: 10px;
-      background: rgba(14, 22, 38, 0.82);
+      background: rgba(14, 22, 38, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.28);
       color: #e2e8f0;
-      font: 600 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 600 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
       white-space: pre-line;
       pointer-events: none;
@@ -1620,7 +1632,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font: 800 12px/1.2 system-ui, sans-serif;
+      font: 800 14px/1.2 system-ui, sans-serif;
       letter-spacing: 0.05em;
       margin-bottom: 4px;
     }
@@ -1687,7 +1699,7 @@
       color: #fde047;
     }
     #synergy-banner-desc {
-      font: 600 12px/1.3 system-ui, sans-serif;
+      font: 600 14px/1.3 system-ui, sans-serif;
       color: #f8fafc;
     }
     #found-car-prompt {
@@ -1758,12 +1770,12 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 8px 14px;
+      padding: 8px 16px;
       border-radius: 999px;
       background: rgba(14, 22, 38, 0.94);
       border: 2px solid rgba(56, 224, 123, 0.65);
       color: #f8fafc;
-      font: 700 13px system-ui, sans-serif;
+      font: 700 14px system-ui, sans-serif;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
       z-index: 45;
     }
@@ -1771,13 +1783,15 @@
     #pwa-reload-btn {
       border: 0;
       border-radius: 999px;
-      padding: 6px 14px;
+      min-height: 48px;
+      padding: 8px 16px;
       background: var(--toy-green);
       color: #0e1626;
-      font: 800 13px system-ui, sans-serif;
+      font: 800 14px system-ui, sans-serif;
       cursor: pointer;
     }
   </style>
+  <link rel="stylesheet" href="/src/ui/brand.css" />
 </head>
 <body>
   <div id="heart-vignette" aria-hidden="true"></div>
@@ -1829,21 +1843,44 @@
   <button id="pause-btn" type="button" aria-label="Pause" title="Pause">⏸</button>
   <button id="mute-btn" title="Toggle sound">🔊</button>
   <div id="title-screen" class="screen">
-    <h1>Orbit Eats</h1>
-    <p class="subtitle">Hot food. Small planet. Too many zombies.</p>
-    <div class="run-over-actions">
-      <button id="resume-run" hidden>Resume Run</button>
-      <button id="play">Play</button>
-      <button id="title-spend-stars" type="button">Spend Stars</button>
-      <button id="title-settings" type="button">Settings</button>
-    </div>
-    <div class="controls-picker" role="group" aria-label="Controls">
-      <span class="controls-label">Controls</span>
-      <div class="controls-options">
-        <button type="button" data-controls-mode="auto">Auto</button>
-        <button type="button" data-controls-mode="touch">Touch</button>
-        <button type="button" data-controls-mode="desktop">Desktop</button>
-        <button type="button" data-controls-mode="gamepad">Gamepad</button>
+    <div class="title-shell">
+      <div class="title-brand-lockup">
+        <svg id="brand-emblem" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="oe-planet-grad" x1="24" y1="20" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38e07b" />
+              <stop offset="55%" stop-color="#10b981" />
+              <stop offset="100%" stop-color="#0f766e" />
+            </linearGradient>
+            <linearGradient id="oe-ring-grad" x1="12" y1="74" x2="108" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffcc22" />
+              <stop offset="60%" stop-color="#fbbf24" />
+              <stop offset="100%" stop-color="#ff5757" />
+            </linearGradient>
+          </defs>
+          <circle cx="60" cy="60" r="34" fill="url(#oe-planet-grad)" stroke="#0e1626" stroke-width="4" />
+          <path d="M36 52 Q52 40 72 48 Q84 53 91 46" stroke="rgba(255,255,255,0.28)" stroke-width="5" stroke-linecap="round" />
+          <circle cx="48" cy="68" r="6" fill="rgba(14,22,38,0.22)" />
+          <circle cx="72" cy="73" r="4.5" fill="rgba(14,22,38,0.2)" />
+          <ellipse cx="60" cy="61" rx="50" ry="16" transform="rotate(-18 60 61)" stroke="url(#oe-ring-grad)" stroke-width="7" stroke-linecap="round" />
+          <g transform="translate(89 35) rotate(-18)">
+            <rect x="-11" y="-6" width="22" height="12" rx="4" fill="#ff5757" stroke="#0e1626" stroke-width="2.5" />
+            <rect x="-6" y="-10" width="12" height="5" rx="2" fill="#ffcc22" stroke="#0e1626" stroke-width="2" />
+            <circle cx="-6" cy="6" r="3" fill="#0e1626" />
+            <circle cx="6" cy="6" r="3" fill="#0e1626" />
+          </g>
+          <circle cx="22" cy="32" r="3.5" fill="#ffcc22" />
+          <circle cx="98" cy="88" r="3" fill="#34d399" />
+        </svg>
+        <h1>Orbit Eats</h1>
+        <p class="subtitle">Hot food. Small planet. Too many zombies.</p>
+      </div>
+      <div class="title-actions">
+        <button id="resume-run" type="button" hidden>Resume Run</button>
+        <button id="play" type="button">Play</button>
+        <button id="title-spend-stars" type="button">Spend Stars</button>
+        <button id="title-settings" type="button">Settings</button>
+        <button id="title-install-app" type="button" hidden>Install App</button>
       </div>
     </div>
   </div>
@@ -1858,131 +1895,156 @@
     </div>
   </div>
   <div id="settings-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <h2 id="settings-title">Settings</h2>
-    <div class="settings-list">
-      <div class="settings-row">
-        <span>Controls</span>
-        <div class="controls-options" role="group" aria-label="Controls">
-          <button type="button" data-controls-mode="auto">Auto</button>
-          <button type="button" data-controls-mode="touch">Touch</button>
-          <button type="button" data-controls-mode="desktop">Desktop</button>
-          <button type="button" data-controls-mode="gamepad">Gamepad</button>
+    <div class="settings-shell">
+      <div class="settings-header">
+        <h2 id="settings-title">Settings</h2>
+      </div>
+      <div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button id="settings-tab-audio" class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-audio" data-settings-tab="audio">Audio</button>
+        <button id="settings-tab-graphics" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-graphics" data-settings-tab="graphics">Graphics</button>
+        <button id="settings-tab-controls" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-controls" data-settings-tab="controls">Controls</button>
+        <button id="settings-tab-data" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-data" data-settings-tab="data">Data</button>
+      </div>
+      <div class="settings-panel-body">
+        <div id="settings-panel-audio" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-audio">
+          <div class="settings-row">
+            <span>Sound</span>
+            <button id="setting-sound" type="button" class="settings-toggle" aria-pressed="true">On</button>
+          </div>
+          <div class="settings-row">
+            <label for="setting-master-volume">Master volume</label>
+            <div class="settings-slider-wrap">
+              <input id="setting-master-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Master volume" />
+              <span id="setting-master-volume-value" class="settings-slider-value">100%</span>
+            </div>
+          </div>
+          <div class="settings-row">
+            <label for="setting-sfx-volume">SFX volume</label>
+            <div class="settings-slider-wrap">
+              <input id="setting-sfx-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="100" aria-label="SFX volume" />
+              <span id="setting-sfx-volume-value" class="settings-slider-value">100%</span>
+            </div>
+          </div>
+          <div class="settings-row">
+            <label for="setting-music-volume">Music volume</label>
+            <div class="settings-slider-wrap">
+              <input id="setting-music-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="70" aria-label="Music volume" />
+              <span id="setting-music-volume-value" class="settings-slider-value">70%</span>
+            </div>
+          </div>
+        </div>
+        <div id="settings-panel-graphics" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-graphics" hidden>
+          <div class="settings-row">
+            <label for="setting-graphics-quality">Graphics quality</label>
+            <select id="setting-graphics-quality" class="settings-select" aria-label="Graphics quality">
+              <option value="auto">Auto</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <span>Camera shake</span>
+            <button id="setting-shake" type="button" class="settings-toggle" aria-pressed="true">On</button>
+          </div>
+          <div class="settings-row">
+            <span>Reduced Motion</span>
+            <button id="setting-reduced-motion" type="button" class="settings-toggle" aria-pressed="false">Off</button>
+          </div>
+          <div class="settings-row">
+            <span>Performance HUD</span>
+            <button id="setting-perf-hud" type="button" class="settings-toggle" aria-pressed="false">Off</button>
+          </div>
+        </div>
+        <div id="settings-panel-controls" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-controls" hidden>
+          <div class="settings-row">
+            <span>Controls</span>
+            <div class="controls-options" role="group" aria-label="Controls">
+              <button type="button" data-controls-mode="auto">Auto</button>
+              <button type="button" data-controls-mode="touch">Touch</button>
+              <button type="button" data-controls-mode="desktop">Desktop</button>
+              <button type="button" data-controls-mode="gamepad">Gamepad</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <label for="setting-deadzone">Gamepad Deadzone</label>
+            <div class="settings-range-wrap">
+              <input id="setting-deadzone" type="range" min="10" max="35" step="1" value="15" aria-label="Gamepad Deadzone" />
+              <span id="setting-deadzone-value">15%</span>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span>Touch Controls Size</span>
+            <div class="controls-options" role="group" aria-label="Touch Controls Size">
+              <button type="button" data-touch-size="medium" aria-pressed="true">Normal</button>
+              <button type="button" data-touch-size="large" aria-pressed="false">Large</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span>Aim Assist</span>
+            <button id="setting-aim-assist" type="button" class="settings-toggle" aria-pressed="true">On</button>
+          </div>
+          <div class="settings-row">
+            <span>Vibration / Rumble</span>
+            <button id="setting-rumble" type="button" class="settings-toggle" aria-pressed="true">On</button>
+          </div>
+          <div id="settings-hints-slot" class="settings-hints-slot" hidden></div>
+          <div id="gamepad-status-notice" hidden role="status" aria-live="polite"></div>
+          <div id="keybindings-section" class="keybindings-section" role="group" aria-label="Desktop Keybindings">
+            <div class="keybindings-header">
+              <span>Desktop Keybindings</span>
+              <button id="setting-reset-keys" type="button" class="keybind-reset-btn">Reset Defaults</button>
+            </div>
+            <p class="keybindings-note">Mouse aims automatically. Escape always pauses or cancels.</p>
+            <div id="keybindings-list" class="keybindings-list"></div>
+            <div id="keybind-notice" hidden role="status" aria-live="polite"></div>
+          </div>
+        </div>
+        <div id="settings-panel-data" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-data" hidden>
+          <div class="settings-row">
+            <span>Save data</span>
+            <div class="settings-data-actions">
+              <button id="setting-export-save" type="button" class="settings-toggle">Export</button>
+              <button id="setting-import-save" type="button" class="settings-toggle">Import</button>
+            </div>
+          </div>
+          <div id="import-panel" hidden>
+            <div class="import-panel-row">
+              <button id="setting-import-file-btn" type="button">Choose JSON File</button>
+              <input id="setting-import-file" type="file" accept=".json,application/json" hidden />
+            </div>
+            <textarea id="setting-import-text" rows="3" placeholder="Or paste exported Orbit Eats save JSON…"></textarea>
+            <div class="reset-confirm-actions">
+              <button id="setting-import-panel-close" type="button">Close</button>
+              <button id="setting-import-stage" type="button">Validate JSON</button>
+            </div>
+          </div>
+          <div id="import-confirm-row" hidden>
+            <span id="import-confirm-text"></span>
+            <div class="reset-confirm-actions">
+              <button id="setting-import-cancel" type="button">Cancel</button>
+              <button id="setting-import-confirm" type="button" class="confirm-import-btn">Confirm Import</button>
+            </div>
+          </div>
+          <div id="save-data-status" hidden role="status" aria-live="polite"></div>
+          <div class="settings-row">
+            <span>Reset progress</span>
+            <button id="setting-reset" type="button" class="settings-toggle danger-btn">Reset</button>
+          </div>
+          <div id="reset-confirm-row" hidden>
+            <span>Clear Stars, Passive Upgrades, career totals, and checkpoint?</span>
+            <div class="reset-confirm-actions">
+              <button id="setting-reset-cancel" type="button">Cancel</button>
+              <button id="setting-reset-confirm" type="button" class="danger-btn">Confirm Reset</button>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="settings-row">
-        <label for="setting-deadzone">Gamepad Deadzone</label>
-        <div class="settings-range-wrap">
-          <input id="setting-deadzone" type="range" min="10" max="35" step="1" value="15" aria-label="Gamepad Deadzone" />
-          <span id="setting-deadzone-value">15%</span>
-        </div>
-      </div>
-      <div class="settings-row">
-        <span>Touch Controls Size</span>
-        <div class="controls-options" role="group" aria-label="Touch Controls Size">
-          <button type="button" data-touch-size="medium" aria-pressed="true">Normal</button>
-          <button type="button" data-touch-size="large" aria-pressed="false">Large</button>
-        </div>
-      </div>
-      <div class="settings-row">
-        <span>Aim Assist</span>
-        <button id="setting-aim-assist" type="button" class="settings-toggle" aria-pressed="true">On</button>
-      </div>
-      <div class="settings-row">
-        <span>Vibration / Rumble</span>
-        <button id="setting-rumble" type="button" class="settings-toggle" aria-pressed="true">On</button>
-      </div>
-      <div id="gamepad-status-notice" hidden role="status" aria-live="polite"></div>
-      <div id="keybindings-section" class="keybindings-section" role="group" aria-label="Desktop Keybindings">
-        <div class="keybindings-header">
-          <span>Desktop Keybindings</span>
-          <button id="setting-reset-keys" type="button" class="keybind-reset-btn">Reset Defaults</button>
-        </div>
-        <p class="keybindings-note">Mouse aims automatically. Escape always pauses or cancels.</p>
-        <div id="keybindings-list" class="keybindings-list"></div>
-        <div id="keybind-notice" hidden role="status" aria-live="polite"></div>
-      </div>
-      <div class="settings-row">
-        <span>Sound</span>
-        <button id="setting-sound" type="button" class="settings-toggle" aria-pressed="true">On</button>
-      </div>
-      <div class="settings-row">
-        <label for="setting-master-volume">Master volume</label>
-        <div class="settings-slider-wrap">
-          <input id="setting-master-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Master volume" />
-          <span id="setting-master-volume-value" class="settings-slider-value">100%</span>
-        </div>
-      </div>
-      <div class="settings-row">
-        <label for="setting-sfx-volume">SFX volume</label>
-        <div class="settings-slider-wrap">
-          <input id="setting-sfx-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="100" aria-label="SFX volume" />
-          <span id="setting-sfx-volume-value" class="settings-slider-value">100%</span>
-        </div>
-      </div>
-      <div class="settings-row">
-        <label for="setting-music-volume">Music volume</label>
-        <div class="settings-slider-wrap">
-          <input id="setting-music-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="70" aria-label="Music volume" />
-          <span id="setting-music-volume-value" class="settings-slider-value">70%</span>
-        </div>
-      </div>
-      <div class="settings-row">
-        <span>Camera shake</span>
-        <button id="setting-shake" type="button" class="settings-toggle" aria-pressed="true">On</button>
-      </div>
-      <div class="settings-row">
-        <label for="setting-graphics-quality">Graphics quality</label>
-        <select id="setting-graphics-quality" class="settings-select" aria-label="Graphics quality">
-          <option value="auto">Auto</option>
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="ultra">Ultra</option>
-        </select>
-      </div>
-      <div class="settings-row">
-        <span>Performance HUD</span>
-        <button id="setting-perf-hud" type="button" class="settings-toggle" aria-pressed="false">Off</button>
-      </div>
-      <div class="settings-row">
-        <span>Save data</span>
-        <div class="settings-data-actions">
-          <button id="setting-export-save" type="button" class="settings-toggle">Export</button>
-          <button id="setting-import-save" type="button" class="settings-toggle">Import</button>
-        </div>
-      </div>
-      <div id="import-panel" hidden>
-        <div class="import-panel-row">
-          <button id="setting-import-file-btn" type="button">Choose JSON File</button>
-          <input id="setting-import-file" type="file" accept=".json,application/json" hidden />
-        </div>
-        <textarea id="setting-import-text" rows="3" placeholder="Or paste exported Orbit Eats save JSON…"></textarea>
-        <div class="reset-confirm-actions">
-          <button id="setting-import-panel-close" type="button">Close</button>
-          <button id="setting-import-stage" type="button">Validate JSON</button>
-        </div>
-      </div>
-      <div id="import-confirm-row" hidden>
-        <span id="import-confirm-text"></span>
-        <div class="reset-confirm-actions">
-          <button id="setting-import-cancel" type="button">Cancel</button>
-          <button id="setting-import-confirm" type="button" class="confirm-import-btn">Confirm Import</button>
-        </div>
-      </div>
-      <div id="save-data-status" hidden role="status" aria-live="polite"></div>
-      <div class="settings-row">
-        <span>Reset progress</span>
-        <button id="setting-reset" type="button" class="settings-toggle danger-btn">Reset</button>
-      </div>
-      <div id="reset-confirm-row" hidden>
-        <span>Clear Stars, Passive Upgrades, career totals, and checkpoint?</span>
-        <div class="reset-confirm-actions">
-          <button id="setting-reset-cancel" type="button">Cancel</button>
-          <button id="setting-reset-confirm" type="button" class="danger-btn">Confirm Reset</button>
-        </div>
+      <div class="settings-footer">
+        <button id="settings-close" type="button">Back</button>
       </div>
     </div>
-    <button id="settings-close" type="button">Back</button>
   </div>
   <div id="perk-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="perk-title">
     <h2 id="perk-title">Driver Level 2</h2>
@@ -2009,14 +2071,21 @@
       <button id="shift-enter-overtime" type="button" class="overtime-btn">Enter Overtime</button>
     </div>
   </div>
-  <div id="run-over-screen" class="screen" hidden>
-    <h1 id="run-over-title">Run Over</h1>
-    <dl id="run-over-list" class="run-over-list"></dl>
-    <div id="run-over-milestones" class="run-over-milestones" hidden aria-live="polite"></div>
-    <div class="run-over-actions">
-      <button id="spend-stars" type="button">Spend Stars</button>
-      <button id="drive-again" type="button">Drive Again</button>
-    </div>
+  <div id="run-over-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="run-over-title">
+    <section id="shift-receipt" class="shift-receipt" data-status="ended">
+      <header class="receipt-header">
+        <span class="receipt-brand">ORBIT EATS · SHIFT RECEIPT</span>
+        <div id="run-over-stamp" data-status="ended">RUN ENDED</div>
+        <h1 id="run-over-title">Run Over</h1>
+      </header>
+      <dl id="run-over-list" class="run-over-list receipt-rows"></dl>
+      <div id="run-over-milestones" class="run-over-milestones" hidden aria-live="polite"></div>
+      <div class="run-over-actions receipt-actions">
+        <button id="drive-again" type="button">Play Again</button>
+        <button id="spend-stars" type="button">Spend Stars</button>
+        <button id="run-over-title-btn" type="button">Title</button>
+      </div>
+    </section>
   </div>
   <div id="spend-stars-screen" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="spend-stars-title">
     <h2 id="spend-stars-title">Spend Stars</h2>

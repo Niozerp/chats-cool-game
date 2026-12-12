@@ -319,6 +319,7 @@ export function createSimulation({
     const milestoneRes = evaluateAndClaimMilestones(state.metaState, storage);
     state.lastRunSummary = buildRunSummary({
       deliveriesCompleted: delivered,
+      bestHotStreak: state.deliveryState?.bestHotStreak ?? 0,
       distanceDriven: state.runDistanceDriven,
       zombiesDestroyed: state.zombieSwarm?.killedCount ?? 0,
       cashEarned: state.runCashEarned,
