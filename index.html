@@ -234,6 +234,42 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    #delivery-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    #delivery-badges[hidden] { display: none; }
+    #delivery-modifier-badge,
+    #hot-streak-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font: 800 11px system-ui, sans-serif;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    #delivery-modifier-badge[hidden],
+    #hot-streak-pill[hidden] {
+      display: none;
+    }
+    #delivery-modifier-badge[data-modifier="hot"] {
+      background: #ff6b4a;
+      color: #fff;
+    }
+    #delivery-modifier-badge[data-modifier="crowded"] {
+      background: #a855f7;
+      color: #fff;
+    }
+    #delivery-modifier-badge[data-modifier="double"] {
+      background: #06b6d4;
+      color: #0e1626;
+    }
+    #hot-streak-pill {
+      background: linear-gradient(90deg, #f59e0b, #fb7185);
+      color: #111827;
+    }
     #freshness-wrap {
       display: none;
       align-items: center;
@@ -389,6 +425,15 @@
     }
     #compass-hud[data-phase="dropoff"] #compass-arrow {
       color: var(--toy-green);
+    }
+    #compass-hud[data-phase="dropoff"][data-modifier="hot"] #compass-arrow {
+      color: #ff6b4a;
+    }
+    #compass-hud[data-phase="dropoff"][data-modifier="crowded"] #compass-arrow {
+      color: #a855f7;
+    }
+    #compass-hud[data-phase="dropoff"][data-modifier="double"] #compass-arrow {
+      color: #06b6d4;
     }
     #compass-dist {
       padding: 2px 8px;
@@ -1010,8 +1055,9 @@
   <button id="jump">JUMP</button>
   <button id="action"></button>
   <div id="debug-line"></div>
-  <div id="delivery-hud" data-phase="pickup">
+  <div id="delivery-hud" data-phase="pickup" data-modifier="plain">
     <div id="delivery-row"><span id="delivery-phase">PICK UP</span><span id="delivery-text"></span></div>
+    <div id="delivery-badges" hidden><span id="delivery-modifier-badge" hidden></span><span id="hot-streak-pill" hidden></span></div>
     <div id="freshness-wrap"><span id="freshness-label">Fresh</span><div id="freshness-track"><div id="freshness-fill" data-level="high"></div></div><span id="freshness-pct">100%</span></div>
   </div>
   <div id="wallet-hud"><span id="cash-readout">$0</span><span id="stars-readout">★ 0</span></div>

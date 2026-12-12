@@ -9,6 +9,8 @@ import { serializeFoundGunOverrides, sanitizeFoundGunOverrides } from './foundGu
 import {
   PICKUP_RADIUS,
   DELIVERY_FOODS,
+  DELIVERY_MODIFIERS,
+  DELIVERY_MODIFIER_START_SEQUENCE,
   assignDelivery,
   restaurantLabel,
   customerLabel,
@@ -79,14 +81,30 @@ export function createCheckpointSnapshot({
       cash: Math.max(0, Number(delivery?.cash) || 0),
       stars: Math.max(0, Number(delivery?.stars) || 0),
       xp: Math.max(0, Number(delivery?.xp) || 0),
+      hotStreak: Math.max(0, Math.trunc(Number(delivery?.hotStreak) || 0)),
+      bestHotStreak: Math.max(
+        Math.max(0, Math.trunc(Number(delivery?.hotStreak) || 0)),
+        Math.max(0, Math.trunc(Number(delivery?.bestHotStreak) || 0)),
+      ),
       current: cur
         ? {
             id: Math.max(1, Math.trunc(Number(cur.id) || 1)),
             phase: 'pickup',
+            modifier: cur.modifier && DELIVERY_MODIFIERS[cur.modifier] ? cur.modifier : 'plain',
             food: cur.food ? { id: cur.food.id, name: cur.food.name, asset: cur.food.asset } : null,
             restaurantId: cur.restaurant?.id ?? cur.restaurantId ?? null,
             townId: cur.restaurant?.townId ?? cur.townId ?? null,
-            customerId: cur.customer?.id ?? cur.customerId ?? null,
+            customerId: cur.stops?.[0]?.id ?? cur.customer?.id ?? cur.customerId ?? null,
+            stopCustomerIds: Array.isArray(cur.stops)
+              ? cur.stops.map((s) => s?.id).filter(Boolean)
+              : cur.customer?.id
+                ? [cur.customer.id]
+                : cur.customerId
+                  ? [cur.customerId]
+                  : [],
+            legDistances: Array.isArray(cur.legDistances)
+              ? cur.legDistances.map((v) => Number(v) || 0)
+              : [Number(cur.distance) || 0],
             distance: Number(cur.distance) || 0,
             tip: Number(cur.tip) || 0,
             freshness: 1,
@@ -247,13 +265,49 @@ export function restoreDeliveryFromCheckpoint(checkpoint, layout, radius = layou
     );
     const customer = layout.customers.find((c) => c.id === saved.customerId);
     if (town && customer) {
+      const buildStop = (c) => ({
+        id: c.id,
+        location: c.location,
+        townId: c.townId ?? null,
+        name: customerLabel(c, layout),
+        gatePos: c.gatePos,
+        doorPos: c.doorPos,
+        dropOffRadius: c.dropOffRadius,
+      });
       const food = saved.food && saved.food.id
         ? { id: saved.food.id, name: saved.food.name, asset: saved.food.asset }
         : DELIVERY_FOODS[0];
+      const id = Math.max(1, Math.trunc(Number(saved.id) || sequence));
       const distance = Number(saved.distance) || 0;
+      let modifier =
+        id >= DELIVERY_MODIFIER_START_SEQUENCE &&
+        saved.modifier &&
+        DELIVERY_MODIFIERS[saved.modifier]
+          ? saved.modifier
+          : 'plain';
+      const rawStopIds = Array.isArray(saved.stopCustomerIds) && saved.stopCustomerIds.length > 0
+        ? saved.stopCustomerIds
+        : [customer.id];
+      const resolvedStops = [];
+      for (const sid of rawStopIds) {
+        const found = layout.customers.find((c) => c.id === sid);
+        if (found && !resolvedStops.some((s) => s.id === found.id)) {
+          resolvedStops.push(buildStop(found));
+        }
+      }
+      if (resolvedStops.length === 0) resolvedStops.push(buildStop(customer));
+      if (modifier === 'double' && resolvedStops.length < 2) {
+        modifier = 'plain';
+      }
+      const stops = modifier === 'double' ? resolvedStops.slice(0, 2) : [resolvedStops[0]];
+      const legDistances =
+        Array.isArray(saved.legDistances) && saved.legDistances.length === stops.length
+          ? saved.legDistances.map((v) => Number(v) || 0)
+          : [distance];
       current = {
-        id: Math.max(1, Math.trunc(Number(saved.id) || sequence)),
+        id,
         phase: 'pickup',
+        modifier,
         food,
         restaurant: {
           id: town.restaurant.id,
@@ -264,15 +318,10 @@ export function restoreDeliveryFromCheckpoint(checkpoint, layout, radius = layou
           pickupPos: town.restaurant.pickupPos,
           pickupRadius: town.restaurant.pickupRadius ?? PICKUP_RADIUS,
         },
-        customer: {
-          id: customer.id,
-          location: customer.location,
-          townId: customer.townId ?? null,
-          name: customerLabel(customer, layout),
-          gatePos: customer.gatePos,
-          doorPos: customer.doorPos,
-          dropOffRadius: customer.dropOffRadius,
-        },
+        customer: stops[0],
+        stops,
+        stopIndex: 0,
+        legDistances,
         distance,
         tip: Number(saved.tip) || 0,
         freshness: 1,
@@ -286,6 +335,9 @@ export function restoreDeliveryFromCheckpoint(checkpoint, layout, radius = layou
     current = assignDelivery(layout, rand, { sequence, radius });
   }
 
+  const hotStreak = Math.max(0, Math.trunc(Number(d.hotStreak) || 0));
+  const bestHotStreak = Math.max(hotStreak, Math.max(0, Math.trunc(Number(d.bestHotStreak) || 0)));
+
   return {
     current,
     carryingFood: false,
@@ -293,6 +345,8 @@ export function restoreDeliveryFromCheckpoint(checkpoint, layout, radius = layou
     cash: Math.max(0, Number(d.cash) || 0),
     stars: Math.max(0, Number(d.stars) || 0),
     xp: Math.max(0, Number(d.xp) || 0),
+    hotStreak,
+    bestHotStreak,
     lastPayout: null,
     sequence,
     _rand: rand,

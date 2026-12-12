@@ -791,6 +791,13 @@ export function createSimulation({
         travelForward = camFrame.forward;
       }
     }
+    const activeDelivery = state.deliveryState?.current ?? null;
+    const crowdedYard =
+      activeDelivery?.modifier === 'crowded' &&
+      activeDelivery.phase === 'dropoff' &&
+      activeDelivery.customer
+        ? { customerId: activeDelivery.customer.id, deliveryId: activeDelivery.id }
+        : null;
     const zombieEvents = stepZombies(state.zombieSwarm, dt, {
       driving: state.driving,
       car: state.activeCar,
@@ -798,6 +805,7 @@ export function createSimulation({
       travelForward,
       horizonDist: getHorizonDist(),
       customers: state.planet.layout?.customers,
+      crowdedYard,
       layout: state.planet.layout,
       radius: state.planet.radius,
     });
@@ -919,6 +927,8 @@ export function createSimulation({
       feedback.emit('onDeliveryEvent', {
         event: deliveryEvent.event,
         payout: deliveryEvent.payout ?? null,
+        hotStreak: deliveryEvent.hotStreak ?? state.deliveryState?.hotStreak ?? 0,
+        hotStreakMultiplier: deliveryEvent.hotStreakMultiplier ?? 1,
         pos: anchorPos,
       });
       if (!isPickup && deliveryEvent.payout) {

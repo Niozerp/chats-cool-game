@@ -60,12 +60,17 @@ describe('Delivery loop and HQ start (ticket #47)', () => {
       const state = createDeliveryState(planet.layout, seed, planet.radius);
       for (let i = 0; i < 20; i++) {
         const d = state.current;
-        const measured = greatCircleDistance(d.restaurant.pickupPos, d.customer.doorPos, planet.radius);
-        expect(d.distance).toBeCloseTo(measured, 6);
-        expect(measured).toBeGreaterThanOrEqual(DELIVERY_MIN_DISTANCE);
-        expect(measured).toBeLessThanOrEqual(DELIVERY_MAX_DISTANCE);
+        const leg1Measured = greatCircleDistance(d.restaurant.pickupPos, d.stops[0].doorPos, planet.radius);
+        expect(leg1Measured).toBeGreaterThanOrEqual(DELIVERY_MIN_DISTANCE);
+        expect(leg1Measured).toBeLessThanOrEqual(DELIVERY_MAX_DISTANCE);
+        if (d.modifier === 'double') {
+          const leg2Measured = greatCircleDistance(d.stops[0].doorPos, d.stops[1].doorPos, planet.radius);
+          expect(d.distance).toBeCloseTo(leg1Measured + leg2Measured, 6);
+        } else {
+          expect(d.distance).toBeCloseTo(leg1Measured, 6);
+        }
 
-        // Complete pickup and drop-off to advance to the next Delivery.
+        // Complete pickup and drop-off (1 or 2 stops) to advance to the next Delivery.
         const pickupRes = stepDelivery(
           state,
           { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos },
@@ -73,6 +78,15 @@ describe('Delivery loop and HQ start (ticket #47)', () => {
           planet.radius,
         );
         expect(pickupRes.event).toBe('pickup');
+        if (d.modifier === 'double') {
+          const stop1Res = stepDelivery(
+            state,
+            { driving: false, carPos: d.customer.gatePos, playerPos: d.customer.doorPos },
+            planet.layout,
+            planet.radius,
+          );
+          expect(stop1Res.event).toBe('stop1');
+        }
         const dropRes = stepDelivery(
           state,
           { driving: false, carPos: d.customer.gatePos, playerPos: d.customer.doorPos },
@@ -363,15 +377,38 @@ describe('Delivery loop and HQ start (ticket #47)', () => {
         planet.layout,
         planet.radius,
       );
-      // Alternate fast (3 Stars) and slow (2 Stars) drop-offs.
-      const elapsed = i % 2 === 0 ? 1 : freshnessDurationForDistance(d.distance) * 0.5;
+      // Alternate fast (>80% Freshness) and slow (<=80% Freshness) drop-offs.
+      const fast = i % 2 === 0;
+      const elapsed = fast ? 1 : freshnessDurationForDistance(d.distance) * 0.5;
       stepDelivery(
         state,
         { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos, dt: elapsed },
         planet.layout,
         planet.radius,
       );
-      const expected = calculateDeliveryPayout(d.distance, d.freshness, d.tip);
+      if (d.modifier === 'double') {
+        const s1 = stepDelivery(
+          state,
+          { driving: false, carPos: d.customer.gatePos, playerPos: d.customer.doorPos, dt: 0 },
+          planet.layout,
+          planet.radius,
+        );
+        expect(s1.event).toBe('stop1');
+        if (!fast) {
+          // Keep Stop 2 slow after Stop 1's +25% restore.
+          stepDelivery(
+            state,
+            { driving: true, carPos: d.restaurant.pickupPos, playerPos: planet.playerSpawn.pos, dt: freshnessDurationForDistance(d.distance) * 0.5 },
+            planet.layout,
+            planet.radius,
+          );
+        }
+      }
+      const nextHotStreak = d.freshness > 0.8 ? state.hotStreak + 1 : 0;
+      const expected = calculateDeliveryPayout(d.distance, d.freshness, d.tip, {
+        modifier: d.modifier,
+        hotStreak: nextHotStreak,
+      });
       const res = stepDelivery(
         state,
         { driving: false, carPos: d.customer.gatePos, playerPos: d.customer.doorPos, dt: 0 },
@@ -380,7 +417,7 @@ describe('Delivery loop and HQ start (ticket #47)', () => {
       );
       expect(res.event).toBe('completed');
       expect(res.payout).toEqual(expected);
-      expect(res.payout.stars).toBe(i % 2 === 0 ? 3 : 2);
+      expect(res.payout.stars).toBe(expected.stars);
       expectedCash += expected.cash;
       expectedStars += expected.stars;
       expectedXp += expected.xp;

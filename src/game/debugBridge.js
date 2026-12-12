@@ -1,7 +1,13 @@
 // Debug handle (`window.__game` and `window.__gameDebug`) for automated browser
 // tests and manual inspection (ticket #114). Preserves 100% contract parity.
 import { countActiveBreakables } from './breakables.js';
-import { activeDeliveryTarget, deliveryHudText } from './delivery.js';
+import {
+  activeDeliveryTarget,
+  deliveryHudText,
+  formatDeliveryModifierBadge,
+  formatHotStreakHud,
+  hotStreakCashMultiplier,
+} from './delivery.js';
 import { findNearbyFoundGun, formatFoundGunPrompt } from './foundGuns.js';
 import { formatNearbyCarPrompt, getGarageOffers, getRepairCost } from './garage.js';
 import { getPassiveModifiers } from './metaProgression.js';
@@ -296,6 +302,21 @@ export function installDebugBridge(
     },
     get deliveryHudText() {
       return deliveryHudText(state.deliveryState?.current ?? null);
+    },
+    get deliveryModifier() {
+      return state.deliveryState?.current?.modifier ?? 'plain';
+    },
+    get deliveryModifierBadge() {
+      return formatDeliveryModifierBadge(state.deliveryState?.current ?? null);
+    },
+    get hotStreak() {
+      return state.deliveryState?.hotStreak ?? 0;
+    },
+    get hotStreakMultiplier() {
+      return hotStreakCashMultiplier(state.deliveryState?.hotStreak ?? 0);
+    },
+    get hotStreakHud() {
+      return formatHotStreakHud(state.deliveryState?.hotStreak ?? 0);
     },
     get compass() {
       return hud.getLatestCompass();

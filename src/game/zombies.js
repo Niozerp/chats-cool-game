@@ -50,6 +50,10 @@ export const CUSTOMER_SEED_RADIUS = 140;
 /** Min/max Zombies seeded around each Customer's home. */
 export const CUSTOMER_CROWD_MIN = 6;
 export const CUSTOMER_CROWD_MAX = 10;
+/** Seeded Yard crowd multiplier for Crowded Yard Deliveries (ticket #121). */
+export const CROWDED_YARD_MULTIPLIER = 1.75;
+/** Run time (seconds) after which Crowded Yard guarantees at least 1 Runner or Spitter. */
+export const CROWDED_YARD_ELITE_MIN_RUN_TIME = 180;
 /** Minimum Car speed (m/s) to ram-kill a Walker or Runner. */
 export const RAM_MIN_SPEED = 8;
 /** Small fractional Car speed loss per rammed Zombie. */
@@ -229,6 +233,7 @@ export function createZombieSwarm(seed = 1) {
     killedCount: 0,
     nextId: 1,
     seededCustomerIds: new Set(),
+    seededCrowdedDeliveryIds: new Set(),
     _rand: mulberry32((normalizedSeed ^ SWARM_SEED_SALT) >>> 0),
   };
 }
@@ -326,21 +331,41 @@ function makeRoomForCrowd(swarm, needed, anchorPos, radius) {
  * @param {{ radius?: number }} [opts]
  */
 export function seedCustomerCrowd(swarm, customer, opts = {}) {
-  if (!customer || swarm.seededCustomerIds.has(customer.id)) return [];
+  if (!customer) return [];
+  const crowded = Boolean(opts.crowded);
+  const deliveryId = opts.deliveryId ?? null;
+  if (crowded) {
+    if (deliveryId != null && swarm.seededCrowdedDeliveryIds?.has(deliveryId)) return [];
+  } else if (swarm.seededCustomerIds.has(customer.id)) {
+    return [];
+  }
   const radius = opts.radius ?? PLANET_RADIUS;
   const anchor = customer.gatePos ?? customer.doorPos;
   if (!anchor) return [];
-  const count = CUSTOMER_CROWD_MIN + Math.floor(swarm._rand() * (CUSTOMER_CROWD_MAX - CUSTOMER_CROWD_MIN + 1));
+  const baseCount =
+    CUSTOMER_CROWD_MIN + Math.floor(swarm._rand() * (CUSTOMER_CROWD_MAX - CUSTOMER_CROWD_MIN + 1));
+  const crowdMult = crowded ? (opts.crowdMultiplier ?? CROWDED_YARD_MULTIPLIER) : 1;
+  const count = Math.round(baseCount * crowdMult);
   makeRoomForCrowd(swarm, count, anchor, radius);
   swarm.seededCustomerIds.add(customer.id);
+  if (crowded && deliveryId != null) {
+    swarm.seededCrowdedDeliveryIds?.add(deliveryId);
+  }
   const healthScale = healthScaleForTime(swarm.runTime);
+  const eliteTypes = ZOMBIE_TYPES.spitter ? ['runner', 'spitter'] : ['runner'];
+  const guaranteeElite = crowded && swarm.runTime >= CROWDED_YARD_ELITE_MIN_RUN_TIME;
   const spawned = [];
   for (let i = 0; i < count; i++) {
     if (swarm.zombies.length >= ZOMBIE_CAP) break;
     const angle = swarm._rand() * Math.PI * 2;
     const dist = 4 + swarm._rand() * 14;
     const pos = offsetOnSphere(anchor, null, angle, dist, radius);
-    const type = i === 0 && swarm._rand() < 0.35 ? 'runner' : 'walker';
+    let type;
+    if (i === 0 && guaranteeElite) {
+      type = eliteTypes[Math.floor(swarm._rand() * eliteTypes.length)];
+    } else {
+      type = i === 0 && swarm._rand() < 0.35 ? 'runner' : 'walker';
+    }
     const z = spawnZombie(swarm, type, pos, { healthScale });
     if (z) spawned.push(z);
   }
@@ -395,10 +420,22 @@ export function stepZombies(swarm, dt, ctx) {
 
   // Seed nearby Customer homes once the grace period ends.
   if (swarm.runTime >= GRACE_PERIOD_SECONDS && ctx.customers) {
+    const crowdedYard = ctx.crowdedYard ?? null;
     for (const c of ctx.customers) {
-      if (swarm.seededCustomerIds.has(c.id)) continue;
+      const isCrowdedTarget = Boolean(
+        crowdedYard &&
+          crowdedYard.customerId === c.id &&
+          !swarm.seededCrowdedDeliveryIds?.has(crowdedYard.deliveryId),
+      );
+      if (!isCrowdedTarget && swarm.seededCustomerIds.has(c.id)) continue;
       if (greatCircleDistance(focusPos, c.gatePos, radius) <= CUSTOMER_SEED_RADIUS) {
-        spawned.push(...seedCustomerCrowd(swarm, c, { radius }));
+        spawned.push(
+          ...seedCustomerCrowd(swarm, c, {
+            radius,
+            crowded: isCrowdedTarget,
+            deliveryId: isCrowdedTarget ? crowdedYard.deliveryId : null,
+          }),
+        );
       }
     }
   }

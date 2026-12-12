@@ -3,7 +3,13 @@
 // visuals, and projected reticle (tickets #33, #47, #48, #50, #51, #83, #114).
 import * as THREE from 'three';
 import { ENTER_RADIUS, findNearestEnterableCar } from '../game/carModel.js';
-import { STARS_FRESH_THRESHOLD, activeDeliveryTarget, deliveryHudText } from '../game/delivery.js';
+import {
+  STARS_FRESH_THRESHOLD,
+  activeDeliveryTarget,
+  deliveryHudText,
+  formatDeliveryModifierBadge,
+  formatHotStreakHud,
+} from '../game/delivery.js';
 import { findNearbyFoundGun, resolveFoundGunAction } from '../game/foundGuns.js';
 import { formatNearbyCarPrompt } from '../game/garage.js';
 import { planetDebugLine } from '../game/planet.js';
@@ -25,6 +31,9 @@ export function createHud({ doc = document, win = globalThis } = {}) {
   const deliveryHudEl = doc.getElementById('delivery-hud');
   const deliveryPhaseEl = doc.getElementById('delivery-phase');
   const deliveryTextEl = doc.getElementById('delivery-text');
+  const deliveryBadgesEl = doc.getElementById('delivery-badges');
+  const deliveryModifierBadgeEl = doc.getElementById('delivery-modifier-badge');
+  const hotStreakPillEl = doc.getElementById('hot-streak-pill');
   const freshnessFillEl = doc.getElementById('freshness-fill');
   const freshnessPctEl = doc.getElementById('freshness-pct');
   const cashReadoutEl = doc.getElementById('cash-readout');
@@ -107,8 +116,34 @@ export function createHud({ doc = document, win = globalThis } = {}) {
     if (deliveryHudEl && state.deliveryState?.current) {
       const d = state.deliveryState.current;
       deliveryHudEl.dataset.phase = d.phase;
+      deliveryHudEl.dataset.modifier = d.modifier ?? 'plain';
       if (deliveryPhaseEl) deliveryPhaseEl.textContent = d.phase === 'pickup' ? 'PICK UP' : 'DELIVER';
       if (deliveryTextEl) deliveryTextEl.textContent = deliveryHudText(d);
+      const badge = formatDeliveryModifierBadge(d);
+      const streakHud = formatHotStreakHud(state.deliveryState.hotStreak ?? 0);
+      if (deliveryBadgesEl) {
+        deliveryBadgesEl.hidden = !badge && !streakHud;
+      }
+      if (deliveryModifierBadgeEl) {
+        if (badge) {
+          deliveryModifierBadgeEl.hidden = false;
+          deliveryModifierBadgeEl.dataset.modifier = badge.modifier;
+          deliveryModifierBadgeEl.textContent = badge.text;
+        } else {
+          deliveryModifierBadgeEl.hidden = true;
+          deliveryModifierBadgeEl.dataset.modifier = '';
+          deliveryModifierBadgeEl.textContent = '';
+        }
+      }
+      if (hotStreakPillEl) {
+        if (streakHud) {
+          hotStreakPillEl.hidden = false;
+          hotStreakPillEl.textContent = streakHud.text;
+        } else {
+          hotStreakPillEl.hidden = true;
+          hotStreakPillEl.textContent = '';
+        }
+      }
       if (d.phase === 'dropoff') {
         const freshness = d.freshness ?? 1;
         const pct = Math.round(freshness * 100);
@@ -173,6 +208,7 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       latestCompass = { ...compass, distanceText, screen };
       if (compassHudEl) {
         compassHudEl.dataset.phase = target.kind;
+        compassHudEl.dataset.modifier = target.modifier ?? 'plain';
         compassHudEl.style.left = `${screen.x}px`;
         compassHudEl.style.top = `${screen.y}px`;
       }

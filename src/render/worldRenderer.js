@@ -622,8 +622,17 @@ export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetC
       orientOnTerrain(activeDropOffMesh, state.planet.terrain, target.pos, frame.forward, 0.2, false);
       activeDropOffMesh.visible = true;
       pickupZoneGroup.visible = false;
-      beaconOuterMat.color.setHex(0x22c55e);
-      beaconCoreMat.color.setHex(0xbbf7d0);
+      const dropColors =
+        target.modifier === 'hot'
+          ? [0xff6b4a, 0xfed7aa]
+          : target.modifier === 'crowded'
+            ? [0xa855f7, 0xe9d5ff]
+            : target.modifier === 'double'
+              ? [0x06b6d4, 0xa5f3fc]
+              : [0x22c55e, 0xbbf7d0];
+      beaconOuterMat.color.setHex(dropColors[0]);
+      beaconCoreMat.color.setHex(dropColors[1]);
+      activeDropOffMat.color.setHex(dropColors[0]);
     }
   }
 
