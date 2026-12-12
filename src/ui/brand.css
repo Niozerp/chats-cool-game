@@ -55,6 +55,7 @@ body {
 #level-hud,
 #gun-hud,
 #controls-hint,
+#onboarding-hint,
 #found-car-prompt,
 #found-gun-prompt,
 #dinner-rush-banner,
@@ -542,4 +543,222 @@ body[data-reduced-motion="true"] * {
   .screen button:hover:not(:disabled) {
     transform: none;
   }
+}
+
+/* ---- Contextual Run 1 Onboarding Hint Pill & Mobile Safe-Area / PWA Shell (ticket #132) ---- */
+html,
+body {
+  height: 100dvh;
+  min-height: 100dvh;
+}
+
+.screen {
+  min-height: 100dvh;
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+}
+
+#title-screen {
+  padding-top: max(clamp(16px, 4vw, 44px), env(safe-area-inset-top));
+  padding-right: max(clamp(16px, 4vw, 44px), env(safe-area-inset-right));
+  padding-bottom: max(clamp(16px, 4vw, 44px), env(safe-area-inset-bottom));
+  padding-left: max(clamp(16px, 4vw, 44px), env(safe-area-inset-left));
+}
+
+#settings-screen {
+  padding-top: max(14px, env(safe-area-inset-top));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+}
+
+#run-over-screen {
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+}
+
+/* Safe-area offsets on HUD corners, touch controls, and banners */
+#delivery-hud {
+  top: max(14px, calc(8px + env(safe-area-inset-top)));
+}
+#pause-btn,
+#leave-level {
+  top: max(14px, calc(8px + env(safe-area-inset-top)));
+  left: max(20px, calc(12px + env(safe-area-inset-left)));
+}
+#mute-btn {
+  top: max(14px, calc(8px + env(safe-area-inset-top)));
+  right: max(24px, calc(12px + env(safe-area-inset-right)));
+}
+#wallet-hud {
+  top: calc(56px + max(14px, calc(8px + env(safe-area-inset-top))));
+  right: max(24px, calc(12px + env(safe-area-inset-right)));
+}
+#health-hud {
+  top: calc(100px + max(14px, calc(8px + env(safe-area-inset-top))));
+  right: max(24px, calc(12px + env(safe-area-inset-right)));
+}
+#gun-hud {
+  top: calc(52px + max(14px, calc(8px + env(safe-area-inset-top))));
+  left: max(24px, calc(12px + env(safe-area-inset-left)));
+}
+#debug-line {
+  top: calc(56px + max(14px, calc(8px + env(safe-area-inset-top))));
+  left: max(20px, calc(12px + env(safe-area-inset-left)));
+}
+#radar-hud {
+  top: calc(94px + max(14px, calc(8px + env(safe-area-inset-top))));
+  left: max(20px, calc(12px + env(safe-area-inset-left)));
+}
+#perf-hud {
+  top: calc(102px + max(14px, calc(8px + env(safe-area-inset-top))));
+  left: max(24px, calc(12px + env(safe-area-inset-left)));
+}
+#dinner-rush-banner {
+  top: max(16px, calc(8px + env(safe-area-inset-top)));
+}
+#boss-hud {
+  top: calc(42px + max(14px, calc(8px + env(safe-area-inset-top))));
+}
+#synergy-banner {
+  top: calc(84px + max(14px, calc(8px + env(safe-area-inset-top))));
+}
+
+/* Touch controls safe-area insets (notches + home indicator clearance) */
+#stick {
+  left: max(24px, calc(12px + env(safe-area-inset-left)));
+  bottom: max(24px, calc(12px + env(safe-area-inset-bottom)));
+}
+#drift {
+  left: calc(140px + max(24px, calc(12px + env(safe-area-inset-left))));
+  bottom: max(28px, calc(16px + env(safe-area-inset-bottom)));
+}
+#jump {
+  right: calc(100px + max(24px, calc(12px + env(safe-area-inset-right))));
+  bottom: max(24px, calc(12px + env(safe-area-inset-bottom)));
+}
+#action {
+  right: max(24px, calc(12px + env(safe-area-inset-right)));
+  bottom: calc(100px + max(24px, calc(12px + env(safe-area-inset-bottom))));
+}
+@media (max-width: 520px) {
+  #stick {
+    left: max(12px, calc(8px + env(safe-area-inset-left)));
+    bottom: max(20px, calc(10px + env(safe-area-inset-bottom)));
+  }
+  #drift {
+    left: calc(110px + max(12px, calc(8px + env(safe-area-inset-left))));
+    bottom: max(24px, calc(14px + env(safe-area-inset-bottom)));
+  }
+}
+body[data-touch-size="large"] #drift {
+  left: calc(162px + max(24px, calc(12px + env(safe-area-inset-left))));
+}
+body[data-touch-size="large"] #jump {
+  right: calc(114px + max(24px, calc(12px + env(safe-area-inset-right))));
+}
+body[data-touch-size="large"] #action {
+  bottom: calc(112px + max(24px, calc(12px + env(safe-area-inset-bottom))));
+}
+
+/* Bottom HUD & banners safe-area insets */
+#controls-hint {
+  bottom: max(14px, calc(8px + env(safe-area-inset-bottom)));
+}
+#level-hud {
+  bottom: calc(36px + max(14px, calc(8px + env(safe-area-inset-bottom))));
+}
+body[data-input-backend="touch"] #level-hud {
+  bottom: max(14px, calc(8px + env(safe-area-inset-bottom)));
+}
+#found-car-prompt,
+#found-gun-prompt {
+  bottom: calc(58px + max(14px, calc(8px + env(safe-area-inset-bottom))));
+}
+#pwa-update-banner {
+  bottom: max(18px, calc(10px + env(safe-area-inset-bottom)));
+}
+
+/* Non-blocking Run 1 contextual onboarding hint pill */
+#onboarding-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + max(14px, calc(8px + env(safe-area-inset-bottom))));
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(14, 22, 38, 0.88);
+  border: 2px solid rgba(251, 191, 36, 0.72);
+  color: #fef3c7;
+  font: 700 14px/1.25 var(--font-ui);
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36);
+  pointer-events: none;
+  user-select: none;
+  z-index: 7;
+}
+#onboarding-hint[hidden] {
+  display: none;
+}
+body[data-input-backend="touch"] #onboarding-hint {
+  bottom: calc(64px + max(14px, calc(8px + env(safe-area-inset-bottom))));
+}
+
+/* Settings Reset Hints slot + polite status feedback */
+.settings-hints-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#hints-reset-notice {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(56, 224, 123, 0.16);
+  border: 1px solid rgba(56, 224, 123, 0.45);
+  color: #bbf7d0;
+  font: 600 14px/1.3 var(--font-ui);
+}
+#hints-reset-notice[hidden] {
+  display: none;
+}
+
+/* Dismissible coarse-pointer portrait rotate prompt (non-blocking) */
+#rotate-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, calc(12px + env(safe-area-inset-bottom)));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(420px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(14, 22, 38, 0.94);
+  border: 2px solid var(--oe-amber);
+  color: #f8fafc;
+  font: 700 14px/1.3 var(--font-ui);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  z-index: 46;
+}
+#rotate-prompt[hidden] {
+  display: none;
+}
+#rotate-dismiss {
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  background: linear-gradient(135deg, var(--oe-amber-bright), var(--oe-coral));
+  color: var(--oe-navy);
+  font: 800 14px var(--font-ui);
+  cursor: pointer;
+  touch-action: manipulation;
 }

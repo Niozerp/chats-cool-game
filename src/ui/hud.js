@@ -26,6 +26,7 @@ import { resolveGunAimOnSphere } from '../input/aim.js';
 import { formatActionHint } from '../input/inputManager.js';
 import { getPrimaryKeyLabel } from '../input/keybindings.js';
 import { compassScreenPosition, computeCompass, formatDistance } from './navigation.js';
+import { evaluateOnboardingHint } from './onboardingHints.js';
 import { rayTargetHitOnSphere, reticlePointOnSphere } from './reticle.js';
 
 export const HEART_LOSS_FLASH_DURATION = 0.28;
@@ -153,7 +154,7 @@ export function stepHeartCues(cueState, dt, ctx = {}) {
   };
 }
 
-export function createHud({ doc = document, win = globalThis } = {}) {
+export function createHud({ doc = document, win = globalThis, storage = globalThis.localStorage } = {}) {
   const debugLineEl = doc.getElementById('debug-line');
   const deliveryHudEl = doc.getElementById('delivery-hud');
   const deliveryPhaseEl = doc.getElementById('delivery-phase');
@@ -192,6 +193,7 @@ export function createHud({ doc = document, win = globalThis } = {}) {
   const bossHpTextEl = doc.getElementById('boss-hp-text');
   const foundCarPromptEl = doc.getElementById('found-car-prompt');
   const foundGunPromptEl = doc.getElementById('found-gun-prompt');
+  const onboardingHintEl = doc.getElementById('onboarding-hint');
   const synergyBannerEl = doc.getElementById('synergy-banner');
   const synergyBannerTitleEl = doc.getElementById('synergy-banner-title');
   const synergyBannerDescEl = doc.getElementById('synergy-banner-desc');
@@ -553,6 +555,36 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       driftEl.textContent = state.driving ? 'DRIFT' : 'DASH';
     }
     if (jumpEl) jumpEl.style.display = state.driving ? 'none' : 'block';
+
+    if (onboardingHintEl) {
+      const delivery = state.deliveryState?.current ?? null;
+      const activeTarget = activeDeliveryTarget(delivery);
+      const activePos = state.driving ? state.activeCar?.pos : state.player?.pos;
+      const distanceToTarget =
+        activeTarget?.pos && activePos
+          ? greatCircleDistance(activePos, activeTarget.pos, state.planet.radius)
+          : Infinity;
+      const hint = evaluateOnboardingHint(
+        {
+          screen: state.menu?.screen,
+          backend: activeBackend,
+          driving: state.driving,
+          deliveryPhase: delivery?.phase ?? null,
+          deliveriesCompleted: state.deliveryState?.completedCount ?? 0,
+          distanceDriven: state.runDistanceDriven ?? 0,
+          distanceToTarget,
+          driftBoostTriggered:
+            Boolean(state.activeCar?.lastBoostTriggered) ||
+            (state.activeCar?.boostTimer ?? 0) > 0 ||
+            (state.activeCar?.boostTier ?? 0) > 0,
+        },
+        state.settings,
+        { storage },
+      );
+      onboardingHintEl.hidden = !hint.visible;
+      onboardingHintEl.dataset.hintStep = hint.stepId ?? '';
+      onboardingHintEl.textContent = hint.visible ? hint.text : '';
+    }
   }
 
   function updateReticle(state, backend, camera, activeBackend = null) {

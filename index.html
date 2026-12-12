@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Orbit Eats</title>
   <meta name="description" content="Hot food. Small planet. Too many zombies. Arcade planet delivery roguelite." />
   <meta name="theme-color" content="#0e1626" />
@@ -1578,6 +1581,7 @@
     body:not([data-screen="playing"]) #compass-hud,
     body:not([data-screen="playing"]) #radar-hud,
     body:not([data-screen="playing"]) #controls-hint,
+    body:not([data-screen="playing"]) #onboarding-hint,
     body:not([data-screen="playing"]) #found-car-prompt,
     body:not([data-screen="playing"]) #found-gun-prompt,
     body:not([data-screen="playing"]) #dinner-rush-banner,
@@ -1838,6 +1842,7 @@
   </div>
   <div id="found-car-prompt" hidden aria-live="polite"></div>
   <div id="found-gun-prompt" hidden aria-live="polite"></div>
+  <div id="onboarding-hint" hidden role="status" aria-live="polite"></div>
   <div id="synergy-banner" hidden role="status" aria-live="polite"><span id="synergy-banner-title"></span><span id="synergy-banner-desc"></span></div>
   <div id="controls-hint"></div>
   <button id="pause-btn" type="button" aria-label="Pause" title="Pause">⏸</button>
@@ -1989,7 +1994,13 @@
             <span>Vibration / Rumble</span>
             <button id="setting-rumble" type="button" class="settings-toggle" aria-pressed="true">On</button>
           </div>
-          <div id="settings-hints-slot" class="settings-hints-slot" hidden></div>
+          <div id="settings-hints-slot" class="settings-hints-slot">
+            <div class="settings-row">
+              <span>Onboarding Hints</span>
+              <button id="setting-reset-hints" type="button" class="settings-toggle">Reset Hints</button>
+            </div>
+            <div id="hints-reset-notice" hidden role="status" aria-live="polite"></div>
+          </div>
           <div id="gamepad-status-notice" hidden role="status" aria-live="polite"></div>
           <div id="keybindings-section" class="keybindings-section" role="group" aria-label="Desktop Keybindings">
             <div class="keybindings-header">
@@ -2116,6 +2127,10 @@
       <div id="loading-bar-fill"></div>
     </div>
     <p id="loading-bar-text" class="subtitle">0%</p>
+  </div>
+  <div id="rotate-prompt" hidden role="status" aria-live="polite">
+    <span class="rotate-prompt-text">Rotate to landscape for the widest view.</span>
+    <button id="rotate-dismiss" type="button">Play Portrait</button>
   </div>
   <div id="pwa-update-banner" hidden role="status" aria-live="polite">
     <span>New version ready</span>

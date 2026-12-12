@@ -40,6 +40,8 @@ import {
   serializeKeybindingsForSettings,
 } from '../input/keybindings.js';
 import { driveAgain, play } from './menus.js';
+import { createMobileShell } from './mobileShell.js';
+import { resetOnboardingHints } from './onboardingHints.js';
 import { formatShiftReceipt } from './shiftReceipt.js';
 
 export const SETTINGS_TABS = Object.freeze(['audio', 'graphics', 'controls', 'data']);
@@ -55,6 +57,7 @@ export function createModals({
   onPwaReload,
   onGraphicsQualityChange = null,
   onPerfHudChange = null,
+  onHintsReset = null,
   storage = globalThis.localStorage,
   doc = document,
   win = globalThis,
@@ -120,6 +123,8 @@ export function createModals({
   );
   const settingAimAssistEl = doc.getElementById('setting-aim-assist');
   const settingRumbleEl = doc.getElementById('setting-rumble');
+  const settingResetHintsEl = doc.getElementById('setting-reset-hints');
+  const hintsResetNoticeEl = doc.getElementById('hints-reset-notice');
   const gamepadStatusNoticeEl = doc.getElementById('gamepad-status-notice');
   const keybindingsListEl = doc.getElementById('keybindings-list');
   const keybindNoticeEl = doc.getElementById('keybind-notice');
@@ -168,6 +173,7 @@ export function createModals({
   let spendStarsTab = 'upgrades';
   let settingsTab = 'audio';
   let lastRenderedScreen = null;
+  const mobileShell = createMobileShell({ win, doc });
 
   function syncPwaUpdateBanner() {
     if (!pwaUpdateBannerEl) return;
@@ -281,6 +287,17 @@ export function createModals({
     }
     pauseNoticeEl.textContent = message;
     pauseNoticeEl.hidden = false;
+  }
+
+  function setHintsResetNotice(message = '') {
+    if (!hintsResetNoticeEl) return;
+    if (!message) {
+      hintsResetNoticeEl.hidden = true;
+      hintsResetNoticeEl.textContent = '';
+      return;
+    }
+    hintsResetNoticeEl.textContent = message;
+    hintsResetNoticeEl.hidden = false;
   }
 
   function setKeybindNotice(message = '', isError = false) {
@@ -863,12 +880,14 @@ export function createModals({
     if (state.menu.screen !== 'settings') {
       if (keybindCapture) setKeybindCapture(null);
       setKeybindNotice('', false);
+      setHintsResetNotice('');
       if (state.resetConfirm.pending) cancelReset(state.resetConfirm);
       if (state.importConfirm?.pending) cancelSaveImport(state.importConfirm);
       if (importPanelEl) importPanelEl.hidden = true;
       setSaveDataStatus('', false);
       syncResetConfirmUi();
     }
+    void mobileShell.setScreen(state.menu.screen);
     syncPwaUpdateBanner();
     const screenChanged = lastRenderedScreen !== state.menu.screen;
     lastRenderedScreen = state.menu.screen;
@@ -903,8 +922,18 @@ export function createModals({
     pwaReloadBtnEl.addEventListener('click', () => onPwaReload?.());
   }
   const playBtn = doc.getElementById('play');
-  if (playBtn) playBtn.addEventListener('click', () => getActions().startFreshRun(play));
-  if (resumeRunBtn) resumeRunBtn.addEventListener('click', () => getActions().resumeSavedRun());
+  if (playBtn) {
+    playBtn.addEventListener('click', () => {
+      void mobileShell.onPlayGesture();
+      getActions().startFreshRun(play);
+    });
+  }
+  if (resumeRunBtn) {
+    resumeRunBtn.addEventListener('click', () => {
+      void mobileShell.onPlayGesture();
+      getActions().resumeSavedRun();
+    });
+  }
   const titleSpendStarsBtn = doc.getElementById('title-spend-stars');
   if (titleSpendStarsBtn) {
     titleSpendStarsBtn.addEventListener('click', () => getActions().openSpendStarsScreen());
@@ -928,11 +957,17 @@ export function createModals({
   }
   const spendStarsDriveBtn = doc.getElementById('spend-stars-drive');
   if (spendStarsDriveBtn) {
-    bindHudButtonClick(spendStarsDriveBtn, () => getActions().startFreshRun(driveAgain));
+    bindHudButtonClick(spendStarsDriveBtn, () => {
+      void mobileShell.onPlayGesture();
+      getActions().startFreshRun(driveAgain);
+    });
   }
   const driveAgainBtn = doc.getElementById('drive-again');
   if (driveAgainBtn) {
-    driveAgainBtn.addEventListener('click', () => getActions().startFreshRun(driveAgain));
+    driveAgainBtn.addEventListener('click', () => {
+      void mobileShell.onPlayGesture();
+      getActions().startFreshRun(driveAgain);
+    });
   }
   if (runOverTitleBtnEl) {
     runOverTitleBtnEl.addEventListener('click', () => getActions().leaveToTitle());
@@ -1073,6 +1108,15 @@ export function createModals({
       saveSettings(state.settings, storage);
       onControlsSettingsChange?.();
       syncControlsSettingsUi();
+    });
+  }
+  if (settingResetHintsEl) {
+    bindHudButtonClick(settingResetHintsEl, () => {
+      resetOnboardingHints(state.settings, storage);
+      onHintsReset?.();
+      setHintsResetNotice(
+        'Onboarding hints reset — hints will replay during Grace and Deliveries 1–2.',
+      );
     });
   }
   if (settingResetKeysEl) {
@@ -1292,5 +1336,6 @@ export function createModals({
     isKeybindCapturing() {
       return keybindCapture !== null;
     },
+    mobileShell,
   };
 }
