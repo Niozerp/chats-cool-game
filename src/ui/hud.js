@@ -23,6 +23,7 @@ import { terrainSurfacePoint } from '../game/terrain.js';
 import { RADAR_RANGE, ZOMBIE_TYPES, computeRadarBlips } from '../game/zombies.js';
 import { resolveGunAimOnSphere } from '../input/aim.js';
 import { formatActionHint } from '../input/inputManager.js';
+import { getPrimaryKeyLabel } from '../input/keybindings.js';
 import { compassScreenPosition, computeCompass, formatDistance } from './navigation.js';
 import { rayTargetHitOnSphere, reticlePointOnSphere } from './reticle.js';
 
@@ -240,6 +241,10 @@ export function createHud({ doc = document, win = globalThis } = {}) {
     const nearEnterableCar = Boolean(
       findNearestEnterableCar(state.player, state.cars, ENTER_RADIUS, state.planet.radius),
     );
+    const desktopActionLabel =
+      activeBackend === 'desktop'
+        ? getPrimaryKeyLabel(state.settings?.keybindings, 'action')
+        : undefined;
     const actionDecision = resolveFoundGunAction({
       driving: state.driving,
       nearbyFoundGun,
@@ -247,6 +252,7 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       nearEnterableCar,
       lastDrivingSwapSpotId: state.lastDrivingSwapSpotId,
       backend: activeBackend,
+      actionLabel: desktopActionLabel,
     });
     if (state.menu.screen === 'playing') {
       state.lastDrivingSwapSpotId = actionDecision.nextLastDrivingSwapSpotId;
@@ -275,7 +281,9 @@ export function createHud({ doc = document, win = globalThis } = {}) {
           : null;
       if (nearbyPrompt) {
         foundCarPromptEl.hidden = false;
-        const hint = nearbyPrompt.canEnter ? formatActionHint('enterCar', activeBackend) : '';
+        const hint = nearbyPrompt.canEnter
+          ? formatActionHint('enterCar', activeBackend, { keybindings: state.settings?.keybindings })
+          : '';
         const enterHint = hint ? ` · ${hint}` : '';
         foundCarPromptEl.textContent = `${nearbyPrompt.text}${enterHint}`;
       } else {
