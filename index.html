@@ -1036,6 +1036,170 @@
       font: 800 12px ui-monospace, SFMono-Regular, Menlo, monospace;
       white-space: nowrap;
     }
+    /* 2-tab Spend Stars hub & Run Over Milestone callout (ticket #126). */
+    .run-over-milestones {
+      width: 100%;
+      max-width: 640px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, rgba(251, 191, 36, 0.2), rgba(56, 224, 123, 0.16));
+      border: 2px solid rgba(251, 191, 36, 0.65);
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .run-over-milestones[hidden] { display: none; }
+    .run-over-milestones-title {
+      font: 800 12px system-ui, sans-serif;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #fde047;
+    }
+    .run-over-milestone-row {
+      font: 700 14px system-ui, sans-serif;
+      color: #fff;
+    }
+    .spend-stars-tabs {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      width: 100%;
+      max-width: 520px;
+    }
+    .screen button.spend-stars-tab {
+      flex: 1 1 0;
+      min-height: 48px;
+      padding: 8px 16px;
+      font: 800 15px system-ui, sans-serif;
+      background: rgba(14, 22, 38, 0.72);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      color: #cbd5e1;
+    }
+    .screen button.spend-stars-tab.is-active {
+      background: linear-gradient(145deg, rgba(251, 191, 36, 0.35), rgba(56, 224, 123, 0.25));
+      border-color: #fde047;
+      color: #fff;
+    }
+    .spend-stars-panel {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .spend-stars-panel[hidden] { display: none; }
+    .spend-stars-refund-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .screen button#spend-stars-refund {
+      min-height: 48px;
+      min-width: 196px;
+      padding: 8px 18px;
+      font: 800 14px system-ui, sans-serif;
+      background: rgba(255, 87, 87, 0.22);
+      border: 2px solid rgba(255, 148, 148, 0.65);
+      color: #fff;
+    }
+    .screen button#spend-stars-refund:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    #spend-stars-milestones-summary {
+      margin: 0;
+      font: 700 14px system-ui, sans-serif;
+      color: #fde047;
+      font-variant-numeric: tabular-nums;
+    }
+    .milestone-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      width: 100%;
+    }
+    .milestone-card {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(14, 22, 38, 0.78);
+      border: 2px solid rgba(255, 255, 255, 0.28);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-align: left;
+    }
+    .milestone-card.is-claimed {
+      background: linear-gradient(145deg, rgba(56, 224, 123, 0.2), rgba(251, 191, 36, 0.16));
+      border-color: rgba(56, 224, 123, 0.75);
+    }
+    .milestone-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .milestone-name {
+      font: 800 15px system-ui, sans-serif;
+      color: #fff;
+    }
+    .milestone-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font: 800 11px system-ui, sans-serif;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: rgba(148, 163, 184, 0.24);
+      color: #cbd5e1;
+      white-space: nowrap;
+    }
+    .milestone-card.is-claimed .milestone-badge {
+      background: rgba(56, 224, 123, 0.28);
+      color: #bbf7d0;
+    }
+    .milestone-desc {
+      font: 600 12px/1.3 system-ui, sans-serif;
+      color: #cbd5e1;
+    }
+    .milestone-progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .milestone-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #fbbf24, #38e07b);
+      transition: width 160ms ease;
+    }
+    .milestone-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .milestone-progress-text {
+      color: #bfdbfe;
+    }
+    .milestone-reward {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(251, 191, 36, 0.2);
+      color: #fde047;
+      white-space: nowrap;
+    }
+    @media (max-height: 460px) {
+      #spend-stars-screen { gap: 8px; padding: 12px; }
+      .milestone-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+      .milestone-card { padding: 8px 10px; gap: 4px; }
+    }
     #leave-level[hidden] { display: none; }
     /* Touch pause button (ticket #56): top-left, large touch target. */
     #pause-btn {
@@ -1848,6 +2012,7 @@
   <div id="run-over-screen" class="screen" hidden>
     <h1 id="run-over-title">Run Over</h1>
     <dl id="run-over-list" class="run-over-list"></dl>
+    <div id="run-over-milestones" class="run-over-milestones" hidden aria-live="polite"></div>
     <div class="run-over-actions">
       <button id="spend-stars" type="button">Spend Stars</button>
       <button id="drive-again" type="button">Drive Again</button>
@@ -1857,7 +2022,20 @@
     <h2 id="spend-stars-title">Spend Stars</h2>
     <div id="spend-stars-balance">★ 0</div>
     <p id="spend-stars-career" class="subtitle"></p>
-    <div id="spend-stars-choices" class="upgrade-choices"></div>
+    <div class="spend-stars-tabs" role="tablist" aria-label="Spend Stars sections">
+      <button id="spend-stars-tab-upgrades" class="spend-stars-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="spend-stars-panel-upgrades" data-spend-tab="upgrades">Passive Upgrades</button>
+      <button id="spend-stars-tab-milestones" class="spend-stars-tab" type="button" role="tab" aria-selected="false" aria-controls="spend-stars-panel-milestones" data-spend-tab="milestones">Milestones</button>
+    </div>
+    <div id="spend-stars-panel-upgrades" class="spend-stars-panel" role="tabpanel" aria-labelledby="spend-stars-tab-upgrades">
+      <div id="spend-stars-choices" class="upgrade-choices"></div>
+      <div class="spend-stars-refund-row">
+        <button id="spend-stars-refund" type="button" disabled>Refund All (0 ★)</button>
+      </div>
+    </div>
+    <div id="spend-stars-panel-milestones" class="spend-stars-panel" role="tabpanel" aria-labelledby="spend-stars-tab-milestones" hidden>
+      <p id="spend-stars-milestones-summary">0 / 8 Milestones Claimed</p>
+      <div id="spend-stars-milestones-list" class="milestone-grid"></div>
+    </div>
     <div class="run-over-actions">
       <button id="spend-stars-back" type="button">Back</button>
       <button id="spend-stars-drive" type="button">Drive Again</button>

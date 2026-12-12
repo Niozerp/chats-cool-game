@@ -4,7 +4,13 @@
 // Settings DOM builders are sectioned by concern (Audio, Graphics, Controls, Data)
 // so #115, #116, #127, #129, #130, and #131 edit disjoint helpers.
 import { hasCheckpoint } from '../game/checkpoint.js';
-import { formatCareerLine, getPassiveUpgradeOffers } from '../game/metaProgression.js';
+import {
+  formatCareerLine,
+  formatMilestoneCallout,
+  getMilestoneStatuses,
+  getPassiveUpgradeOffers,
+  getTotalSpentUpgradeStars,
+} from '../game/metaProgression.js';
 import { canRerollPerkOffer, getRerollCost } from '../game/progression.js';
 import { formatCurrentBuildSummary, getPerkSynergyHints } from '../game/synergies.js';
 import {
@@ -69,10 +75,18 @@ export function createModals({
   const runOverEl = doc.getElementById('run-over-screen');
   const runOverTitleEl = doc.getElementById('run-over-title');
   const runOverListEl = doc.getElementById('run-over-list');
+  const runOverMilestonesEl = doc.getElementById('run-over-milestones');
   const spendStarsScreenEl = doc.getElementById('spend-stars-screen');
   const spendStarsBalanceEl = doc.getElementById('spend-stars-balance');
   const spendStarsCareerEl = doc.getElementById('spend-stars-career');
+  const spendStarsTabUpgradesEl = doc.getElementById('spend-stars-tab-upgrades');
+  const spendStarsTabMilestonesEl = doc.getElementById('spend-stars-tab-milestones');
+  const spendStarsPanelUpgradesEl = doc.getElementById('spend-stars-panel-upgrades');
+  const spendStarsPanelMilestonesEl = doc.getElementById('spend-stars-panel-milestones');
   const spendStarsChoicesEl = doc.getElementById('spend-stars-choices');
+  const spendStarsRefundEl = doc.getElementById('spend-stars-refund');
+  const spendStarsMilestonesSummaryEl = doc.getElementById('spend-stars-milestones-summary');
+  const spendStarsMilestonesListEl = doc.getElementById('spend-stars-milestones-list');
   const pauseScreenEl = doc.getElementById('pause-screen');
   const pauseNoticeEl = doc.getElementById('pause-notice');
   const pauseBuildSummaryEl = doc.getElementById('pause-build-summary');
@@ -134,6 +148,7 @@ export function createModals({
   let pwaNeedsRefresh = false;
   let keybindCapture = null;
   let keybindCaptureCallback = onKeybindCaptureChange;
+  let spendStarsTab = 'upgrades';
 
   function syncPwaUpdateBanner() {
     if (!pwaUpdateBannerEl) return;
@@ -409,57 +424,165 @@ export function createModals({
     if (runOverTitleEl && summary) {
       runOverTitleEl.textContent = summary.victory ? 'Shift Complete!' : 'Run Over';
     }
-    if (!runOverListEl || !summary) return;
-    runOverListEl.innerHTML = '';
-    for (const item of summary.items) {
-      const row = doc.createElement('div');
-      row.className = 'run-over-item';
-      row.dataset.summaryKey = item.key;
-      const dt = doc.createElement('dt');
-      dt.textContent = item.label;
-      const dd = doc.createElement('dd');
-      dd.textContent = item.value;
-      row.appendChild(dt);
-      row.appendChild(dd);
-      runOverListEl.appendChild(row);
+    if (runOverListEl && summary) {
+      runOverListEl.innerHTML = '';
+      for (const item of summary.items) {
+        const row = doc.createElement('div');
+        row.className = 'run-over-item';
+        row.dataset.summaryKey = item.key;
+        const dt = doc.createElement('dt');
+        dt.textContent = item.label;
+        const dd = doc.createElement('dd');
+        dd.textContent = item.value;
+        row.appendChild(dt);
+        row.appendChild(dd);
+        runOverListEl.appendChild(row);
+      }
+    }
+    if (runOverMilestonesEl && summary) {
+      const unlocked = Array.isArray(summary.newlyUnlockedMilestones)
+        ? summary.newlyUnlockedMilestones
+        : [];
+      runOverMilestonesEl.innerHTML = '';
+      if (unlocked.length === 0) {
+        runOverMilestonesEl.hidden = true;
+      } else {
+        runOverMilestonesEl.hidden = false;
+        const title = doc.createElement('div');
+        title.className = 'run-over-milestones-title';
+        title.textContent =
+          unlocked.length === 1 ? 'Milestone Unlocked' : `${unlocked.length} Milestones Unlocked`;
+        runOverMilestonesEl.appendChild(title);
+        for (const m of unlocked) {
+          const line = doc.createElement('div');
+          line.className = 'run-over-milestone-row';
+          line.dataset.milestoneId = m.id;
+          line.textContent = m.callout || formatMilestoneCallout(m);
+          runOverMilestonesEl.appendChild(line);
+        }
+      }
+    }
+  }
+
+  function syncSpendStarsTabsUi() {
+    const isMilestones = spendStarsTab === 'milestones';
+    if (spendStarsTabUpgradesEl) {
+      spendStarsTabUpgradesEl.classList.toggle('is-active', !isMilestones);
+      spendStarsTabUpgradesEl.setAttribute('aria-selected', String(!isMilestones));
+    }
+    if (spendStarsTabMilestonesEl) {
+      spendStarsTabMilestonesEl.classList.toggle('is-active', isMilestones);
+      spendStarsTabMilestonesEl.setAttribute('aria-selected', String(isMilestones));
+    }
+    if (spendStarsPanelUpgradesEl) spendStarsPanelUpgradesEl.hidden = isMilestones;
+    if (spendStarsPanelMilestonesEl) spendStarsPanelMilestonesEl.hidden = !isMilestones;
+  }
+
+  function setSpendStarsTab(nextTab) {
+    spendStarsTab = nextTab === 'milestones' ? 'milestones' : 'upgrades';
+    syncSpendStarsTabsUi();
+    renderSpendStarsScreen();
+  }
+
+  function renderSpendStarsMilestones() {
+    const statuses = getMilestoneStatuses(state.metaState);
+    const claimedCount = statuses.filter((s) => s.claimed).length;
+    if (spendStarsMilestonesSummaryEl) {
+      spendStarsMilestonesSummaryEl.textContent = `${claimedCount} / ${statuses.length} Milestones Claimed`;
+    }
+    if (!spendStarsMilestonesListEl) return;
+    spendStarsMilestonesListEl.innerHTML = '';
+    for (const m of statuses) {
+      const card = doc.createElement('div');
+      card.className = m.claimed ? 'milestone-card is-claimed' : 'milestone-card';
+      if (m.claimed) card.classList.add('is-claimed');
+      card.dataset.milestoneId = m.id;
+      const header = doc.createElement('div');
+      header.className = 'milestone-header';
+      const nameEl = doc.createElement('span');
+      nameEl.className = 'milestone-name';
+      nameEl.textContent = m.name;
+      const badgeEl = doc.createElement('span');
+      badgeEl.className = 'milestone-badge';
+      badgeEl.textContent = m.claimed ? 'Claimed' : 'In Progress';
+      header.appendChild(nameEl);
+      header.appendChild(badgeEl);
+      const descEl = doc.createElement('span');
+      descEl.className = 'milestone-desc';
+      descEl.textContent = m.description;
+      const track = doc.createElement('div');
+      track.className = 'milestone-progress-track';
+      track.setAttribute('role', 'progressbar');
+      const pct = Math.round(m.progress * 100);
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      track.setAttribute('aria-valuenow', String(pct));
+      const fill = doc.createElement('div');
+      fill.className = 'milestone-progress-fill';
+      fill.style.width = `${pct}%`;
+      track.appendChild(fill);
+      const footer = doc.createElement('div');
+      footer.className = 'milestone-footer';
+      const progText = doc.createElement('span');
+      progText.className = 'milestone-progress-text';
+      progText.textContent = m.progressText;
+      const rewardEl = doc.createElement('span');
+      rewardEl.className = 'milestone-reward';
+      rewardEl.textContent = m.rewardText;
+      footer.appendChild(progText);
+      footer.appendChild(rewardEl);
+      card.appendChild(header);
+      card.appendChild(descEl);
+      card.appendChild(track);
+      card.appendChild(footer);
+      spendStarsMilestonesListEl.appendChild(card);
     }
   }
 
   function renderSpendStarsScreen() {
     if (spendStarsBalanceEl) spendStarsBalanceEl.textContent = `★ ${state.metaState.stars}`;
     if (spendStarsCareerEl) spendStarsCareerEl.textContent = formatCareerLine(state.metaState);
-    if (!spendStarsChoicesEl) return;
-    spendStarsChoicesEl.innerHTML = '';
-    for (const offer of getPassiveUpgradeOffers(state.metaState)) {
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.className = 'upgrade-card';
-      btn.dataset.upgradeId = offer.id;
-      btn.disabled = !offer.affordable;
-      const header = doc.createElement('div');
-      header.className = 'perk-card-header';
-      const nameEl = doc.createElement('span');
-      nameEl.className = 'perk-card-name';
-      nameEl.textContent = offer.name;
-      const costEl = doc.createElement('span');
-      costEl.className = 'upgrade-card-cost';
-      costEl.textContent = offer.maxed ? 'MAX' : `★ ${offer.cost}`;
-      header.appendChild(nameEl);
-      header.appendChild(costEl);
-      const rankEl = doc.createElement('span');
-      rankEl.className = 'perk-card-level';
-      rankEl.textContent = `Rank ${offer.rank} / ${offer.maxRank}`;
-      const descEl = doc.createElement('span');
-      descEl.className = 'perk-card-desc';
-      descEl.textContent = offer.description;
-      btn.appendChild(header);
-      btn.appendChild(rankEl);
-      btn.appendChild(descEl);
-      btn.addEventListener('click', () => {
-        getActions().buyPassiveUpgradeAction(offer.id);
-      });
-      spendStarsChoicesEl.appendChild(btn);
+    syncSpendStarsTabsUi();
+    if (spendStarsRefundEl) {
+      const refundable = getTotalSpentUpgradeStars(state.metaState);
+      spendStarsRefundEl.disabled = refundable <= 0;
+      spendStarsRefundEl.textContent =
+        refundable > 0 ? `Refund All (+${refundable} ★)` : 'Refund All (0 ★)';
     }
+    if (spendStarsChoicesEl) {
+      spendStarsChoicesEl.innerHTML = '';
+      for (const offer of getPassiveUpgradeOffers(state.metaState)) {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'upgrade-card';
+        btn.dataset.upgradeId = offer.id;
+        btn.disabled = !offer.affordable;
+        const header = doc.createElement('div');
+        header.className = 'perk-card-header';
+        const nameEl = doc.createElement('span');
+        nameEl.className = 'perk-card-name';
+        nameEl.textContent = offer.name;
+        const costEl = doc.createElement('span');
+        costEl.className = 'upgrade-card-cost';
+        costEl.textContent = offer.maxed ? 'MAX' : `★ ${offer.cost}`;
+        header.appendChild(nameEl);
+        header.appendChild(costEl);
+        const rankEl = doc.createElement('span');
+        rankEl.className = 'perk-card-level';
+        rankEl.textContent = `Rank ${offer.rank} / ${offer.maxRank}`;
+        const descEl = doc.createElement('span');
+        descEl.className = 'perk-card-desc';
+        descEl.textContent = offer.description;
+        btn.appendChild(header);
+        btn.appendChild(rankEl);
+        btn.appendChild(descEl);
+        bindHudButtonClick(btn, () => {
+          getActions().buyPassiveUpgradeAction(offer.id);
+        });
+        spendStarsChoicesEl.appendChild(btn);
+      }
+    }
+    renderSpendStarsMilestones();
   }
 
   function renderPerkModal() {
@@ -666,6 +789,9 @@ export function createModals({
     if (shiftCompleteScreenEl) shiftCompleteScreenEl.hidden = state.menu.screen !== 'shiftComplete';
     if (runOverEl) runOverEl.hidden = state.menu.screen !== 'runOver';
     if (spendStarsScreenEl) spendStarsScreenEl.hidden = state.menu.screen !== 'spendStars';
+    if (state.menu.screen !== 'spendStars') {
+      spendStarsTab = 'upgrades';
+    }
     if (leaveEl) leaveEl.hidden = state.menu.screen !== 'playing';
     if (state.menu.screen === 'paused') {
       renderPauseBuildSummary();
@@ -699,13 +825,22 @@ export function createModals({
   if (spendStarsBtn) {
     spendStarsBtn.addEventListener('click', () => getActions().openSpendStarsScreen());
   }
+  if (spendStarsTabUpgradesEl) {
+    bindHudButtonClick(spendStarsTabUpgradesEl, () => setSpendStarsTab('upgrades'));
+  }
+  if (spendStarsTabMilestonesEl) {
+    bindHudButtonClick(spendStarsTabMilestonesEl, () => setSpendStarsTab('milestones'));
+  }
+  if (spendStarsRefundEl) {
+    bindHudButtonClick(spendStarsRefundEl, () => getActions().refundPassiveUpgradesAction());
+  }
   const spendStarsBackBtn = doc.getElementById('spend-stars-back');
   if (spendStarsBackBtn) {
-    spendStarsBackBtn.addEventListener('click', () => getActions().closeSpendStarsScreen());
+    bindHudButtonClick(spendStarsBackBtn, () => getActions().closeSpendStarsScreen());
   }
   const spendStarsDriveBtn = doc.getElementById('spend-stars-drive');
   if (spendStarsDriveBtn) {
-    spendStarsDriveBtn.addEventListener('click', () => getActions().startFreshRun(driveAgain));
+    bindHudButtonClick(spendStarsDriveBtn, () => getActions().startFreshRun(driveAgain));
   }
   const driveAgainBtn = doc.getElementById('drive-again');
   if (driveAgainBtn) {
@@ -968,6 +1103,11 @@ export function createModals({
         actions.closeSettingsMenu();
         return;
       }
+      if (state.menu.screen === 'spendStars') {
+        e.preventDefault();
+        actions.closeSpendStarsScreen();
+        return;
+      }
     }
     if (
       (state.menu.screen === 'playing' || state.menu.screen === 'paused') &&
@@ -1000,6 +1140,10 @@ export function createModals({
     renderShiftCompleteModal,
     renderRunOverSummary,
     renderSpendStarsScreen,
+    setSpendStarsTab,
+    getSpendStarsTab() {
+      return spendStarsTab;
+    },
     renderPerkModal,
     renderPauseBuildSummary,
     renderShopModal,
