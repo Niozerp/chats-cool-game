@@ -1084,6 +1084,24 @@
       padding: 8px 16px;
       font: 800 14px system-ui, sans-serif;
     }
+    .settings-slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 48px;
+    }
+    .settings-slider {
+      width: 132px;
+      accent-color: #38e07b;
+      cursor: pointer;
+    }
+    .settings-slider-value {
+      min-width: 40px;
+      text-align: right;
+      font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      color: #e2e8f0;
+    }
     .settings-select {
       min-width: 112px;
       min-height: 48px;
@@ -1356,6 +1374,27 @@
       <div class="settings-row">
         <span>Sound</span>
         <button id="setting-sound" type="button" class="settings-toggle" aria-pressed="true">On</button>
+      </div>
+      <div class="settings-row">
+        <label for="setting-master-volume">Master volume</label>
+        <div class="settings-slider-wrap">
+          <input id="setting-master-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Master volume" />
+          <span id="setting-master-volume-value" class="settings-slider-value">100%</span>
+        </div>
+      </div>
+      <div class="settings-row">
+        <label for="setting-sfx-volume">SFX volume</label>
+        <div class="settings-slider-wrap">
+          <input id="setting-sfx-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="100" aria-label="SFX volume" />
+          <span id="setting-sfx-volume-value" class="settings-slider-value">100%</span>
+        </div>
+      </div>
+      <div class="settings-row">
+        <label for="setting-music-volume">Music volume</label>
+        <div class="settings-slider-wrap">
+          <input id="setting-music-volume" class="settings-slider" type="range" min="0" max="100" step="1" value="70" aria-label="Music volume" />
+          <span id="setting-music-volume-value" class="settings-slider-value">70%</span>
+        </div>
       </div>
       <div class="settings-row">
         <span>Camera shake</span>

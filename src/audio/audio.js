@@ -1,84 +1,418 @@
-// Procedural Web Audio SFX: zero external files, safe in headless/test environments.
+// Orbit Eats Web Audio engine: master bus + limiter, priority-capped SFX pool,
+// 10 Gun recipes, zero-allocation procedural vehicle audio, optional CC0 clip
+// fallback, and hardened iOS Safari / visibility lifecycle (ADR-0009, ticket #127).
 
-export function createSoundEngine() {
+import { createAudioBus } from './audioBus.js';
+import {
+  VOICE_CAP_MOBILE,
+  createCc0ClipRegistry,
+  createSfxPlayer,
+  voiceCapForQualityTier,
+} from './sfxRecipes.js';
+import { createVehicleAudio } from './vehicleAudio.js';
+
+export const UNLOCK_GESTURE_EVENTS = Object.freeze([
+  'pointerdown',
+  'touchend',
+  'click',
+  'keydown',
+]);
+
+export const FREEZE_WATCHDOG_MS = 250;
+
+function clampUnit(value, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(1, num));
+}
+
+/**
+ * Create the Orbit Eats Web Audio engine.
+ * Exposes `getAudioContext()`, `getMusicBus()`, and `isUnlocked()` cleanly for
+ * downstream ticket #128 (adaptive soundtrack).
+ */
+export function createSoundEngine(options = {}) {
+  const injectedWin = options.win ?? null;
+  const injectedDoc = options.doc ?? null;
+  const injectedNav = options.nav ?? null;
+  const rng = options.rng ?? Math.random;
+  const cc0Clips = options.cc0Clips ?? createCc0ClipRegistry();
+
+  const initialSettings = options.settings ?? {};
+  let muted =
+    typeof initialSettings.muted === 'boolean'
+      ? initialSettings.muted
+      : typeof initialSettings.sound === 'boolean'
+        ? !initialSettings.sound
+        : false;
+  let masterVolume = clampUnit(initialSettings.masterVolume, 1);
+  let sfxVolume = clampUnit(initialSettings.sfxVolume, 1);
+  let musicVolume = clampUnit(initialSettings.musicVolume, 0.7);
+  let qualityTier = options.qualityTier ?? 'medium';
+  let maxVoices = voiceCapForQualityTier(qualityTier);
+
   let ctx = null;
-  let muted = false;
+  let bus = null;
+  let sfxPlayer = null;
+  let vehicleAudio = null;
+  let gestureListenersArmed = false;
+  let visibilityListenerArmed = false;
+  let watchdogRecoveryPending = false;
+  let watchdogTimer = null;
+  let disposed = false;
 
-  function ensureCtx() {
-    if (muted) return null;
-    if (typeof window === 'undefined') return null;
-    const AC = window.AudioContext || window.webkitAudioContext;
+  function getWin() {
+    if (injectedWin) return injectedWin;
+    return typeof window !== 'undefined' ? window : null;
+  }
+
+  function getDoc() {
+    if (injectedDoc) return injectedDoc;
+    return typeof document !== 'undefined' ? document : null;
+  }
+
+  function getNav() {
+    if (injectedNav) return injectedNav;
+    return typeof navigator !== 'undefined' ? navigator : null;
+  }
+
+  function configureAmbientAudioSession() {
+    const nav = getNav();
+    if (nav && 'audioSession' in nav && nav.audioSession) {
+      try {
+        // Always preserve 'ambient' so we respect iOS silent switch and never
+        // hijack background music/podcasts (ADR-0009).
+        nav.audioSession.type = 'ambient';
+      } catch {
+        // Ignore read-only audioSession in restricted environments.
+      }
+    }
+  }
+
+  function clearWatchdog() {
+    if (watchdogTimer !== null) {
+      clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+    }
+  }
+
+  function handleStateChange() {
+    if (!ctx || disposed) return;
+    if (ctx.state === 'running' && !watchdogRecoveryPending) {
+      detachGestureListeners();
+    } else if (ctx.state === 'interrupted') {
+      armGestureListeners();
+    }
+  }
+
+  function ensureGraph({ allowWhenMuted = false } = {}) {
+    if (disposed) return null;
+    if (muted && !allowWhenMuted) return null;
+    const win = getWin();
+    const AC = options.AudioContextClass ?? win?.AudioContext ?? win?.webkitAudioContext;
     if (!AC) return null;
-    if (!ctx) ctx = new AC();
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    if (!ctx) {
+      configureAmbientAudioSession();
+      ctx = new AC();
+      bus = createAudioBus(ctx, {
+        masterVolume,
+        sfxVolume,
+        musicVolume,
+        muted,
+        rng,
+      });
+      sfxPlayer = createSfxPlayer(bus, { maxVoices, rng, cc0Clips });
+      vehicleAudio = createVehicleAudio(bus, {
+        onBoostCue: (cue) => {
+          if (muted) return;
+          if (cue.kind === 'chargeTier') sfxPlayer.driftBoostChime(cue.tier);
+          else if (cue.kind === 'release') sfxPlayer.driftBoostRelease(cue.tier);
+        },
+      });
+      ctx.addEventListener?.('statechange', handleStateChange);
+    }
     return ctx;
   }
 
-  function tone(freq, endFreq, duration, type = 'triangle', gainVal = 0.14) {
-    const c = ensureCtx();
-    if (!c) return;
-    const now = c.currentTime;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
-    gain.gain.setValueAtTime(gainVal, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    osc.connect(gain);
-    gain.connect(c.destination);
-    osc.start(now);
-    osc.stop(now + duration);
+  function resumeContextIfNeeded(c) {
+    if (!c) return Promise.resolve(false);
+    if (c.state === 'running') {
+      detachGestureListeners();
+      return Promise.resolve(true);
+    }
+    if (c.state === 'suspended' || c.state === 'interrupted') {
+      if (typeof c.resume === 'function') {
+        return Promise.resolve(c.resume())
+          .then(() => {
+            if (c.state === 'running') detachGestureListeners();
+            return c.state === 'running';
+          })
+          .catch(() => false);
+      }
+    }
+    return Promise.resolve(c.state === 'running');
   }
 
-  function fanfare() {
-    [523, 659, 784, 1046].forEach((f, i) => {
-      setTimeout(() => tone(f, f * 1.02, 0.18, 'triangle', 0.14), i * 100);
+  function onUserGesture() {
+    watchdogRecoveryPending = false;
+    void unlock();
+  }
+
+  function armGestureListeners() {
+    if (gestureListenersArmed || disposed) return;
+    const win = getWin();
+    if (!win || typeof win.addEventListener !== 'function') return;
+    gestureListenersArmed = true;
+    // Deliberately NO { once: true } — listeners remain attached until ctx.state === 'running'
+    // because iOS Safari can ignore the first touchstart/pointerdown gesture.
+    for (const evt of UNLOCK_GESTURE_EVENTS) {
+      win.addEventListener(evt, onUserGesture, { capture: true, passive: true });
+    }
+  }
+
+  function detachGestureListeners() {
+    if (!gestureListenersArmed) return;
+    const win = getWin();
+    gestureListenersArmed = false;
+    if (!win || typeof win.removeEventListener !== 'function') return;
+    for (const evt of UNLOCK_GESTURE_EVENTS) {
+      win.removeEventListener(evt, onUserGesture, { capture: true });
+    }
+  }
+
+  function scheduleFreezeWatchdog() {
+    clearWatchdog();
+    if (!ctx || disposed || muted) return;
+    const snapshotTime = ctx.currentTime;
+    watchdogTimer = setTimeout(() => {
+      watchdogTimer = null;
+      if (disposed || !ctx || muted) return;
+      const doc = getDoc();
+      if (doc && doc.visibilityState === 'hidden') return;
+      // WebKit Bug 276016: ctx.state reports 'running' while currentTime stays frozen.
+      if (ctx.state === 'running' && ctx.currentTime === snapshotTime) {
+        watchdogRecoveryPending = true;
+        armGestureListeners();
+        if (typeof ctx.suspend === 'function' && typeof ctx.resume === 'function') {
+          Promise.resolve(ctx.suspend())
+            .then(() => ctx && !disposed && ctx.resume())
+            .catch(() => {});
+        }
+      } else if (ctx.state === 'running' && ctx.currentTime > snapshotTime) {
+        watchdogRecoveryPending = false;
+        detachGestureListeners();
+      }
+    }, FREEZE_WATCHDOG_MS);
+  }
+
+  function onVisibilityChange() {
+    const doc = getDoc();
+    if (!doc || disposed) return;
+    const hidden = doc.visibilityState === 'hidden';
+    if (hidden) {
+      clearWatchdog();
+      vehicleAudio?.mute(ctx?.currentTime ?? 0);
+      bus?.setBackgroundHidden(true);
+      if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+        Promise.resolve(ctx.suspend()).catch(() => {});
+      }
+      return;
+    }
+
+    bus?.setBackgroundHidden(false);
+    if (!ctx || muted) return;
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+      void resumeContextIfNeeded(ctx);
+    }
+    scheduleFreezeWatchdog();
+  }
+
+  function attachLifecycle() {
+    configureAmbientAudioSession();
+    armGestureListeners();
+    const doc = getDoc();
+    if (!visibilityListenerArmed && doc && typeof doc.addEventListener === 'function') {
+      visibilityListenerArmed = true;
+      doc.addEventListener('visibilitychange', onVisibilityChange);
+    }
+  }
+
+  function detachLifecycle() {
+    clearWatchdog();
+    detachGestureListeners();
+    const doc = getDoc();
+    if (visibilityListenerArmed && doc && typeof doc.removeEventListener === 'function') {
+      visibilityListenerArmed = false;
+      doc.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+  }
+
+  function unlock() {
+    const c = ensureGraph({ allowWhenMuted: true });
+    if (!c) return Promise.resolve(false);
+    return resumeContextIfNeeded(c);
+  }
+
+  function setMuted(val) {
+    muted = Boolean(val);
+    bus?.setMuted(muted);
+    sfxPlayer?.resetCooldowns();
+    if (muted) {
+      clearWatchdog();
+      vehicleAudio?.mute(ctx?.currentTime ?? 0);
+    }
+    return muted;
+  }
+
+  function toggleMute() {
+    return setMuted(!muted);
+  }
+
+  function setMasterVolume(val) {
+    masterVolume = clampUnit(val, masterVolume);
+    bus?.setMasterVolume(masterVolume);
+    return masterVolume;
+  }
+
+  function setSfxVolume(val) {
+    sfxVolume = clampUnit(val, sfxVolume);
+    bus?.setSfxVolume(sfxVolume);
+    return sfxVolume;
+  }
+
+  function setMusicVolume(val) {
+    musicVolume = clampUnit(val, musicVolume);
+    bus?.setMusicVolume(musicVolume);
+    return musicVolume;
+  }
+
+  function applySettings(settings) {
+    if (!settings || typeof settings !== 'object') return;
+    if (typeof settings.sound === 'boolean') muted = !settings.sound;
+    if (typeof settings.muted === 'boolean') muted = settings.muted;
+    if (settings.masterVolume !== undefined) {
+      masterVolume = clampUnit(settings.masterVolume, masterVolume);
+    }
+    if (settings.sfxVolume !== undefined) {
+      sfxVolume = clampUnit(settings.sfxVolume, sfxVolume);
+    }
+    if (settings.musicVolume !== undefined) {
+      musicVolume = clampUnit(settings.musicVolume, musicVolume);
+    }
+    bus?.applySettings({ masterVolume, sfxVolume, musicVolume, muted });
+    if (muted) {
+      clearWatchdog();
+      vehicleAudio?.mute(ctx?.currentTime ?? 0);
+    }
+  }
+
+  function setQualityTier(tier) {
+    qualityTier = tier ?? 'medium';
+    maxVoices = voiceCapForQualityTier(qualityTier);
+    sfxPlayer?.setQualityTier(qualityTier);
+    return maxVoices;
+  }
+
+  function withSfx(fn) {
+    if (muted || disposed) return false;
+    const c = ensureGraph();
+    if (!c || !sfxPlayer) return false;
+    if (c.state === 'suspended' || c.state === 'interrupted') {
+      void resumeContextIfNeeded(c);
+    }
+    return fn(sfxPlayer);
+  }
+
+  function updateVehicle(telemetry) {
+    if (disposed) return;
+    if (muted) {
+      vehicleAudio?.mute(ctx?.currentTime ?? 0);
+      return;
+    }
+    // Only drive continuous vehicle audio once AudioContext has been unlocked/initialized.
+    if (!ctx || !vehicleAudio) return;
+    const doc = getDoc();
+    const active = doc ? doc.visibilityState !== 'hidden' : true;
+    vehicleAudio.update({
+      ...telemetry,
+      active: active && ctx.state === 'running' && telemetry?.active !== false,
     });
   }
 
+  function dispose() {
+    disposed = true;
+    detachLifecycle();
+    ctx?.removeEventListener?.('statechange', handleStateChange);
+    sfxPlayer?.clearAll(ctx?.currentTime ?? 0);
+    vehicleAudio?.dispose();
+  }
+
+  if (options.autoLifecycle !== false) {
+    attachLifecycle();
+  }
+
   return {
+    // Lifecycle & downstream #128 adaptive soundtrack seams
+    unlock,
+    attachLifecycle,
+    detachLifecycle,
+    dispose,
+    isUnlocked: () => Boolean(ctx && ctx.state === 'running'),
+    getAudioContext: () => ctx,
+    getBus: () => bus,
+    getMusicBus: () => bus?.musicBus ?? null,
+    getSfxBus: () => bus?.sfxBus ?? null,
+    getVehicleBus: () => bus?.vehicleBus ?? null,
+    cc0Clips,
+
+    // Settings & quality scaling
     isMuted: () => muted,
-    setMuted: (val) => { muted = Boolean(val); return muted; },
-    toggleMute: () => { muted = !muted; return muted; },
-    unlock: () => { ensureCtx(); },
-    shoot: () => tone(560, 180, 0.09, 'square', 0.08),
-    hit: (step = 0) => tone(420 + step * 110, 680 + step * 120, 0.12, 'triangle', 0.13),
-    zombiePop: () => {
-      tone(340, 140, 0.07, 'triangle', 0.14);
-      setTimeout(() => tone(580, 920, 0.06, 'sine', 0.11), 35);
-    },
-    buzz: () => tone(190, 110, 0.18, 'sawtooth', 0.1),
-    heartLoss: () => {
-      tone(220, 115, 0.16, 'sawtooth', 0.12);
-      setTimeout(() => tone(150, 85, 0.14, 'sawtooth', 0.1), 90);
-    },
-    smash: () => tone(160, 55, 0.14, 'sawtooth', 0.14),
-    wreck: () => {
-      tone(160, 48, 0.22, 'sawtooth', 0.16);
-      setTimeout(() => tone(110, 42, 0.2, 'square', 0.12), 70);
-    },
-    jump: () => tone(240, 620, 0.16, 'sine', 0.12),
-    land: () => tone(130, 50, 0.1, 'triangle', 0.12),
-    coin: () => {
-      tone(880, 1175, 0.07, 'sine', 0.1);
-      setTimeout(() => tone(1175, 1568, 0.09, 'sine', 0.1), 50);
-    },
-    pickup: () => {
-      tone(523, 659, 0.09, 'triangle', 0.12);
-      setTimeout(() => tone(659, 784, 0.11, 'triangle', 0.12), 70);
-    },
-    levelUp: () => {
-      [440, 554, 659, 880].forEach((f, i) => {
-        setTimeout(() => tone(f, f * 1.04, 0.15, 'triangle', 0.14), i * 80);
-      });
-    },
-    gateOpen: () => {
-      tone(440, 554, 0.12, 'triangle', 0.13);
-      setTimeout(() => tone(554, 659, 0.12, 'triangle', 0.13), 90);
-      setTimeout(() => tone(659, 880, 0.2, 'triangle', 0.15), 180);
-    },
-    delivery: fanfare,
-    levelComplete: fanfare,
+    setMuted,
+    toggleMute,
+    setMasterVolume,
+    setSfxVolume,
+    setMusicVolume,
+    applySettings,
+    getVolumes: () => ({
+      masterVolume,
+      sfxVolume,
+      musicVolume,
+      muted,
+    }),
+    setQualityTier,
+    getVoiceCap: () => sfxPlayer?.pool.getMaxVoices() ?? maxVoices ?? VOICE_CAP_MOBILE,
+    getActiveVoiceCount: () => sfxPlayer?.pool.getActiveCount(ctx?.currentTime ?? 0) ?? 0,
+    getVoiceStats: () => sfxPlayer?.pool.getStats() ?? null,
+
+    // Continuous vehicle audio
+    updateVehicle,
+    muteVehicle: () => vehicleAudio?.mute(ctx?.currentTime ?? 0),
+    getVehicleDebugState: () => vehicleAudio?.getDebugState() ?? null,
+
+    // One-shot SFX events (all sample-accurately scheduled on ctx.currentTime)
+    shoot: (gunId = 'dart') => withSfx((p) => p.shoot(gunId)),
+    hit: (step = 0) => withSfx((p) => p.hit(step)),
+    zombiePop: () => withSfx((p) => p.zombiePop()),
+    buzz: () => withSfx((p) => p.buzz()),
+    heartLoss: () => withSfx((p) => p.heartLoss()),
+    heartRefill: () => withSfx((p) => p.heartRefill()),
+    smash: (intensity = 1) => withSfx((p) => p.smash(intensity)),
+    collision: (speed = 8) => withSfx((p) => p.collision(speed)),
+    scrape: (speed = 6) => withSfx((p) => p.scrape(speed)),
+    explosion: (radius = 5) => withSfx((p) => p.explosion(radius)),
+    wreck: () => withSfx((p) => p.wreck()),
+    jump: () => withSfx((p) => p.jump()),
+    land: () => withSfx((p) => p.land()),
+    coin: () => withSfx((p) => p.coin()),
+    pickup: () => withSfx((p) => p.pickup()),
+    levelUp: () => withSfx((p) => p.levelUp()),
+    gateOpen: () => withSfx((p) => p.gateOpen()),
+    delivery: () => withSfx((p) => p.delivery()),
+    levelComplete: () => withSfx((p) => p.levelComplete()),
+    driftBoostChime: (tier = 1) => withSfx((p) => p.driftBoostChime(tier)),
+    driftBoostRelease: (tier = 1) => withSfx((p) => p.driftBoostRelease(tier)),
+    dinnerRush: () => withSfx((p) => p.dinnerRush()),
+    shiftComplete: () => withSfx((p) => p.shiftComplete()),
   };
 }

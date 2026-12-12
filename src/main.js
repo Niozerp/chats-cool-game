@@ -6,6 +6,10 @@ import { loadAssetIndex } from './assets/assetIndex.js';
 import { CAR_MODEL_BY_ARCHETYPE } from './assets/carModels.js';
 import { createModelLoader } from './assets/modelLoader.js';
 import { createSoundEngine } from './audio/audio.js';
+import {
+  createAudioFeedbackSubscriber,
+  updateVehicleAudioFromState,
+} from './audio/audioWiring.js';
 import { loadCheckpoint } from './game/checkpoint.js';
 import { installDebugBridge } from './game/debugBridge.js';
 import { FIXED_DT, createRunState } from './game/runState.js';
@@ -43,9 +47,7 @@ window.addEventListener('vite:preloadError', () => {
 
 migrateLegacySaves();
 const state = createRunState();
-const sfx = createSoundEngine();
-addEventListener('pointerdown', () => sfx.unlock(), { once: true });
-addEventListener('keydown', () => sfx.unlock(), { once: true });
+const sfx = createSoundEngine({ settings: state.settings });
 
 const sceneRig = createSceneRig({
   planetRadius: state.planet.radius,
@@ -128,6 +130,7 @@ applyQualityProfile = (profile) => {
   worldRenderer.setQualityProfile(profile);
   carRenderer.setQualityProfile(profile);
   particles.setParticleScale(profile.particleScale);
+  sfx.setQualityTier(profile.tier);
 };
 applyQualityProfile(qualityGovernor.getProfile());
 syncPerfHudVisibility();
@@ -144,23 +147,7 @@ async function ensureTier1BeforePlay() {
 
 // Semantic feedback router: decouples simulation from audio, VFX, camera shake, and UI.
 const feedback = createFeedbackRouter([
-  {
-    onShot: () => sfx.shoot(),
-    onZombieHit: () => sfx.hit(),
-    onZombieKilled: ({ batchIndex }) => { if (batchIndex === 0) sfx.zombiePop(); },
-    onExplosion: () => sfx.smash(),
-    onBreakableSmash: () => sfx.smash(),
-    onCarWreck: () => sfx.wreck(),
-    onHeartLoss: () => sfx.heartLoss(),
-    onCoinPickup: () => sfx.coin(),
-    onDeliveryEvent: ({ event }) => (event === 'pickup' ? sfx.pickup() : sfx.delivery()),
-    onLevelUp: () => sfx.levelUp(),
-    onShopOpen: () => sfx.gateOpen(),
-    onJump: () => sfx.jump(),
-    onLand: () => sfx.land(),
-    onFoundGunSwap: () => sfx.pickup(),
-    onPurchase: () => sfx.pickup(),
-  },
+  createAudioFeedbackSubscriber(sfx, state),
   createRumbleFeedbackSubscriber({
     getSettings: () => state.settings,
     getActiveBackend: () => inputManager.getActiveBackend(),
@@ -228,6 +215,7 @@ const feedback = createFeedbackRouter([
         void requestPersistentStorage({ userInitiated: false });
       } else if (kind === 'settings') {
         inputManager.applySettings(state.settings);
+        sfx.applySettings(state.settings);
         const res = qualityGovernor.setSetting(state.settings.graphicsQuality);
         applyQualityProfile(res.profile);
         syncPerfHudVisibility();
@@ -339,6 +327,7 @@ function frame(now) {
   hud.updatePromptsAndTouchHud(state, backend, activeBackend, inputManager.touchState);
   combatRenderer.updatePlayerAndGunVisuals(state, frameCmd, elapsed);
   carRenderer.updateCarVisualsFrame(state, frameCmd, elapsed);
+  updateVehicleAudioFromState(sfx, state, frameCmd);
   particles.update(elapsed);
 
   const { focus, camAltitude } = cameraRig.updateCamera(state, activeBackend, elapsed);

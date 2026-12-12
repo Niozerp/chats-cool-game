@@ -70,6 +70,12 @@ export function createModals({
   const settingRumbleEl = doc.getElementById('setting-rumble');
   const gamepadStatusNoticeEl = doc.getElementById('gamepad-status-notice');
   const settingSoundEl = doc.getElementById('setting-sound');
+  const settingMasterVolumeEl = doc.getElementById('setting-master-volume');
+  const settingMasterVolumeValEl = doc.getElementById('setting-master-volume-value');
+  const settingSfxVolumeEl = doc.getElementById('setting-sfx-volume');
+  const settingSfxVolumeValEl = doc.getElementById('setting-sfx-volume-value');
+  const settingMusicVolumeEl = doc.getElementById('setting-music-volume');
+  const settingMusicVolumeValEl = doc.getElementById('setting-music-volume-value');
   const settingShakeEl = doc.getElementById('setting-shake');
   const settingGraphicsQualityEl = doc.getElementById('setting-graphics-quality');
   const settingPerfHudEl = doc.getElementById('setting-perf-hud');
@@ -128,13 +134,28 @@ export function createModals({
   }
 
   // ---- Sectioned Settings UI builders ----
+  function syncAudioSlider(inputEl, valueEl, unitValue, fallback) {
+    const num = Number(unitValue);
+    const clamped = Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : fallback;
+    const pct = Math.round(clamped * 100);
+    if (inputEl) inputEl.value = String(pct);
+    if (valueEl) valueEl.textContent = `${pct}%`;
+  }
+
   function syncAudioSettingsUi() {
-    sfx.setMuted(!state.settings.sound);
+    if (typeof sfx.applySettings === 'function') {
+      sfx.applySettings(state.settings);
+    } else {
+      sfx.setMuted(!state.settings.sound);
+    }
     if (muteBtn) muteBtn.textContent = state.settings.sound ? '🔊' : '🔇';
     if (settingSoundEl) {
       settingSoundEl.textContent = state.settings.sound ? 'On' : 'Off';
       settingSoundEl.setAttribute('aria-pressed', String(state.settings.sound));
     }
+    syncAudioSlider(settingMasterVolumeEl, settingMasterVolumeValEl, state.settings.masterVolume, 1);
+    syncAudioSlider(settingSfxVolumeEl, settingSfxVolumeValEl, state.settings.sfxVolume, 1);
+    syncAudioSlider(settingMusicVolumeEl, settingMusicVolumeValEl, state.settings.musicVolume, 0.7);
   }
 
   function syncGraphicsSettingsUi() {
@@ -511,6 +532,20 @@ export function createModals({
       syncSettingsUi();
     });
   }
+  function bindVolumeSlider(inputEl, field) {
+    if (!inputEl) return;
+    const onSlide = () => {
+      const pct = Math.max(0, Math.min(100, Number(inputEl.value) || 0));
+      state.settings[field] = pct / 100;
+      saveSettings(state.settings);
+      syncAudioSettingsUi();
+    };
+    inputEl.addEventListener('input', onSlide);
+    inputEl.addEventListener('change', onSlide);
+  }
+  bindVolumeSlider(settingMasterVolumeEl, 'masterVolume');
+  bindVolumeSlider(settingSfxVolumeEl, 'sfxVolume');
+  bindVolumeSlider(settingMusicVolumeEl, 'musicVolume');
   if (settingShakeEl) {
     settingShakeEl.addEventListener('click', () => {
       setCameraShakeEnabled(state.settings, !state.settings.cameraShake);
