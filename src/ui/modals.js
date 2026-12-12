@@ -63,7 +63,9 @@ export function createModals({
   const settingsCloseEl = doc.getElementById('settings-close');
   const settingDeadzoneEl = doc.getElementById('setting-deadzone');
   const settingDeadzoneValueEl = doc.getElementById('setting-deadzone-value');
-  const touchSizeOptionEls = Array.from(doc.querySelectorAll('[data-touch-size]'));
+  const touchSizeOptionEls = Array.from(
+    typeof doc.querySelectorAll === 'function' ? doc.querySelectorAll('[data-touch-size]') : [],
+  );
   const settingAimAssistEl = doc.getElementById('setting-aim-assist');
   const settingRumbleEl = doc.getElementById('setting-rumble');
   const gamepadStatusNoticeEl = doc.getElementById('gamepad-status-notice');
@@ -378,6 +380,8 @@ export function createModals({
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'shop-card';
+      if (offer.locked) btn.classList.add('is-locked');
+      if (offer.owned) btn.classList.add('is-owned');
       btn.dataset.offerKey = offer.key;
       btn.dataset.offerIndex = String(idx + 1);
       btn.disabled = !offer.affordable;
@@ -391,17 +395,33 @@ export function createModals({
       });
       const priceEl = doc.createElement('span');
       priceEl.className = 'shop-card-price';
-      priceEl.textContent = `$${offer.price}`;
+      priceEl.textContent = offer.locked ? 'LOCKED' : offer.owned ? 'ACTIVE' : `$${offer.price}`;
       header.appendChild(nameEl);
       header.appendChild(priceEl);
       const tierEl = doc.createElement('span');
       tierEl.className = 'perk-card-level';
-      tierEl.textContent = offer.tierLabel;
-      const descEl = doc.createElement('span');
-      descEl.className = 'perk-card-desc';
-      descEl.textContent = offer.description;
+      tierEl.textContent = offer.locked && offer.unlockHint ? offer.unlockHint : offer.tierLabel;
       btn.appendChild(header);
       btn.appendChild(tierEl);
+      if (Array.isArray(offer.statDeltas) && offer.statDeltas.length > 0) {
+        const deltasEl = doc.createElement('div');
+        deltasEl.className = 'shop-deltas';
+        for (const d of offer.statDeltas) {
+          const chip = doc.createElement('span');
+          chip.className =
+            d.positive === true
+              ? 'shop-delta delta-pos'
+              : d.positive === false
+                ? 'shop-delta delta-neg'
+                : 'shop-delta';
+          chip.textContent = `${d.label} ${d.delta}`;
+          deltasEl.appendChild(chip);
+        }
+        btn.appendChild(deltasEl);
+      }
+      const descEl = doc.createElement('span');
+      descEl.className = offer.passive ? 'perk-card-desc shop-card-passive' : 'perk-card-desc';
+      descEl.textContent = offer.passive ?? offer.description;
       btn.appendChild(descEl);
       btn.addEventListener('click', () => getActions().purchaseShopOffer(offer.key));
       shopChoicesEl.appendChild(btn);

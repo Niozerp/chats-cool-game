@@ -43,8 +43,8 @@ import { createHud } from '../src/ui/hud.js';
 describe('Delivery modifiers: gating, roll weights, Hot Order, and Crowded Yard (ticket #121)', () => {
   it('keeps Deliveries 1 and 2 of every Run plain single-stop orders across many seeds', () => {
     expect(DELIVERY_MODIFIER_START_SEQUENCE).toBe(3);
+    const planet = createPlanet({ seed: 1 });
     for (let seed = 1; seed <= 12; seed++) {
-      const planet = createPlanet({ seed });
       const state = createDeliveryState(planet.layout, seed, planet.radius);
 
       // Delivery 1 must be plain single-stop

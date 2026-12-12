@@ -134,6 +134,7 @@ export function createCheckpointSnapshot({
             tires: Math.max(0, Math.trunc(Number(shop.gear?.tires) || 0)),
             armor: Math.max(0, Math.trunc(Number(shop.gear?.armor) || 0)),
             cateringBag: Math.max(0, Math.trunc(Number(shop.gear?.cateringBag) || 0)),
+            bumper: Math.max(0, Math.trunc(Number(shop.gear?.bumper) || 0)),
           },
         }
       : null,
@@ -178,9 +179,21 @@ export function normalizeCheckpoint(data) {
   };
   if (normalized.shop && typeof normalized.shop === 'object') {
     const { gunIndex: _legacyGunIndex, ...restShop } = normalized.shop;
+    const rawGear = restShop.gear && typeof restShop.gear === 'object' ? restShop.gear : null;
     normalized.shop = {
       ...restShop,
       gunId: resolveGunId(normalized.shop),
+      ...(rawGear
+        ? {
+            gear: {
+              engine: Math.max(0, Math.trunc(Number(rawGear.engine) || 0)),
+              tires: Math.max(0, Math.trunc(Number(rawGear.tires) || 0)),
+              armor: Math.max(0, Math.trunc(Number(rawGear.armor) || 0)),
+              cateringBag: Math.max(0, Math.trunc(Number(rawGear.cateringBag) || 0)),
+              bumper: Math.max(0, Math.trunc(Number(rawGear.bumper) || 0)),
+            },
+          }
+        : {}),
     };
   }
   normalized.foundGunOverrides = sanitizeFoundGunOverrides(normalized.foundGunOverrides);

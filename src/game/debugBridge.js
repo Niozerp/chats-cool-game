@@ -1,6 +1,7 @@
 // Debug handle (`window.__game` and `window.__gameDebug`) for automated browser
 // tests and manual inspection (ticket #114). Preserves 100% contract parity.
 import { countActiveBreakables } from './breakables.js';
+import { getCarPassiveModifiers } from './carModel.js';
 import {
   activeDeliveryTarget,
   deliveryHudText,
@@ -9,7 +10,12 @@ import {
   hotStreakCashMultiplier,
 } from './delivery.js';
 import { findNearbyFoundGun, formatFoundGunPrompt } from './foundGuns.js';
-import { formatNearbyCarPrompt, getGarageOffers, getRepairCost } from './garage.js';
+import {
+  formatNearbyCarPrompt,
+  getGarageOffers,
+  getRepairCost,
+  getUnlockedCarArchetypes,
+} from './garage.js';
 import { getPassiveModifiers } from './metaProgression.js';
 import { isOnRoad } from './planetGenerator.js';
 import { formatLevelHud, getPerkModifiers, spawnCoin } from './progression.js';
@@ -244,8 +250,16 @@ export function installDebugBridge(
         seed: state.planet?.seed ?? state.shopState?.seed ?? 0,
       });
     },
+    get carPassives() {
+      return getCarPassiveModifiers(state.activeCar);
+    },
+    get unlockedCars() {
+      return getUnlockedCarArchetypes(state.metaState);
+    },
     get garageOffers() {
-      return getGarageOffers(state.activeCar, state.deliveryState?.cash ?? 0);
+      return getGarageOffers(state.activeCar, state.deliveryState?.cash ?? 0, {
+        metaState: state.metaState,
+      });
     },
     get repairCost() {
       return getRepairCost(state.activeCar);

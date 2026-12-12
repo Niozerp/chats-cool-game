@@ -250,6 +250,11 @@ export const GEAR_TIRES_STEER_STEP = 0.08;
 export const GEAR_ARMOR_HEALTH_STEP = 0.25;
 export const GEAR_CATERING_DECAY_STEP = 0.15;
 export const GEAR_CATERING_DECAY_MIN = 0.35;
+export const GEAR_BUMPER_RAM_SLOW_STEP = 0.2;
+export const GEAR_BUMPER_RAM_SLOW_MIN = 0.1;
+export const GEAR_BUMPER_BRUTE_DAMAGE_STEP = 0.18;
+export const GEAR_BUMPER_BRUTE_DAMAGE_MIN = 0.1;
+export const GEAR_BUMPER_RAM_DAMAGE_STEP = 1;
 
 export const GEAR_SLOTS = [
   {
@@ -280,6 +285,13 @@ export const GEAR_SLOTS = [
     prices: GEAR_PRICES,
     maxTier: GEAR_MAX_TIER,
   },
+  {
+    id: 'bumper',
+    name: 'Bumper',
+    description: '-20% ram speed loss, -18% Brute collision damage, +1 ram kill damage per tier',
+    prices: GEAR_PRICES,
+    maxTier: GEAR_MAX_TIER,
+  },
 ];
 
 const GEAR_BY_ID = new Map(GEAR_SLOTS.map((slot) => [slot.id, slot]));
@@ -303,6 +315,7 @@ export function createShopState(seed = 0) {
       tires: 0,
       armor: 0,
       cateringBag: 0,
+      bumper: 0,
     },
     activeShop: null,
     lastClosedShopKey: null,
@@ -326,20 +339,30 @@ function hashTownSeed(townId, seed = 0) {
   return h >>> 0;
 }
 
+/** Number of curated paid Guns offered at every Town Gun Shop (spec #111, ticket #122). */
+export const TOWN_GUN_STOCK_SIZE = 3;
+
+function isMidTierGun(gun) {
+  return gun.tier === 1 || gun.tier === 2;
+}
+
+function isHighTierGun(gun) {
+  return gun.tier === 2 || gun.tier === 3;
+}
+
 /**
- * Deterministically select 2 to 3 paid Guns for a Town's Gun Shop from the
- * catalog, filtered to exclude the currently equipped Gun and sorted by price.
+ * Deterministically select 3 curated paid Guns for a Town's Gun Shop from the
+ * 10-Gun catalog: at least 1 Tier 1/2 option and at least 1 Tier 2/3 option,
+ * excluding the currently equipped Gun and sorted by price (spec #111, ticket #122).
+ * Shuffles the full non-starter pool before filtering `equippedGunId` so buying
+ * or swapping a Gun never reshuffles the Town's remaining stock.
  * @param {string | number} townId
  * @param {number} [seed]
  * @param {string | null} [equippedGunId]
  */
 export function getTownGunStock(townId, seed = 0, equippedGunId = DEFAULT_GUN_ID) {
   const rand = mulberry32(hashTownSeed(townId, seed));
-  const count = rand() < 0.5 ? 2 : 3;
   const pool = GUN_CATALOG.filter((g) => g.price > 0);
-  // Deterministic Fisher-Yates shuffle on the full non-starter pool before
-  // filtering out `equippedGunId` so buying or swapping a Gun never reshuffles
-  // the Town's remaining stock.
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     const tmp = pool[i];
@@ -347,7 +370,19 @@ export function getTownGunStock(townId, seed = 0, equippedGunId = DEFAULT_GUN_ID
     pool[j] = tmp;
   }
   const filtered = pool.filter((g) => g.id !== equippedGunId);
-  return filtered.slice(0, Math.min(count, filtered.length)).sort((a, b) => a.price - b.price);
+  const targetCount = Math.min(TOWN_GUN_STOCK_SIZE, filtered.length);
+  const selected = filtered.slice(0, targetCount);
+  if (selected.length === TOWN_GUN_STOCK_SIZE) {
+    if (!selected.some(isMidTierGun)) {
+      const mid = filtered.slice(targetCount).find(isMidTierGun);
+      if (mid) selected[targetCount - 1] = mid;
+    }
+    if (!selected.some(isHighTierGun)) {
+      const high = filtered.slice(targetCount).find(isHighTierGun);
+      if (high) selected[targetCount - 1] = high;
+    }
+  }
+  return selected.sort((a, b) => a.price - b.price || a.id.localeCompare(b.id));
 }
 
 /**
@@ -370,6 +405,7 @@ export function getNextGunOffer(state) {
 export function getGearModifiers(state) {
   const g = state?.gear ?? {};
   const tier = (id) => Math.max(0, Math.min(GEAR_MAX_TIER, g[id] ?? 0));
+  const bumperTier = tier('bumper');
   return {
     carSpeedMultiplier: 1 + tier('engine') * GEAR_ENGINE_SPEED_STEP,
     carGripMultiplier: 1 + tier('tires') * GEAR_TIRES_GRIP_STEP,
@@ -379,6 +415,15 @@ export function getGearModifiers(state) {
       GEAR_CATERING_DECAY_MIN,
       1 - tier('cateringBag') * GEAR_CATERING_DECAY_STEP,
     ),
+    ramSpeedLossMultiplier: Math.max(
+      GEAR_BUMPER_RAM_SLOW_MIN,
+      Number((1 - bumperTier * GEAR_BUMPER_RAM_SLOW_STEP).toFixed(4)),
+    ),
+    bruteDamageMultiplier: Math.max(
+      GEAR_BUMPER_BRUTE_DAMAGE_MIN,
+      Number((1 - bumperTier * GEAR_BUMPER_BRUTE_DAMAGE_STEP).toFixed(4)),
+    ),
+    ramBonusDamage: bumperTier * GEAR_BUMPER_RAM_DAMAGE_STEP,
   };
 }
 
@@ -402,17 +447,72 @@ export function applyCarGear(baseStats, gearMods) {
   };
 }
 
+const GEAR_STAT_DELTAS = {
+  engine: [
+    { label: 'SPD', delta: '+12%', positive: true },
+    { label: 'ACC', delta: '+12%', positive: true },
+  ],
+  tires: [
+    { label: 'GRIP', delta: '+15%', positive: true },
+    { label: 'STEER', delta: '+8%', positive: true },
+  ],
+  armor: [{ label: 'HEALTH', delta: '+25%', positive: true }],
+  cateringBag: [{ label: 'DECAY', delta: '-15%', positive: true }],
+  bumper: [
+    { label: 'RAM SLOW', delta: '-20%', positive: true },
+    { label: 'BRUTE DMG', delta: '-18%', positive: true },
+    { label: 'RAM DMG', delta: '+1', positive: true },
+  ],
+};
+
+function gunVolleyDamage(gun) {
+  return gun.damage * (gun.projectiles ?? 1) * (gun.burstCount ?? 1);
+}
+
+function formatSignedNumber(diff, unit = '') {
+  const rounded = Math.round(diff * 10) / 10;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded}${unit}`;
+}
+
+function buildGunStatDeltas(gun, equipped) {
+  const deltas = [];
+  const dmgDiff = gunVolleyDamage(gun) - gunVolleyDamage(equipped);
+  if (Math.abs(dmgDiff) >= 0.1) {
+    deltas.push({ label: 'DMG', delta: formatSignedNumber(dmgDiff), positive: dmgDiff > 0 });
+  }
+  const rofDiff = 1 / gun.cooldown - 1 / equipped.cooldown;
+  if (Math.abs(rofDiff) >= 0.2) {
+    deltas.push({ label: 'ROF', delta: formatSignedNumber(rofDiff, '/s'), positive: rofDiff > 0 });
+  }
+  const rangeDiff = gun.range - equipped.range;
+  if (Math.abs(rangeDiff) >= 1) {
+    deltas.push({ label: 'RNG', delta: formatSignedNumber(rangeDiff, 'm'), positive: rangeDiff > 0 });
+  }
+  if ((gun.piercing ?? 0) > (equipped.piercing ?? 0)) {
+    deltas.push({ label: 'PIERCE', delta: `+${gun.piercing - (equipped.piercing ?? 0)}`, positive: true });
+  }
+  if (gun.splashRadius > 0) {
+    deltas.push({ label: 'BLAST', delta: `${gun.splashRadius}m`, positive: true });
+  }
+  if (deltas.length === 0) {
+    deltas.push({ label: 'DMG', delta: `${gunVolleyDamage(gun)}`, positive: null });
+  }
+  return deltas;
+}
+
 /**
- * Build the current Gun shop offer list: 2 to 3 deterministically seeded Guns
- * for the Town (excluding the currently equipped Gun, priced by tier) plus
- * the next tier for each Gear slot that is not yet maxed (ticket #81).
+ * Build the current Gun shop offer list: 3 deterministically curated Guns
+ * for the Town (excluding the currently equipped Gun, sorted by price) plus
+ * the next tier for each Gear slot that is not yet maxed (tickets #81, #122).
  * @param {ReturnType<typeof createShopState>} state
  * @param {number} [cash]
  * @param {{ townId?: string | number, seed?: number }} [opts]
  */
 export function getShopOffers(state, cash = 0, opts = {}) {
   const offers = [];
-  const equippedId = resolveGunId(state);
+  const equipped = getEquippedGun(state);
+  const equippedId = equipped.id;
   const townId = opts.townId ?? state?.activeShop?.townId ?? 'town-0';
   const seed = opts.seed ?? state?.seed ?? 0;
   const gunStock = getTownGunStock(townId, seed, equippedId);
@@ -425,6 +525,7 @@ export function getShopOffers(state, cash = 0, opts = {}) {
       tierLabel: `Tier ${gun.tier} Gun · ${gun.trait}`,
       price: gun.price,
       description: gun.description,
+      statDeltas: buildGunStatDeltas(gun, equipped),
       affordable: cash >= gun.price,
     });
   }
@@ -440,6 +541,7 @@ export function getShopOffers(state, cash = 0, opts = {}) {
       tierLabel: `Tier ${currentTier + 1} / ${slot.maxTier}`,
       price,
       description: slot.description,
+      statDeltas: (GEAR_STAT_DELTAS[slot.id] ?? []).map((d) => ({ ...d })),
       affordable: cash >= price,
     });
   }

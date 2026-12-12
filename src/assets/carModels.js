@@ -13,6 +13,8 @@ export const CAR_MODEL_BY_ARCHETYPE = {
   fast: 'vehicle-speedster',
   heavy: 'vehicle-monster-truck',
   drifty: 'vehicle-vintage-racer',
+  ram: 'vehicle-truck',
+  turbo: 'vehicle-racer',
 };
 
 /**

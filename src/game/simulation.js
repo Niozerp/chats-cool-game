@@ -25,6 +25,7 @@ import {
   createFoundCarOnSphere,
   exitCarOnSphere,
   findNearestEnterableCar,
+  getCarPassiveModifiers,
   stepCarOnSphere,
   tryEnterCarOnSphere,
 } from './carModel.js';
@@ -45,7 +46,13 @@ import {
   resolveFoundGunAction,
   swapFoundGun,
 } from './foundGuns.js';
-import { buyGarageCar, getGarageOffers, getMechanicOffers, repairCar } from './garage.js';
+import {
+  buyGarageCar,
+  getGarageOffers,
+  getMechanicOffers,
+  getUnlockedCarArchetypes,
+  repairCar,
+} from './garage.js';
 import {
   carVelocityOnSphere,
   detectHitsOnSphere,
@@ -357,7 +364,10 @@ export function createSimulation({
     try {
       await ensureTier1BeforePlay();
       state.menu = transition(state.menu);
-      state.planet = createPlanet({ seed: freshSeed() });
+      state.planet = createPlanet({
+        seed: freshSeed(),
+        unlockedArchetypes: getUnlockedCarArchetypes(state.metaState),
+      });
       applyPlanet();
       persistRunCheckpoint();
       notifyScreenChange();
@@ -374,7 +384,10 @@ export function createSimulation({
     try {
       await ensureTier1BeforePlay();
       state.menu = resumeRun(state.menu);
-      state.planet = createPlanet({ seed: cp.seed });
+      state.planet = createPlanet({
+        seed: cp.seed,
+        unlockedArchetypes: getUnlockedCarArchetypes(state.metaState),
+      });
       applyPlanet(cp);
       notifyScreenChange();
       return true;
@@ -439,7 +452,9 @@ export function createSimulation({
   function getActiveShopOffers() {
     const cash = state.deliveryState?.cash ?? 0;
     const kind = state.shopState?.activeShop?.kind ?? 'gun-shop';
-    if (kind === 'garage') return getGarageOffers(state.activeCar, cash);
+    if (kind === 'garage') {
+      return getGarageOffers(state.activeCar, cash, { metaState: state.metaState });
+    }
     if (kind === 'mechanic') return getMechanicOffers(state.activeCar, cash);
     return getShopOffers(state.shopState, cash, {
       seed: state.planet?.seed ?? state.shopState?.seed ?? 0,
@@ -482,6 +497,7 @@ export function createSimulation({
         {
           carHealthMultiplier:
             mods.carHealthMultiplier * gearMods.carHealthMultiplier * passiveMods.carHealthMultiplier,
+          metaState: state.metaState,
         },
       );
       if (!result.bought) return result;
@@ -619,6 +635,7 @@ export function createSimulation({
     const perkMods = getPerkModifiers(state.progression);
     const gearMods = getGearModifiers(state.shopState);
     const passiveMods = getPassiveModifiers(state.metaState);
+    const carPassives = getCarPassiveModifiers(state.activeCar);
     const equippedGun = getEquippedGun(state.shopState);
 
     if (state.driving) {
@@ -639,7 +656,11 @@ export function createSimulation({
         effectiveCarStats,
         state.planet.radius,
         state.planet.terrain,
-        { onRoad },
+        {
+          onRoad,
+          roadSpeedMultiplier: carPassives.roadSpeedMultiplier,
+          driftAngleControlMultiplier: carPassives.driftAngleControlMultiplier,
+        },
       );
       resolveCarYardCollision(state.activeCar, state.planet.layout.customers, state.planet.radius);
       const obsCol = resolveCarObstacleCollision(
@@ -836,6 +857,8 @@ export function createSimulation({
       crowdedYard,
       layout: state.planet.layout,
       radius: state.planet.radius,
+      ramSpeedLossMultiplier: gearMods.ramSpeedLossMultiplier * carPassives.ramSpeedLossMultiplier,
+      ramBonusDamage: gearMods.ramBonusDamage,
     });
     for (const z of zombieEvents.rammed) {
       feedback.emit('onZombieHit', {
@@ -846,10 +869,21 @@ export function createSimulation({
         isSplash: false,
       });
     }
+    for (const z of zombieEvents.ramDamaged ?? []) {
+      feedback.emit('onZombieHit', {
+        zombie: z,
+        pos: z.pos,
+        altitude: 0.9,
+        damage: 1,
+        isSplash: false,
+      });
+    }
     handleKilledZombies(zombieEvents.rammed, 'ram', passiveMods);
     if (state.menu.screen !== 'playing') return { halted: true };
 
-    const coinPickup = collectCoins(state.progression, body.pos, state.planet.radius);
+    const coinPickup = collectCoins(state.progression, body.pos, state.planet.radius, {
+      pickupRadiusMultiplier: state.driving ? carPassives.drivingPickupRadiusMultiplier : 1,
+    });
     if (coinPickup.cashEarned > 0 && state.deliveryState) {
       state.deliveryState.cash += coinPickup.cashEarned;
       state.runCashEarned += coinPickup.cashEarned;
@@ -859,6 +893,8 @@ export function createSimulation({
     const carDamage = stepCarDamage(state.activeCar, state.player, state.zombieSwarm.zombies, dt, {
       driving: state.driving,
       radius: state.planet.radius,
+      lightZombieDamageMultiplier: carPassives.lightZombieDamageMultiplier,
+      bruteDamageMultiplier: carPassives.bruteDamageMultiplier * gearMods.bruteDamageMultiplier,
     });
     if (carDamage.wrecked) {
       state.driving = false;

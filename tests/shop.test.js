@@ -95,23 +95,23 @@ describe('Guns (tickets #52, #81)', () => {
 });
 
 describe('Shop offers, purchasing, and zone detection (tickets #52, #81)', () => {
-  it('offers 2-3 seeded Guns alongside the 4 Gear slots, and spends Cash by gunId', () => {
+  it('offers 3 curated Guns alongside the 5 Gear slots, and spends Cash by gunId', () => {
     const shop = createShopState();
     const wallet = { cash: 3000 };
 
-    // Initially Dart is equipped; offers include 2-3 seeded Guns + 4 Gear slots
+    // Initially Dart is equipped; offers include 3 curated Guns + 5 Gear slots
     expect(getEquippedGun(shop).id).toBe('dart');
     expect(formatGunHud(shop)).toEqual({ id: 'dart', name: 'Dart', label: 'GUN', text: 'Dart' });
     const initialOffers = getShopOffers(shop, wallet.cash);
     const gunOffers = initialOffers.filter((o) => o.kind === 'gun');
     const gearOffers = initialOffers.filter((o) => o.kind === 'gear');
-    expect(gunOffers.length).toBeGreaterThanOrEqual(2);
-    expect(gunOffers.length).toBeLessThanOrEqual(3);
+    expect(gunOffers).toHaveLength(3);
     expect(gearOffers.map((o) => o.key)).toEqual([
       'gear:engine',
       'gear:tires',
       'gear:armor',
       'gear:cateringBag',
+      'gear:bumper',
     ]);
 
     // Buy Repeater (150) -> Scatter (500) -> Heavy Piercer (1500)
@@ -172,13 +172,13 @@ describe('Shop offers, purchasing, and zone detection (tickets #52, #81)', () =>
   });
 });
 
-describe('Gear slots and tier effects (ticket #52)', () => {
-  it('has four Gear slots with 3 tiers each at 100, 300, and 800 Cash', () => {
-    expect(GEAR_SLOTS.map((s) => s.id)).toEqual(['engine', 'tires', 'armor', 'cateringBag']);
+describe('Gear slots and tier effects (tickets #52, #122)', () => {
+  it('has five Gear slots with 3 tiers each at 100, 300, and 800 Cash', () => {
+    expect(GEAR_SLOTS.map((s) => s.id)).toEqual(['engine', 'tires', 'armor', 'cateringBag', 'bumper']);
     expect(GEAR_PRICES).toEqual([100, 300, 800]);
 
     const shop = createShopState();
-    const wallet = { cash: 5000 };
+    const wallet = { cash: 8000 };
     for (const slot of GEAR_SLOTS) {
       for (let t = 0; t < 3; t++) {
         const res = buyShopOffer(shop, wallet, `gear:${slot.id}`);
@@ -188,7 +188,7 @@ describe('Gear slots and tier effects (ticket #52)', () => {
     }
   });
 
-  it('applies engine, tires, armor, and catering bag modifiers monotonically across tiers', () => {
+  it('applies engine, tires, armor, catering bag, and bumper modifiers monotonically across tiers', () => {
     const shop = createShopState();
     const baseMods = getGearModifiers(shop);
     expect(baseMods).toEqual({
@@ -197,6 +197,9 @@ describe('Gear slots and tier effects (ticket #52)', () => {
       carSteerMultiplier: 1,
       carHealthMultiplier: 1,
       freshnessDecayMultiplier: 1,
+      ramSpeedLossMultiplier: 1,
+      bruteDamageMultiplier: 1,
+      ramBonusDamage: 0,
     });
     expect(applyCarGear(BASE_CAR_STATS, baseMods)).toBe(BASE_CAR_STATS);
 

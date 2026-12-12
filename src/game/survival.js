@@ -135,15 +135,19 @@ export function stepCarDamage(car, player, zombies, dt, ctx) {
   const radius = ctx.radius ?? PLANET_RADIUS;
   const speed = Math.hypot(car.vf ?? 0, car.vl ?? 0);
   const slowEnoughForOrdinary = speed < CAR_DAMAGE_SPEED_THRESHOLD;
+  const lightMult = ctx.lightZombieDamageMultiplier ?? 1;
+  const bruteMult = ctx.bruteDamageMultiplier ?? 1;
 
   let damage = 0;
   for (let i = 0; i < zombies.length; i++) {
     const z = zombies[i];
     if (greatCircleDistance(car.pos, z.pos, radius) > CAR_CONTACT_RADIUS) continue;
     if (z.type === 'brute') {
-      damage += ZOMBIE_CAR_DPS.brute * dt;
+      damage += ZOMBIE_CAR_DPS.brute * bruteMult * dt;
     } else if (slowEnoughForOrdinary) {
-      damage += (ZOMBIE_CAR_DPS[z.type] ?? ZOMBIE_CAR_DPS.walker) * dt;
+      const isLight = z.type === 'walker' || z.type === 'runner';
+      const mult = isLight ? lightMult : 1;
+      damage += (ZOMBIE_CAR_DPS[z.type] ?? ZOMBIE_CAR_DPS.walker) * mult * dt;
     }
   }
 

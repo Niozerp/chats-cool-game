@@ -58,8 +58,14 @@ export const CROWDED_YARD_ELITE_MIN_RUN_TIME = 180;
 export const RAM_MIN_SPEED = 8;
 /** Small fractional Car speed loss per rammed Zombie. */
 export const RAM_SPEED_LOSS = 0.08;
+/** Base ram kill damage dealt to rammable Zombies (Walker/Runner/Spitter) at ramming speed. */
+export const RAM_BASE_DAMAGE = 3;
 /** Contact radius (meters) between Car center and a rammed Zombie. */
 export const RAM_HIT_RADIUS = 2.1;
+/** Outward knockback impulse for rammable Zombies that survive a high-HP ram hit. */
+const RAM_KNOCKBACK_SPEED = 14;
+const RAM_KNOCKBACK_DURATION = 0.22;
+const RAM_HIT_COOLDOWN = 0.22;
 /** Default Gun damage per projectile hit. */
 export const GUN_BASE_DAMAGE = 1;
 /** Radar detection radius around the active body, in meters. */
@@ -512,22 +518,47 @@ export function stepZombies(swarm, dt, ctx) {
     z.shamblePhase += dt * (4 + z.speed * 1.4);
   }
 
-  // Ramming: a Car moving above RAM_MIN_SPEED kills rammable Zombies on contact
-  // with a small speed loss, re-checking speed after each hit. Brutes survive.
+  for (const z of swarm.zombies) {
+    if (z.ramHitCooldown > 0) {
+      z.ramHitCooldown = Math.max(0, z.ramHitCooldown - dt);
+    }
+  }
+
+  // Ramming: a Car moving above RAM_MIN_SPEED deals ram damage to rammable Zombies
+  // on contact with a small speed loss, re-checking speed after each hit. Brutes survive.
   const rammed = [];
+  const ramDamaged = [];
   if (ctx.driving && ctx.car) {
+    const ramSpeedLossMult = ctx.ramSpeedLossMultiplier ?? 1;
+    const effectiveLoss = Math.min(0.95, Math.max(0, RAM_SPEED_LOSS * ramSpeedLossMult));
+    const damp = 1 - effectiveLoss;
+    const ramDamage = RAM_BASE_DAMAGE + Math.max(0, ctx.ramBonusDamage ?? 0);
     for (let i = swarm.zombies.length - 1; i >= 0; i--) {
       const carSpeed = Math.hypot(ctx.car.vf ?? 0, ctx.car.vl ?? 0);
       if (carSpeed < RAM_MIN_SPEED) break;
       const z = swarm.zombies[i];
-      if (!z.rammable) continue;
+      if (!z.rammable || z.health <= 0 || (z.ramHitCooldown ?? 0) > 0) continue;
       if (greatCircleDistance(ctx.car.pos, z.pos, radius) <= RAM_HIT_RADIUS) {
-        swarm.zombies.splice(i, 1);
-        swarm.killedCount += 1;
-        rammed.push(z);
-        const damp = 1 - RAM_SPEED_LOSS;
+        z.health -= ramDamage;
         if (typeof ctx.car.vf === 'number') ctx.car.vf *= damp;
         if (typeof ctx.car.vl === 'number') ctx.car.vl *= damp;
+        if (z.health <= 0) {
+          z.health = 0;
+          swarm.zombies.splice(i, 1);
+          swarm.killedCount += 1;
+          rammed.push(z);
+        } else {
+          z.ramHitCooldown = RAM_HIT_COOLDOWN;
+          const away = tangentDirection(ctx.car.pos, z.pos) ?? localFrame(z.pos, z.forward).forward;
+          z.pushback = {
+            dir: away,
+            speed: RAM_KNOCKBACK_SPEED,
+            time: RAM_KNOCKBACK_DURATION,
+            duration: RAM_KNOCKBACK_DURATION,
+          };
+          pushZombieFromPoint(z, ctx.car.pos, ZOMBIE_CAR_MIN_DIST, radius);
+          ramDamaged.push(z);
+        }
       }
     }
   }
@@ -598,7 +629,7 @@ export function stepZombies(swarm, dt, ctx) {
 
   enforceCarAndPlayerRings();
 
-  return { spawned, rammed };
+  return { spawned, rammed, ramDamaged };
 }
 
 /**
