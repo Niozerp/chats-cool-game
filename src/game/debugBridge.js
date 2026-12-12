@@ -16,9 +16,19 @@ import {
   getRepairCost,
   getUnlockedCarArchetypes,
 } from './garage.js';
-import { getPassiveModifiers } from './metaProgression.js';
+import {
+  getMilestoneStatuses,
+  getPassiveModifiers,
+  getTotalSpentUpgradeStars,
+} from './metaProgression.js';
 import { isOnRoad } from './planetGenerator.js';
-import { formatLevelHud, getPerkModifiers, getRerollCost, spawnCoin } from './progression.js';
+import {
+  formatLevelHud,
+  getPerkModifiers,
+  getRerollCost,
+  getUnlockedBehaviorPerks,
+  spawnCoin,
+} from './progression.js';
 import { evaluateSynergies, formatCurrentBuildSummary } from './synergies.js';
 import { formatGunHud, getEquippedGun, getGearModifiers, getShopOffers } from './shop.js';
 import { greatCircleDistance } from './sphere.js';
@@ -245,6 +255,21 @@ export function installDebugBridge(
       return state.lastRunSummary;
     },
     buyPassiveUpgrade: (upgradeId) => sim.buyPassiveUpgradeAction(upgradeId),
+    refundPassiveUpgrades: () => sim.refundPassiveUpgradesAction(),
+    evaluateMilestones: () => sim.evaluateMilestonesAction(),
+    get refundableStars() {
+      return getTotalSpentUpgradeStars(state.metaState);
+    },
+    get milestones() {
+      return getMilestoneStatuses(state.metaState);
+    },
+    get unlockedPerks() {
+      return getUnlockedBehaviorPerks(state.metaState);
+    },
+    get spendStarsTab() {
+      return modals?.getSpendStarsTab?.() ?? 'upgrades';
+    },
+    setSpendStarsTab: (tab) => modals?.setSpendStarsTab?.(tab),
     get xp() {
       return state.progression?.totalXp ?? 0;
     },

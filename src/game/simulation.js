@@ -69,8 +69,10 @@ import {
   buyPassiveUpgrade,
   createMetaState,
   earnStars,
+  evaluateAndClaimMilestones,
   getPassiveModifiers,
   recordRunCareer,
+  refundPassiveUpgrades,
 } from './metaProgression.js';
 import { createPlanet } from './planet.js';
 import { isOnRoad } from './planetGenerator.js';
@@ -296,7 +298,7 @@ export function createSimulation({
 
   function finalizeRunSummary(causeOfDeath) {
     const delivered = state.deliveryState?.completedCount ?? 0;
-    const starsEarned = state.deliveryState?.stars ?? 0;
+    const runStars = state.deliveryState?.stars ?? 0;
     const bossesDefeated = state.runEvents?.boss?.defeatedCount ?? 0;
     const shiftCompleted = Boolean(state.runEvents?.shiftComplete?.triggered);
     const overtimeTime = state.runEvents?.overtime?.elapsed ?? 0;
@@ -314,13 +316,16 @@ export function createSimulation({
       },
       storage,
     );
+    const milestoneRes = evaluateAndClaimMilestones(state.metaState, storage);
     state.lastRunSummary = buildRunSummary({
       deliveriesCompleted: delivered,
       distanceDriven: state.runDistanceDriven,
       zombiesDestroyed: state.zombieSwarm?.killedCount ?? 0,
       cashEarned: state.runCashEarned,
       driverLevel: state.progression?.level ?? 1,
-      starsEarned,
+      starsEarned: runStars + milestoneRes.starsAwarded,
+      milestoneStarsEarned: milestoneRes.starsAwarded,
+      newlyUnlockedMilestones: milestoneRes.newlyClaimed,
       causeOfDeath,
       victory: causeOfDeath === 'shiftComplete',
       shiftCompleted,
@@ -328,6 +333,7 @@ export function createSimulation({
       overtimeTime,
     });
     feedback.emit('onUiRefresh', { kind: 'runOver', summary: state.lastRunSummary });
+    return state.lastRunSummary;
   }
 
   function persistRunCheckpoint() {
@@ -522,6 +528,7 @@ export function createSimulation({
   }
 
   function openSpendStarsScreen() {
+    evaluateAndClaimMilestones(state.metaState, storage);
     state.menu = openSpendStars(state.menu);
     feedback.emit('onUiRefresh', { kind: 'spendStars' });
     notifyScreenChange();
@@ -688,6 +695,23 @@ export function createSimulation({
     if (res.bought) {
       feedback.emit('onPurchase', { kind: 'passive', upgradeId, result: res });
     }
+    if (state.menu.screen === 'spendStars') feedback.emit('onUiRefresh', { kind: 'spendStars' });
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+    return res;
+  }
+
+  function refundPassiveUpgradesAction() {
+    const res = refundPassiveUpgrades(state.metaState, storage);
+    if (res.refunded > 0) {
+      feedback.emit('onPurchase', { kind: 'refund', result: res });
+    }
+    if (state.menu.screen === 'spendStars') feedback.emit('onUiRefresh', { kind: 'spendStars' });
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+    return res;
+  }
+
+  function evaluateMilestonesAction() {
+    const res = evaluateAndClaimMilestones(state.metaState, storage);
     if (state.menu.screen === 'spendStars') feedback.emit('onUiRefresh', { kind: 'spendStars' });
     feedback.emit('onUiRefresh', { kind: 'hud' });
     return res;
@@ -1678,6 +1702,8 @@ export function createSimulation({
     selectPerk,
     rerollPerks,
     buyPassiveUpgradeAction,
+    refundPassiveUpgradesAction,
+    evaluateMilestonesAction,
     enterOvertimeAction,
     cashOutShiftAction,
     spawnBossNow,

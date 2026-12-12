@@ -1,5 +1,24 @@
-// Logic layer: End-of-Run summary, Stars persistence, career totals, and
-// 8 Passive Upgrades (5 ranks each) (ticket #54). Pure, zero three.js or DOM.
+// Logic layer: End-of-Run summary, Stars persistence, career totals, career
+// Milestones, and 8 Passive Upgrades with free 100% Refund (tickets #54, #126).
+// Pure, zero three.js or DOM.
+import {
+  CAREER_MILESTONES,
+  evaluateMilestones,
+  formatMilestoneCallout,
+  formatMilestoneProgress,
+  formatMilestoneReward,
+  getMilestoneById,
+  getMilestoneStatuses,
+} from './milestones.js';
+
+export {
+  CAREER_MILESTONES,
+  formatMilestoneCallout,
+  formatMilestoneProgress,
+  formatMilestoneReward,
+  getMilestoneById,
+  getMilestoneStatuses,
+};
 
 export const PASSIVE_UPGRADE_MAX_RANK = 5;
 export const PASSIVE_UPGRADE_COSTS = [5, 10, 15, 20, 25];
@@ -145,6 +164,24 @@ export function costForNextRank(currentRank) {
   return PASSIVE_UPGRADE_COSTS[rank] ?? null;
 }
 
+export function getSpentStarsForRank(rank) {
+  const clamped = Math.max(0, Math.min(PASSIVE_UPGRADE_MAX_RANK, Math.floor(Number(rank) || 0)));
+  let sum = 0;
+  for (let i = 0; i < clamped; i++) {
+    sum += PASSIVE_UPGRADE_COSTS[i] ?? 0;
+  }
+  return sum;
+}
+
+export function getTotalSpentUpgradeStars(meta) {
+  const upgrades = meta?.upgrades ?? {};
+  let total = 0;
+  for (const u of PASSIVE_UPGRADES) {
+    total += getSpentStarsForRank(upgrades[u.id] ?? 0);
+  }
+  return total;
+}
+
 export function getPassiveUpgradeOffers(meta) {
   const stars = Math.max(0, Math.floor(meta?.stars ?? 0));
   const upgrades = meta?.upgrades ?? {};
@@ -234,6 +271,14 @@ export function recordRunCareer(meta, runStats, storage = defaultStorage()) {
   return meta.career;
 }
 
+export function evaluateAndClaimMilestones(meta, storage = defaultStorage()) {
+  const result = evaluateMilestones(meta);
+  if (result.changed) {
+    saveMetaState(meta, storage);
+  }
+  return result;
+}
+
 export function formatRunDuration(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = Math.floor(total / 60);
@@ -287,6 +332,13 @@ export function buildRunSummary(stats) {
   const shiftCompleted = Boolean(stats?.shiftCompleted || victory);
   const bossesDefeated = Math.max(0, Math.floor(Number(stats?.bossesDefeated) || 0));
   const overtimeTime = Math.max(0, Number(stats?.overtimeTime) || 0);
+  const newlyUnlockedMilestones = Array.isArray(stats?.newlyUnlockedMilestones)
+    ? stats.newlyUnlockedMilestones.map((m) => ({ ...m }))
+    : [];
+  const milestoneStarsEarned = Math.max(
+    0,
+    Math.floor(Number(stats?.milestoneStarsEarned) || 0),
+  );
   return {
     deliveriesCompleted,
     distanceDriven,
@@ -294,6 +346,8 @@ export function buildRunSummary(stats) {
     cashEarned,
     driverLevel,
     starsEarned,
+    milestoneStarsEarned,
+    newlyUnlockedMilestones,
     causeOfDeath,
     victory,
     shiftCompleted,
@@ -324,6 +378,41 @@ export function buyPassiveUpgrade(meta, upgradeId, storage = defaultStorage()) {
     cost,
     starsRemaining: meta.stars,
   };
+}
+
+export function refundPassiveUpgrade(meta, upgradeId, storage = defaultStorage()) {
+  const def = UPGRADE_BY_ID.get(upgradeId);
+  if (!def || !meta?.upgrades) {
+    return { refunded: 0, upgradeId, stars: Math.max(0, Math.floor(Number(meta?.stars) || 0)) };
+  }
+  const rank = Math.max(0, Math.min(def.maxRank, Math.floor(Number(meta.upgrades[upgradeId]) || 0)));
+  const refunded = getSpentStarsForRank(rank);
+  if (refunded <= 0) {
+    return { refunded: 0, upgradeId, stars: Math.max(0, Math.floor(Number(meta.stars) || 0)) };
+  }
+  meta.upgrades[upgradeId] = 0;
+  meta.stars = Math.max(0, Math.floor(Number(meta.stars) || 0)) + refunded;
+  saveMetaState(meta, storage);
+  return { refunded, upgradeId, stars: meta.stars };
+}
+
+export function refundPassiveUpgrades(meta, storage = defaultStorage()) {
+  const currentStars = Math.max(0, Math.floor(Number(meta?.stars) || 0));
+  if (!meta?.upgrades) {
+    return { refunded: 0, stars: currentStars, upgradesReset: 0 };
+  }
+  const refunded = getTotalSpentUpgradeStars(meta);
+  if (refunded <= 0) {
+    return { refunded: 0, stars: currentStars, upgradesReset: 0 };
+  }
+  let upgradesReset = 0;
+  for (const u of PASSIVE_UPGRADES) {
+    if ((Number(meta.upgrades[u.id]) || 0) > 0) upgradesReset += 1;
+    meta.upgrades[u.id] = 0;
+  }
+  meta.stars = currentStars + refunded;
+  saveMetaState(meta, storage);
+  return { refunded, stars: meta.stars, upgradesReset };
 }
 
 export function getPassiveModifiers(meta) {
