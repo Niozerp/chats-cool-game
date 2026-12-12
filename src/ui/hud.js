@@ -26,6 +26,86 @@ import { formatActionHint } from '../input/inputManager.js';
 import { compassScreenPosition, computeCompass, formatDistance } from './navigation.js';
 import { rayTargetHitOnSphere, reticlePointOnSphere } from './reticle.js';
 
+export const HEART_LOSS_FLASH_DURATION = 0.28;
+export const HEART_REFILL_PULSE_DURATION = 0.45;
+
+/**
+ * Create a fresh pure state container for On-foot Heart-loss flash,
+ * 1-Heart low-health coral vignette, and Car Heart-refill mint pulse (ticket #120).
+ */
+export function createHeartCueState() {
+  return {
+    flashKind: null,
+    flashTimer: 0,
+    flashDuration: 0,
+    lowHealthActive: false,
+    reducedMotion: false,
+  };
+}
+
+export function triggerHeartLossCue(cueState) {
+  if (!cueState) return cueState;
+  cueState.flashKind = 'loss';
+  cueState.flashTimer = HEART_LOSS_FLASH_DURATION;
+  cueState.flashDuration = HEART_LOSS_FLASH_DURATION;
+  return cueState;
+}
+
+export function triggerHeartRefillCue(cueState) {
+  if (!cueState) return cueState;
+  cueState.flashKind = 'refill';
+  cueState.flashTimer = HEART_REFILL_PULSE_DURATION;
+  cueState.flashDuration = HEART_REFILL_PULSE_DURATION;
+  return cueState;
+}
+
+export function resetHeartCues(cueState) {
+  if (!cueState) return cueState;
+  cueState.flashKind = null;
+  cueState.flashTimer = 0;
+  cueState.flashDuration = 0;
+  cueState.lowHealthActive = false;
+  return cueState;
+}
+
+/**
+ * Advance Heart cue timers and resolve Reduced Motion-aware visual intensities.
+ * @param {ReturnType<typeof createHeartCueState>} cueState
+ * @param {number} dt seconds
+ * @param {{ screen?: string, driving?: boolean, hearts?: number, reducedMotion?: boolean }} [ctx]
+ */
+export function stepHeartCues(cueState, dt, ctx = {}) {
+  if (!cueState) {
+    return { flashKind: null, flashOpacity: 0, vignetteOpacity: 0, lowHealthActive: false, animate: false };
+  }
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  const reducedMotion = Boolean(ctx.reducedMotion);
+  cueState.reducedMotion = reducedMotion;
+  if (ctx.screen && ctx.screen !== 'playing') {
+    resetHeartCues(cueState);
+    return { flashKind: null, flashOpacity: 0, vignetteOpacity: 0, lowHealthActive: false, animate: false };
+  }
+  if (cueState.flashTimer > 0) {
+    cueState.flashTimer = Math.max(0, cueState.flashTimer - safeDt);
+    if (cueState.flashTimer === 0) {
+      cueState.flashKind = null;
+      cueState.flashDuration = 0;
+    }
+  }
+  cueState.lowHealthActive = !ctx.driving && ctx.hearts === 1;
+  const ratio = cueState.flashDuration > 0 ? cueState.flashTimer / cueState.flashDuration : 0;
+  const maxFlash = cueState.flashKind === 'loss' ? (reducedMotion ? 0.24 : 0.68) : (reducedMotion ? 0.2 : 0.5);
+  const flashOpacity = cueState.flashKind ? ratio * maxFlash : 0;
+  const vignetteOpacity = cueState.lowHealthActive ? (reducedMotion ? 0.24 : 0.52) : 0;
+  return {
+    flashKind: cueState.flashKind,
+    flashOpacity,
+    vignetteOpacity,
+    lowHealthActive: cueState.lowHealthActive,
+    animate: !reducedMotion,
+  };
+}
+
 export function createHud({ doc = document, win = globalThis } = {}) {
   const debugLineEl = doc.getElementById('debug-line');
   const deliveryHudEl = doc.getElementById('delivery-hud');
@@ -39,8 +119,12 @@ export function createHud({ doc = document, win = globalThis } = {}) {
   const cashReadoutEl = doc.getElementById('cash-readout');
   const starsReadoutEl = doc.getElementById('stars-readout');
   const healthHudEl = doc.getElementById('health-hud');
+  const heartVignetteEl = doc.getElementById('heart-vignette');
   const heartsRowEl = doc.getElementById('hearts-row');
-  let heartEls = Array.from(doc.querySelectorAll('#hearts-row .heart'));
+  let heartEls =
+    typeof doc.querySelectorAll === 'function'
+      ? Array.from(doc.querySelectorAll('#hearts-row .heart'))
+      : [];
   const carHealthFillEl = doc.getElementById('car-health-fill');
   const carHealthTextEl = doc.getElementById('car-health-text');
   const levelLabelEl = doc.getElementById('level-label');
@@ -62,7 +146,42 @@ export function createHud({ doc = document, win = globalThis } = {}) {
 
   let latestCompass = null;
   let latestRadarBlips = [];
+  const heartCues = createHeartCueState();
   const _reticleVec = new THREE.Vector3();
+
+  function applyHeartCueDom(visual) {
+    const reduced = heartCues.reducedMotion ? 'true' : 'false';
+    const low = visual.lowHealthActive ? 'true' : 'false';
+    const flash = visual.flashKind ?? '';
+    if (heartVignetteEl) {
+      heartVignetteEl.dataset.flash = flash;
+      heartVignetteEl.dataset.lowHealth = low;
+      heartVignetteEl.dataset.reducedMotion = reduced;
+      if (heartVignetteEl.style?.setProperty) {
+        heartVignetteEl.style.setProperty('--heart-flash-opacity', visual.flashOpacity.toFixed(3));
+        heartVignetteEl.style.setProperty('--heart-vignette-opacity', visual.vignetteOpacity.toFixed(3));
+      } else if (heartVignetteEl.style) {
+        heartVignetteEl.style['--heart-flash-opacity'] = visual.flashOpacity.toFixed(3);
+        heartVignetteEl.style['--heart-vignette-opacity'] = visual.vignetteOpacity.toFixed(3);
+      }
+    }
+    if (healthHudEl) {
+      healthHudEl.dataset.heartCue = flash;
+      healthHudEl.dataset.lowHealth = low;
+      healthHudEl.dataset.reducedMotion = reduced;
+    }
+  }
+
+  function updateHeartCues(state, dt = 0) {
+    const visual = stepHeartCues(heartCues, dt, {
+      screen: state?.menu?.screen ?? 'playing',
+      driving: Boolean(state?.driving),
+      hearts: state?.player?.hearts ?? 0,
+      reducedMotion: Boolean(state?.settings?.reducedMotion),
+    });
+    applyHeartCueDom(visual);
+    return visual;
+  }
 
   function renderRadar(blips) {
     if (!radarCtx || !radarCanvasEl) return;
@@ -190,6 +309,7 @@ export function createHud({ doc = document, win = globalThis } = {}) {
         }
         if (carHealthTextEl) carHealthTextEl.textContent = healthHud.text;
       }
+      updateHeartCues(state, 0);
     }
     if (state.progression) {
       const lvlHud = formatLevelHud(state.progression);
@@ -331,6 +451,20 @@ export function createHud({ doc = document, win = globalThis } = {}) {
     updateHud,
     updatePromptsAndTouchHud,
     updateReticle,
+    updateHeartCues,
+    triggerHeartLoss() {
+      triggerHeartLossCue(heartCues);
+    },
+    triggerHeartRefill() {
+      triggerHeartRefillCue(heartCues);
+    },
+    resetHeartCues() {
+      resetHeartCues(heartCues);
+      applyHeartCueDom({ flashKind: null, flashOpacity: 0, vignetteOpacity: 0, lowHealthActive: false });
+    },
+    getHeartCueState() {
+      return { ...heartCues };
+    },
     getLatestCompass() {
       return latestCompass;
     },

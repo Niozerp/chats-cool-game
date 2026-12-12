@@ -394,29 +394,52 @@ export function createParticleSystem(scene) {
 
   // Toy-box Zombie pop-apart pieces on death (no blood): tumbling boxy bits
   // tinted to the Zombie's non-red toy color and bright toy accents.
-  function spawnPop(x, y, z, up = DEFAULT_UP, color = 0x8fd175, count = 8) {
+  // Optional `opts` (or a plain direction vector) biases burst velocity along
+  // the kill impulse without allocating (ticket #120).
+  function spawnPop(x, y, z, up = DEFAULT_UP, color = 0x8fd175, count = 8, opts = null) {
     const b = fillTangentBasis(up);
     const n = scaledCount(count);
+    const rawDir = opts && typeof opts.x === 'number' ? opts : opts?.dir ?? null;
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    let hasDir = false;
+    if (rawDir && Number.isFinite(rawDir.x) && Number.isFinite(rawDir.y) && Number.isFinite(rawDir.z)) {
+      const dDotN = rawDir.x * b.nx + rawDir.y * b.ny + rawDir.z * b.nz;
+      dx = rawDir.x - b.nx * dDotN;
+      dy = rawDir.y - b.ny * dDotN;
+      dz = rawDir.z - b.nz * dDotN;
+      const dLen = Math.hypot(dx, dy, dz);
+      if (dLen > 1e-5) {
+        dx /= dLen;
+        dy /= dLen;
+        dz /= dLen;
+        hasDir = true;
+      }
+    }
+    const impulseSpeed = Number.isFinite(opts?.impulseSpeed) ? opts.impulseSpeed : 6.5;
+    const scaleMult = Number.isFinite(opts?.scale) && opts.scale > 0 ? opts.scale : 1;
     for (let i = 0; i < n; i++) {
       const angle = (i / Math.max(1, n)) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-      const outSpd = 3.2 + Math.random() * 3.8;
+      const outSpd = (hasDir ? 2.1 : 3.2) + Math.random() * (hasDir ? 2.6 : 3.8);
       const upSpd = 3.5 + Math.random() * 3.5;
+      const fwdSpd = hasDir ? impulseSpeed * (0.55 + Math.random() * 0.7) : 0;
       const c = Math.cos(angle) * outSpd;
       const s = Math.sin(angle) * outSpd;
       const slot = cubePool.acquire(0.55 + Math.random() * 0.25);
       slot.x = x + b.nx * 0.25;
       slot.y = y + b.ny * 0.25;
       slot.z = z + b.nz * 0.25;
-      slot.vx = b.t1x * c + b.t2x * s + b.nx * upSpd;
-      slot.vy = b.t1y * c + b.t2y * s + b.ny * upSpd;
-      slot.vz = b.t1z * c + b.t2z * s + b.nz * upSpd;
+      slot.vx = b.t1x * c + b.t2x * s + b.nx * upSpd + dx * fwdSpd;
+      slot.vy = b.t1y * c + b.t2y * s + b.ny * upSpd + dy * fwdSpd;
+      slot.vz = b.t1z * c + b.t2z * s + b.nz * upSpd + dz * fwdSpd;
       slot.ux = b.nx;
       slot.uy = b.ny;
       slot.uz = b.nz;
       slot.rx = Math.random() * Math.PI;
       slot.ry = Math.random() * Math.PI;
       slot.spin = 8.5;
-      slot.scale = 0.85 + Math.random() * 0.55;
+      slot.scale = (0.85 + Math.random() * 0.55) * scaleMult;
       slot.endScale = 0.08;
       slot.color = i % 3 === 0 ? TOY_POP_ACCENTS[i % TOY_POP_ACCENTS.length] : color;
       slot.hdrScale = 1;
@@ -462,15 +485,16 @@ export function createParticleSystem(scene) {
     }
   }
 
-  function spawnSparkle(x, y, z, up = DEFAULT_UP, color = 0xfbbf24, count = 6) {
+  function spawnSparkle(x, y, z, up = DEFAULT_UP, color = 0xfbbf24, count = 6, opts = null) {
     spawnSparks(x, y, z, up, {
       color,
       count,
-      speed: 3.8,
-      life: 0.38,
-      scale: 0.72,
-      gravity: 4,
-      hdrScale: 1.6,
+      speed: opts?.speed ?? 3.8,
+      life: opts?.life ?? 0.38,
+      scale: opts?.scale ?? 0.72,
+      gravity: opts?.gravity ?? 4,
+      hdrScale: opts?.hdrScale ?? 1.6,
+      critical: Boolean(opts?.critical),
     });
   }
 

@@ -14,24 +14,187 @@ import {
   moveOnSphere,
   rotateInTangentPlane,
 } from '../game/sphere.js';
-import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS } from '../game/terrain.js';
+import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS, terrainSurfacePoint } from '../game/terrain.js';
 import { ZOMBIE_ASSET, ZOMBIE_CAP } from '../game/zombies.js';
 import { createCharacterAnimator } from './animations.js';
 import { cloneMaterialWithHooks, repairMaterials } from './materials.js';
 import { orientOnTerrain } from './surfaceMath.js';
 
-const MUZZLE_TIME = 0.08;
-const RECOIL_TIME = 0.12;
+const MUZZLE_TIME = 0.075;
+const RECOIL_SPRING_K = 260;
+const RECOIL_SPRING_C = 28;
+const ON_FOOT_MAX_KICK = 0.14;
+const CAR_GUN_MAX_KICK = 0.22;
+const HIT_FLASH_TINT_SENTINEL = -2;
+/** HDR linear RGB multiplier for crisp white Zombie hit-flash over textured GLBs. */
+export const ZOMBIE_HIT_FLASH_RGB = 2.4;
+
+/**
+ * Scale muzzle flash and backward kick recoil by Gun punch.
+ * @param {{ damage?: number, projectiles?: number, splashRadius?: number, cooldown?: number } | null | undefined} gun
+ */
+export function computeGunRecoilPunch(gun) {
+  if (!gun) return 1;
+  const damage = Number.isFinite(gun.damage) ? gun.damage : 1;
+  const projectiles = Number.isFinite(gun.projectiles) ? gun.projectiles : 1;
+  const splash = (gun.splashRadius ?? 0) > 0 ? 0.45 : 0;
+  const rapidDamp = (gun.cooldown ?? 0.25) < 0.1 ? 0.72 : 1;
+  const raw = (0.75 + damage * 0.22 + (projectiles - 1) * 0.12 + splash) * rapidDamp;
+  return Math.max(0.55, Math.min(1.85, raw));
+}
+
+/**
+ * Compute On-foot character mesh visibility during Heart-loss grace blink.
+ * Disabled (steady visible) under Reduced Motion; always hidden while driving.
+ * @param {{ hitGraceTimer?: number } | null | undefined} player
+ * @param {{ driving?: boolean, reducedMotion?: boolean }} [opts]
+ */
+export function computeOnFootBlinkVisible(player, { driving = false, reducedMotion = false } = {}) {
+  if (driving) return false;
+  const grace = player?.hitGraceTimer ?? 0;
+  if (grace <= 0 || reducedMotion) return true;
+  return Math.floor(grace * 14) % 2 === 0;
+}
+
+/**
+ * Compute directional toy-piece kill pop parameters scaled for Brutes, Bosses,
+ * multi-kills (>= 3), and ram kills (ticket #120).
+ * @param {{ zombie?: { type?: string } | null, batchSize?: number, cause?: string }} [opts]
+ */
+export function computeKillPopConfig({ zombie = null, batchSize = 1, cause = 'gun' } = {}) {
+  const type = zombie?.type ?? 'walker';
+  const isBoss = type === 'boss';
+  const isBrute = type === 'brute';
+  const isMulti = (batchSize ?? 1) >= 3;
+  const ramBoost = cause === 'ram' ? 2.0 : 0;
+  if (isBoss) {
+    return { count: 24, scale: 1.45, impulseSpeed: 9.5 + ramBoost, sparkCount: 12 };
+  }
+  if (isBrute) {
+    return { count: 16, scale: 1.3, impulseSpeed: 8.5 + ramBoost, sparkCount: 8 };
+  }
+  if (isMulti) {
+    return { count: 11, scale: 1.12, impulseSpeed: 8.0 + ramBoost, sparkCount: 5 };
+  }
+  return { count: 8, scale: 1.0, impulseSpeed: 6.5 + ramBoost, sparkCount: 0 };
+}
+
+/**
+ * Emit directional chunky toy-piece kill pop (and HDR sparks on marquee kills)
+ * using the zero-allocation pooled particle system.
+ */
+export function emitZombieKillPop(particles, terrain, { zombie, pos, dir = null, batchSize = 1, cause = 'gun' }) {
+  if (!particles || !terrain || !pos || !zombie) return;
+  const cfg = computeKillPopConfig({ zombie, batchSize, cause });
+  const zpt = terrainSurfacePoint(terrain, pos, zombie.type === 'brute' ? 1.15 : 0.9);
+  particles.spawnPop(zpt.x, zpt.y, zpt.z, pos, zombie.tint, cfg.count, {
+    dir,
+    impulseSpeed: cfg.impulseSpeed,
+    scale: cfg.scale,
+  });
+  if (cfg.sparkCount > 0) {
+    particles.spawnSparks(zpt.x, zpt.y, zpt.z, pos, {
+      color: zombie.type === 'brute' || zombie.type === 'boss' ? 0xc084fc : 0xfbbf24,
+      count: cfg.sparkCount,
+      speed: cfg.impulseSpeed,
+      dir,
+      critical: true,
+    });
+  }
+}
+
+/**
+ * Emit warm mint Car pulse ring + rising mint sparkles when a Heart refills
+ * inside the active Car (ticket #120).
+ */
+export function emitHeartRefillPulse(particles, terrain, pos, { reducedMotion = false } = {}) {
+  if (!particles || !terrain || !pos) return;
+  const rpt = terrainSurfacePoint(terrain, pos, 0.9);
+  particles.spawnSparkle(rpt.x, rpt.y, rpt.z, pos, 0x38e07b, 10, {
+    gravity: -2.2,
+    life: 0.55,
+    critical: true,
+  });
+  particles.spawnDecalRing(rpt.x, rpt.y, rpt.z, pos, {
+    color: 0x38e07b,
+    startRadius: 1.4,
+    endRadius: 4.4,
+    life: 0.48,
+    hdrScale: reducedMotion ? 1.0 : 1.7,
+    critical: true,
+  });
+}
+
+function createRecoilRig(maxKick) {
+  return {
+    flashTimer: 0,
+    flashScale: 1,
+    recoilOffset: 0,
+    recoilVel: 0,
+    maxKick,
+  };
+}
+
+function kickRecoilRig(rig, gun) {
+  const punch = computeGunRecoilPunch(gun);
+  rig.flashTimer = MUZZLE_TIME;
+  rig.flashScale = 0.85 + punch * 0.35;
+  rig.recoilOffset = Math.min(rig.maxKick, rig.recoilOffset + rig.maxKick * 0.34 * punch);
+  rig.recoilVel = Math.min(rig.maxKick * 18, rig.recoilVel + rig.maxKick * 11 * punch);
+}
+
+function stepRecoilRig(rig, dt) {
+  const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.05, dt) : 0;
+  if (rig.flashTimer > 0) {
+    rig.flashTimer = Math.max(0, rig.flashTimer - safeDt);
+  }
+  let rem = safeDt;
+  while (rem > 0) {
+    const step = Math.min(1 / 60, rem);
+    rem -= step;
+    if (rig.recoilOffset === 0 && rig.recoilVel === 0) break;
+    const acc = -RECOIL_SPRING_K * rig.recoilOffset - RECOIL_SPRING_C * rig.recoilVel;
+    rig.recoilVel += acc * step;
+    rig.recoilOffset += rig.recoilVel * step;
+    if (rig.recoilOffset > rig.maxKick) {
+      rig.recoilOffset = rig.maxKick;
+      if (rig.recoilVel > 0) rig.recoilVel = 0;
+    } else if (rig.recoilOffset < -rig.maxKick * 0.12) {
+      rig.recoilOffset = -rig.maxKick * 0.12;
+      if (rig.recoilVel < 0) rig.recoilVel = 0;
+    }
+    if (Math.abs(rig.recoilOffset) < 1e-4 && Math.abs(rig.recoilVel) < 1e-3) {
+      rig.recoilOffset = 0;
+      rig.recoilVel = 0;
+    }
+  }
+}
+
+function makeMuzzleFlashMesh(radius) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xffee88).multiplyScalar(1.8),
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 6, 6), mat);
+  mesh.visible = false;
+  return mesh;
+}
 
 export function createCombatRenderer({ scene, registerAssetConsumer, getState }) {
   let playerObj = null;
   let playerAnimator = null;
   let blasterPivot = null;
   let muzzleFlash = null;
-  let muzzleTimer = 0;
-  let recoilT = 0;
   let blasterBaseZ = 0;
   let carGunGroup = null;
+  let carGunRecoilPivot = null;
+  let carMuzzleFlash = null;
+  const onFootRig = createRecoilRig(ON_FOOT_MAX_KICK);
+  const carRig = createRecoilRig(CAR_GUN_MAX_KICK);
 
   const shotMeshes = new Map();
   const boltGeo = new THREE.CapsuleGeometry(0.055, 0.3, 4, 8);
@@ -79,9 +242,42 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   const _coinSpinQ = new THREE.Quaternion();
   const _coinSpinAxis = new THREE.Vector3(0, 1, 0);
 
-  function triggerOnFootMuzzleFlash() {
-    muzzleTimer = MUZZLE_TIME;
-    recoilT = 1;
+  function triggerMuzzleFlash({ driving = false, gun = null } = {}) {
+    kickRecoilRig(driving ? carRig : onFootRig, gun);
+  }
+
+  function triggerOnFootMuzzleFlash(gun = null) {
+    triggerMuzzleFlash({ driving: false, gun });
+  }
+
+  function resetCombatVisuals() {
+    for (const rig of [onFootRig, carRig]) {
+      rig.flashTimer = 0;
+      rig.flashScale = 1;
+      rig.recoilOffset = 0;
+      rig.recoilVel = 0;
+    }
+    if (muzzleFlash) muzzleFlash.visible = false;
+    if (carMuzzleFlash) carMuzzleFlash.visible = false;
+    if (blasterPivot) blasterPivot.position.z = blasterBaseZ;
+    if (carGunRecoilPivot) carGunRecoilPivot.position.z = 0;
+  }
+
+  function getMuzzleState() {
+    return {
+      onFoot: {
+        flashTimer: onFootRig.flashTimer,
+        recoilOffset: onFootRig.recoilOffset,
+        flashVisible: Boolean(muzzleFlash?.visible),
+        flashToneMapped: muzzleFlash ? muzzleFlash.material.toneMapped : null,
+      },
+      car: {
+        flashTimer: carRig.flashTimer,
+        recoilOffset: carRig.recoilOffset,
+        flashVisible: Boolean(carMuzzleFlash?.visible),
+        flashToneMapped: carMuzzleFlash ? carMuzzleFlash.material.toneMapped : null,
+      },
+    };
   }
 
   function clearShotMeshes() {
@@ -199,12 +395,15 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       blasterPivot.add(heldClone);
       blasterPivot.scale.setScalar(proto.scale);
     }
-    if (carGunGroup) {
-      while (carGunGroup.children.length > 0) carGunGroup.remove(carGunGroup.children[0]);
+    if (carGunRecoilPivot) {
+      for (let i = carGunRecoilPivot.children.length - 1; i >= 0; i--) {
+        const child = carGunRecoilPivot.children[i];
+        if (child !== carMuzzleFlash) carGunRecoilPivot.remove(child);
+      }
       const carClone = proto.scene.clone(true);
       carClone.scale.setScalar(proto.scale * 1.6);
       repairMaterials(carClone, { category: 'blaster' });
-      carGunGroup.add(carClone);
+      carGunRecoilPivot.add(carClone);
     }
   }
 
@@ -223,9 +422,15 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       _zDummy.scale.setScalar(z.scale * zombieBaseScale);
       _zDummy.updateMatrix();
       zombieMesh.setMatrixAt(i, _zDummy.matrix);
-      if (_zLastTints[i] !== z.tint) {
-        zombieMesh.setColorAt(i, _zColor.setHex(z.tint));
-        _zLastTints[i] = z.tint;
+      const isFlashing = (z.hitFlashTimer ?? 0) > 0;
+      const desiredKey = isFlashing ? HIT_FLASH_TINT_SENTINEL : z.tint;
+      if (_zLastTints[i] !== desiredKey) {
+        if (isFlashing) {
+          zombieMesh.setColorAt(i, _zColor.setRGB(ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB));
+        } else {
+          zombieMesh.setColorAt(i, _zColor.setHex(z.tint));
+        }
+        _zLastTints[i] = desiredKey;
         colorDirty = true;
       }
     }
@@ -254,8 +459,12 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   }
 
   function updatePlayerAndGunVisuals(state, frameCmd, elapsed) {
+    const reducedMotion = Boolean(state.settings?.reducedMotion);
     if (playerObj) {
-      playerObj.visible = !state.driving;
+      playerObj.visible = computeOnFootBlinkVisible(state.player, {
+        driving: state.driving,
+        reducedMotion,
+      });
       orientOnTerrain(
         playerObj,
         state.planet.terrain,
@@ -269,7 +478,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       const moveMag = Math.hypot(frameCmd.walk.moveX, frameCmd.walk.moveZ);
       if (state.driving) {
         playerAnimator.play('drive');
-      } else if (muzzleTimer > 0) {
+      } else if (onFootRig.flashTimer > 0) {
         playerAnimator.play('holding-right-shoot', { speed: 1.3 });
       } else if (moveMag > 0.75) {
         playerAnimator.play('sprint', { speed: 1.1 });
@@ -280,13 +489,20 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       }
       playerAnimator.update(elapsed);
     }
-    if (muzzleTimer > 0) muzzleTimer = Math.max(0, muzzleTimer - elapsed);
-    if (recoilT > 0) recoilT = Math.max(0, recoilT - elapsed / RECOIL_TIME);
+    stepRecoilRig(onFootRig, elapsed);
+    stepRecoilRig(carRig, elapsed);
     if (muzzleFlash) {
-      muzzleFlash.visible = muzzleTimer > 0;
-      muzzleFlash.scale.setScalar(0.5 + (muzzleTimer / MUZZLE_TIME) * 0.8);
+      muzzleFlash.visible = !state.driving && onFootRig.flashTimer > 0;
+      const ratio = onFootRig.flashTimer / MUZZLE_TIME;
+      muzzleFlash.scale.setScalar((0.55 + ratio * 0.75) * onFootRig.flashScale);
     }
-    if (blasterPivot) blasterPivot.position.z = blasterBaseZ - recoilT * 0.08;
+    if (blasterPivot) blasterPivot.position.z = blasterBaseZ - onFootRig.recoilOffset;
+    if (carMuzzleFlash) {
+      carMuzzleFlash.visible = state.driving && carRig.flashTimer > 0;
+      const ratio = carRig.flashTimer / MUZZLE_TIME;
+      carMuzzleFlash.scale.setScalar((0.6 + ratio * 0.85) * carRig.flashScale);
+    }
+    if (carGunRecoilPivot) carGunRecoilPivot.position.z = -carRig.recoilOffset;
     if (carGunGroup) {
       carGunGroup.visible = state.driving;
       if (state.driving) {
@@ -353,12 +569,8 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       repairMaterials(blasterPivot, { category: 'blaster' });
       blasterPivot.position.set(0.22, 0.9, 0.28);
       blasterBaseZ = blasterPivot.position.z;
-      muzzleFlash = new THREE.Mesh(
-        new THREE.SphereGeometry(0.14, 6, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.9, toneMapped: false }),
-      );
+      muzzleFlash = makeMuzzleFlashMesh(0.15);
       muzzleFlash.position.set(0, 0, 0.45);
-      muzzleFlash.visible = false;
       blasterPivot.add(muzzleFlash);
       if (playerObj) playerObj.add(blasterPivot);
       syncEquippedBlasterModel(getState().shopState);
@@ -370,10 +582,15 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     CAR_GUN_ASSET,
     (gltf, scale) => {
       carGunGroup = new THREE.Group();
+      carGunRecoilPivot = new THREE.Group();
       const mountedBlaster = gltf.scene.clone(true);
       mountedBlaster.scale.setScalar(scale * 1.6);
       repairMaterials(mountedBlaster, { category: 'blaster' });
-      carGunGroup.add(mountedBlaster);
+      carGunRecoilPivot.add(mountedBlaster);
+      carMuzzleFlash = makeMuzzleFlashMesh(0.22);
+      carMuzzleFlash.position.set(0, 0.04, 0.62);
+      carGunRecoilPivot.add(carMuzzleFlash);
+      carGunGroup.add(carGunRecoilPivot);
       carGunGroup.visible = false;
       scene.add(carGunGroup);
       syncEquippedBlasterModel(getState().shopState);
@@ -463,7 +680,10 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   );
 
   return {
+    triggerMuzzleFlash,
     triggerOnFootMuzzleFlash,
+    resetCombatVisuals,
+    getMuzzleState,
     clearShotMeshes,
     clearFoundGunMeshes,
     refreshFoundGunVisualById,

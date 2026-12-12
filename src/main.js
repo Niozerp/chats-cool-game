@@ -8,6 +8,7 @@ import { createModelLoader } from './assets/modelLoader.js';
 import { createSoundEngine } from './audio/audio.js';
 import { loadCheckpoint } from './game/checkpoint.js';
 import { installDebugBridge } from './game/debugBridge.js';
+import { createHitstopFeedbackSubscriber, createHitstopState, resetHitstop, stepHitstop } from './game/hitstop.js';
 import { FIXED_DT, createRunState } from './game/runState.js';
 import { migrateLegacySaves, requestPersistentStorage } from './game/saveData.js';
 import { triggerCameraShake } from './game/settings.js';
@@ -17,7 +18,7 @@ import { createInputManager } from './input/inputManager.js';
 import { createRumbleFeedbackSubscriber } from './input/rumble.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createCarRenderer } from './render/carRenderer.js';
-import { createCombatRenderer } from './render/combatRenderer.js';
+import { createCombatRenderer, emitHeartRefillPulse, emitZombieKillPop } from './render/combatRenderer.js';
 import { createParticleSystem } from './render/effects.js';
 import { createGroundMaterial, createRoadMaterials } from './render/materials.js';
 import {
@@ -64,6 +65,8 @@ const inputManager = createInputManager({
 });
 const hud = createHud();
 const perfHud = createPerfHud();
+const hitstop = createHitstopState();
+document.addEventListener('visibilitychange', () => { if (document.hidden) resetHitstop(hitstop); });
 const qualityGovernor = createQualityGovernor({
   setting: state.settings.graphicsQuality,
   initialAutoTier: detectInitialQualityTier(sceneRig.getDeviceCapabilities()),
@@ -167,17 +170,17 @@ const feedback = createFeedbackRouter([
     getGamepadIndex: () => inputManager.gamepadState.activeIndex,
     getGamepads: () => inputManager.getGamepadHandle().getGamepads(),
   }),
+  createHitstopFeedbackSubscriber({ hitstop, getSettings: () => state.settings }),
   {
-    onShot({ driving }) {
-      if (!driving) combatRenderer.triggerOnFootMuzzleFlash();
+    onShot({ driving, gun }) {
+      combatRenderer.triggerMuzzleFlash({ driving, gun });
     },
     onZombieHit({ pos, altitude }) {
       const pt = terrainSurfacePoint(state.planet.terrain, pos, altitude);
       particles.spawnSmoke(pt.x, pt.y, pt.z, pos);
     },
-    onZombieKilled({ zombie, pos }) {
-      const zpt = terrainSurfacePoint(state.planet.terrain, pos, 0.9);
-      particles.spawnPop(zpt.x, zpt.y, zpt.z, pos, zombie.tint, zombie.type === 'brute' ? 12 : 7);
+    onZombieKilled(payload) {
+      emitZombieKillPop(particles, state.planet.terrain, payload);
     },
     onExplosion({ pos }) {
       const ept = terrainSurfacePoint(state.planet.terrain, pos, 0.8);
@@ -201,9 +204,14 @@ const feedback = createFeedbackRouter([
       particles.spawnSmoke(wpt.x, wpt.y, wpt.z, pos);
     },
     onHeartLoss({ pos }) {
+      hud.triggerHeartLoss();
       triggerCameraShake(state.cameraShake, 0.45, 0.22);
       const hpt = terrainSurfacePoint(state.planet.terrain, pos, 1.0);
       particles.spawnSmoke(hpt.x, hpt.y, hpt.z, pos);
+    },
+    onHeartRefill({ pos }) {
+      hud.triggerHeartRefill();
+      emitHeartRefillPulse(particles, state.planet.terrain, pos ?? state.activeCar.pos, state.settings);
     },
     onFoundGunSwap({ spot }) {
       combatRenderer.refreshFoundGunVisualById(spot.id, spot);
@@ -256,6 +264,9 @@ sim = createSimulation({
     ({ anchorPos }) => {
       const qReset = qualityGovernor.resetForNewRun();
       if (qReset.changed) applyQualityProfile(qReset.profile);
+      resetHitstop(hitstop);
+      hud.resetHeartCues();
+      combatRenderer.resetCombatVisuals();
       particles.clear();
       sceneRig.resetSky();
       sceneRig.resetSunReference(state.driving ? state.activeCar.forward : state.player.forward);
@@ -298,6 +309,7 @@ installDebugBridge(window, {
   qualityGovernor,
   applyQualityProfile,
   perfHud,
+  hitstop,
 });
 
 // Fixed-timestep simulation loop; render at display refresh rate.
@@ -309,13 +321,15 @@ function frame(now) {
   const rawDtMs = now - last;
   let elapsed = rawDtMs / 1000;
   last = now;
-  const govRes = qualityGovernor.recordFrame(rawDtMs, {
-    playing: state.menu.screen === 'playing',
-  });
+  const govRes = qualityGovernor.recordFrame(rawDtMs, { playing: state.menu.screen === 'playing' });
   if (govRes.changed) applyQualityProfile(govRes.profile);
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
-  acc += elapsed;
+  const hitstopStep = stepHitstop(hitstop, elapsed, {
+    screen: state.menu.screen,
+    reducedMotion: Boolean(state.settings?.reducedMotion),
+  });
   if (state.menu.screen !== 'playing') acc = 0;
+  else if (!hitstopStep.frozen) acc += elapsed;
   inputManager.pollGamepad();
   const backend = inputManager.getBackend();
   backend.preFrame();
@@ -327,7 +341,7 @@ function frame(now) {
       clearAction: backend.clearAction,
       clearJump: backend.clearJump,
     });
-    if (res.halted) {
+    if (res.halted || hitstop.remaining > 0) {
       acc = 0;
       break;
     }
@@ -336,6 +350,7 @@ function frame(now) {
 
   const frameCmd = backend.commands();
   const activeBackend = inputManager.getActiveBackend();
+  hud.updateHeartCues(state, elapsed);
   hud.updatePromptsAndTouchHud(state, backend, activeBackend, inputManager.touchState);
   combatRenderer.updatePlayerAndGunVisuals(state, frameCmd, elapsed);
   carRenderer.updateCarVisualsFrame(state, frameCmd, elapsed);
