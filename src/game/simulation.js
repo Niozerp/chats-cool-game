@@ -107,6 +107,16 @@ import { greatCircleDistance, localFrame, normalize } from './sphere.js';
 import { resolveCarObstacleCollision, stepCarDamage, stepPlayerHearts } from './survival.js';
 import { resolveCarYardCollision, resolvePlayerYardCollision } from './yard.js';
 import {
+  EXPLOSIVE_BARREL_BLAST_DAMAGE,
+  EXPLOSIVE_BARREL_BLAST_RADIUS,
+  applyHazardCarDamage,
+  applyHazardHeartHit,
+  detectShotBreakableHits,
+  resolveChainExplosions,
+} from './hazards.js';
+import {
+  BOMBER_BLAST_DAMAGE,
+  BOMBER_BLAST_RADIUS,
   GUN_BASE_DAMAGE,
   applyGunHitsToZombies,
   createZombieSwarm,
@@ -289,7 +299,10 @@ export function createSimulation({
       perkOfferCount: passiveMods.perkOfferCount,
     });
     state.breakablesState = createBreakablesState(
-      state.planet.layout?.breakableProps ?? [],
+      [
+        ...(state.planet.layout?.breakableProps ?? []),
+        ...(state.planet.layout?.hazardProps ?? []),
+      ],
       state.planet.seed,
     );
     state.shopState = createShopState(state.planet.seed);
@@ -634,6 +647,68 @@ export function createSimulation({
     }
   }
 
+  function runChainExplosions(initialBlasts, initialDeadZombieIds, passiveMods) {
+    if (!initialBlasts || initialBlasts.length === 0) return null;
+    const chain = resolveChainExplosions({
+      initialBlasts,
+      swarm: state.zombieSwarm,
+      breakablesState: state.breakablesState,
+      extraBreakables: state.activeRoadBreakables,
+      chunkPropStream: state.chunkPropStream,
+      radius: state.planet.radius,
+      initialDeadZombieIds,
+    });
+    if (chain.explodedBarrels.length > 0) {
+      const smashed = chain.explodedBarrels.map((prop) => ({
+        prop,
+        tint: prop.tint ?? 0xff3b30,
+        droppedCoin: null,
+        explosive: true,
+      }));
+      feedback.emit('onBreakableSmash', {
+        broken: smashed,
+        prop: smashed[0].prop,
+        tint: smashed[0].tint,
+      });
+    }
+    for (const exp of chain.explosions) {
+      feedback.emit('onExplosion', { pos: exp.pos, radius: exp.radius, source: exp.source });
+    }
+    if (chain.killed.length > 0) {
+      handleKilledZombies(chain.killed, 'explosion', passiveMods);
+    }
+    return chain;
+  }
+
+  function handleCarHazardDamage(amount) {
+    const res = applyHazardCarDamage(state.activeCar, state.player, amount, state.planet.radius);
+    if (res.wrecked) {
+      state.driving = false;
+      resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
+      feedback.emit('onCarWreck', { car: state.activeCar, pos: state.activeCar.pos });
+    }
+    return res;
+  }
+
+  function handlePlayerHazardHeartHit(attackerType) {
+    const res = applyHazardHeartHit(state.player, attackerType);
+    if (res.hit) {
+      state.lastHitByZombieType = attackerType;
+      feedback.emit('onHeartLoss', {
+        attackerType,
+        heartsRemaining: state.player.hearts,
+        pos: state.player.pos,
+      });
+    }
+    if (res.died) {
+      clearCheckpoint(storage);
+      state.menu = endRun(state.menu);
+      finalizeRunSummary(attackerType ?? state.lastHitByZombieType);
+      notifyScreenChange();
+    }
+    return res;
+  }
+
   /**
    * Advance one fixed-timestep simulation tick.
    * Returns `{ halted: true }` whenever a state transition leaves `playing`,
@@ -707,6 +782,19 @@ export function createSimulation({
           prop: breakRes.broken[0].prop,
           tint: breakRes.broken[0].tint,
         });
+        const ramBarrelBlasts = breakRes.broken
+          .filter((h) => h.explosive)
+          .map((h) => ({
+            pos: h.prop.pos,
+            radius: h.prop.blastRadius ?? EXPLOSIVE_BARREL_BLAST_RADIUS,
+            damage: h.prop.blastDamage ?? EXPLOSIVE_BARREL_BLAST_DAMAGE,
+            source: 'barrel',
+            sourceId: h.prop.id,
+          }));
+        if (ramBarrelBlasts.length > 0) {
+          runChainExplosions(ramBarrelBlasts, null, passiveMods);
+          if (state.menu.screen !== 'playing') return { halted: true };
+        }
       }
       state.runDistanceDriven += greatCircleDistance(
         prevCarPos,
@@ -834,7 +922,55 @@ export function createSimulation({
           feedback.emit('onExplosion', { pos: exp.pos, radius: exp.radius });
         }
         handleKilledZombies(killed, 'gun', passiveMods);
+        const gunChainBlasts = [];
+        const deadFromGun = new Set(killed.map((z) => z.id));
+        for (const z of killed) {
+          if (z.type === 'bomber') {
+            gunChainBlasts.push({
+              pos: z.pos,
+              radius: BOMBER_BLAST_RADIUS,
+              damage: BOMBER_BLAST_DAMAGE,
+              source: 'bomber',
+              sourceId: z.id,
+            });
+          }
+        }
+        for (const exp of explosions) {
+          gunChainBlasts.push({
+            pos: exp.pos,
+            radius: exp.radius,
+            damage: 0,
+            source: 'splash',
+          });
+        }
+        if (gunChainBlasts.length > 0) {
+          runChainExplosions(gunChainBlasts, deadFromGun, passiveMods);
+        }
         if (state.menu.screen !== 'playing') return { halted: true };
+      }
+    }
+
+    if (state.shots.length > 0 && state.breakablesState) {
+      const shotBreakRes = detectShotBreakableHits(state.shots, state.breakablesState, {
+        extraProps: state.activeRoadBreakables,
+        chunkPropStream: state.chunkPropStream,
+        progression: state.progression,
+        planetRadius: state.planet.radius,
+        dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
+        valueMultiplier: passiveMods.coinValueMultiplier,
+      });
+      if (shotBreakRes.broken.length > 0) {
+        state.shots.length = 0;
+        state.shots.push(...shotBreakRes.remaining);
+        feedback.emit('onBreakableSmash', {
+          broken: shotBreakRes.broken,
+          prop: shotBreakRes.broken[0].prop,
+          tint: shotBreakRes.broken[0].tint,
+        });
+        if (shotBreakRes.initialBlasts.length > 0) {
+          runChainExplosions(shotBreakRes.initialBlasts, null, passiveMods);
+          if (state.menu.screen !== 'playing') return { halted: true };
+        }
       }
     }
 
@@ -892,6 +1028,44 @@ export function createSimulation({
     }
     handleKilledZombies(zombieEvents.rammed, 'ram', passiveMods);
     if (state.menu.screen !== 'playing') return { halted: true };
+
+    if (zombieEvents.bomberDetonations && zombieEvents.bomberDetonations.length > 0) {
+      const bomberBlasts = [];
+      const detonatedIds = new Set();
+      for (const det of zombieEvents.bomberDetonations) {
+        if (det.zombie?.id != null) detonatedIds.add(det.zombie.id);
+        bomberBlasts.push({
+          pos: det.pos,
+          radius: det.radius,
+          damage: det.damage,
+          source: 'bomber',
+          sourceId: det.zombie?.id ?? null,
+        });
+        if (det.cause === 'car-ram' && state.driving) {
+          feedback.emit('onCarCollision', {
+            kind: 'bomber',
+            speed: Math.hypot(state.activeCar.vf, state.activeCar.vl),
+            cancelledDrift: true,
+          });
+          handleCarHazardDamage(det.carDamage);
+        } else if (det.cause === 'fuse' && det.playerHit && !state.driving) {
+          const hRes = handlePlayerHazardHeartHit('bomber');
+          if (hRes.died) return { halted: true };
+        }
+      }
+      runChainExplosions(bomberBlasts, detonatedIds, passiveMods);
+      if (state.menu.screen !== 'playing') return { halted: true };
+    }
+
+    for (const hit of zombieEvents.spitterCarHits ?? []) {
+      if (state.driving) handleCarHazardDamage(hit.damage);
+    }
+    for (const hit of zombieEvents.spitterPlayerHits ?? []) {
+      if (!state.driving) {
+        const hRes = handlePlayerHazardHeartHit(hit.attackerType ?? 'spitter');
+        if (hRes.died) return { halted: true };
+      }
+    }
 
     const coinPickup = collectCoins(state.progression, body.pos, state.planet.radius, {
       pickupRadiusMultiplier: state.driving ? carPassives.drivingPickupRadiusMultiplier : 1,

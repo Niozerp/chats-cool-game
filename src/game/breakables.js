@@ -18,7 +18,7 @@ export const CRATE_COIN_VALUE = 5;
 // Every breakable asset key appears as a literal quoted string for scripts/build-standalone.mjs.
 export const BREAKABLE_PROP_ASSETS = {
   cones: ['item-cone'],
-  crates: ['crate-small', 'crate-medium'],
+  crates: ['crate-small', 'crate-medium', 'crate-wide'],
   barriers: ['barrierRed', 'barrierWhite'],
   barrels: ['barrel'],
 };
@@ -27,6 +27,7 @@ export const ALL_BREAKABLE_ASSETS = [
   'item-cone',
   'crate-small',
   'crate-medium',
+  'crate-wide',
   'barrierRed',
   'barrierWhite',
   'barrel',
@@ -54,6 +55,14 @@ export const BREAKABLE_PROP_SPECS = {
     radius: 1.0,
     scale: 1.7,
     tint: 0xb45309,
+    slowdownFactor: 0.9,
+    canDropCoin: true,
+  },
+  'crate-wide': {
+    kind: 'crate',
+    radius: 1.15,
+    scale: 1.6,
+    tint: 0xf59e0b,
     slowdownFactor: 0.9,
     canDropCoin: true,
   },
@@ -201,13 +210,22 @@ export function resolveCarBreakableCollisions(car, state, opts = {}) {
       car.vl = (car.vl ?? 0) * slowdown;
 
       let droppedCoin = null;
-      const isCrate = prop.kind === 'crate' || Boolean(spec?.canDropCoin);
-      if (isCrate && state._rand() < dropChance) {
-        const coin = progression ? spawnCoin(progression, prop.pos, coinValue) : null;
+      const isExplosive = Boolean(prop.explosive || prop.kind === 'explosive-barrel');
+      const isCrate = !isExplosive && (prop.kind === 'crate' || Boolean(spec?.canDropCoin));
+      const propDropChance =
+        typeof prop.coinDropChance === 'number'
+          ? Math.max(0, Math.min(1, prop.coinDropChance * (opts.dropChanceMultiplier ?? 1)))
+          : dropChance;
+      const propCoinValue =
+        typeof prop.coinValue === 'number'
+          ? Math.max(1, Math.round(prop.coinValue * (opts.valueMultiplier ?? 1)))
+          : coinValue;
+      if (isCrate && state._rand() < propDropChance) {
+        const coin = progression ? spawnCoin(progression, prop.pos, propCoinValue) : null;
         droppedCoin = {
           propId: prop.id,
           pos: { x: prop.pos.x, y: prop.pos.y, z: prop.pos.z },
-          value: coinValue,
+          value: propCoinValue,
           coin,
         };
         state.coinsDropped += 1;
@@ -218,6 +236,7 @@ export function resolveCarBreakableCollisions(car, state, opts = {}) {
         prop,
         tint: prop.tint ?? spec?.tint ?? 0xf97316,
         droppedCoin,
+        explosive: isExplosive,
       });
     }
   }

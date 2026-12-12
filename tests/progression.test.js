@@ -64,10 +64,12 @@ describe('Driver Level costs and Perk pool', () => {
     expect(xpForNextLevel(5)).toBe(500);
   });
 
-  it('awards exact kill XP per Zombie type (3 Walker, 5 Runner, 25 Brute)', () => {
-    expect(ZOMBIE_KILL_XP).toEqual({ walker: 3, runner: 5, brute: 25 });
+  it('awards exact kill XP per Zombie type (3 Walker, 5 Runner, 8 Spitter, 12 Bomber, 25 Brute)', () => {
+    expect(ZOMBIE_KILL_XP).toEqual({ walker: 3, runner: 5, spitter: 8, bomber: 12, brute: 25 });
     expect(xpForZombieKill('walker')).toBe(3);
     expect(xpForZombieKill('runner')).toBe(5);
+    expect(xpForZombieKill('spitter')).toBe(8);
+    expect(xpForZombieKill('bomber')).toBe(12);
     expect(xpForZombieKill('brute')).toBe(25);
   });
 

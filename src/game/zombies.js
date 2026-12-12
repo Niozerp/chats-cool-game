@@ -24,6 +24,42 @@ export const ZOMBIE_ASSET = 'zombie-a';
 export const ZOMBIE_CAP = 150;
 /** Opening Run grace period in seconds before Zombies begin spawning. */
 export const GRACE_PERIOD_SECONDS = 15;
+/** Run time (seconds) when Runner Zombies enter the horizon spawn pool (0:45). */
+export const RUNNER_INTRO_SECONDS = 45;
+/** Run time (seconds) when Spitter Zombies enter the horizon spawn pool (1:30). */
+export const SPITTER_INTRO_SECONDS = 90;
+/** Run time (seconds) when Bomber Zombies enter the horizon spawn pool (2:15). */
+export const BOMBER_INTRO_SECONDS = 135;
+/** Run time (seconds) when Brute Zombies enter the horizon spawn pool (2:45). */
+export const BRUTE_INTRO_SECONDS = 165;
+/** Range (meters) at which a Spitter stops to telegraph its lobbed goo attack. */
+export const SPITTER_STOP_RANGE = 14;
+/** Telegraph duration (seconds) before a Spitter launches its goo arc. */
+export const SPITTER_TELEGRAPH_SECONDS = 0.85;
+/** Flight duration (seconds) for a lobbed Spitter goo projectile. */
+export const SPITTER_GOO_FLIGHT_SECONDS = 0.6;
+/** Cooldown (seconds) between Spitter attacks. */
+export const SPITTER_COOLDOWN_SECONDS = 2.4;
+/** Ground landing ring radius (meters) for Spitter goo impact. */
+export const SPITTER_LANDING_RADIUS = 2.2;
+/** Car health chip damage dealt by a Spitter goo impact. */
+export const SPITTER_CAR_DAMAGE = 8;
+/** Peak parabolic arc height (meters) of a lobbed Spitter goo projectile. */
+export const SPITTER_GOO_ARC_HEIGHT = 4.2;
+/** Flat Car damage dealt when ramming an unrammable Bomber. */
+export const BOMBER_RAM_CAR_DAMAGE = 28;
+/** Outward bump impulse speed (m/s) applied to the Car when ramming a Bomber. */
+export const BOMBER_RAM_BUMP_SPEED = 7.5;
+/** Blast radius (meters) of a Bomber explosion against nearby Zombies and barrels. */
+export const BOMBER_BLAST_RADIUS = 6;
+/** Damage dealt by a Bomber explosion to nearby Zombies. */
+export const BOMBER_BLAST_DAMAGE = 8;
+/** Distance (meters) at which a Bomber triggers its On-foot proximity fuse. */
+export const BOMBER_FUSE_TRIGGER_RADIUS = 3.2;
+/** Telegraph duration (seconds) of a Bomber's On-foot pulsing fuse before detonation. */
+export const BOMBER_FUSE_SECONDS = 0.75;
+/** Blast radius (meters) within which a Bomber's On-foot fuse hits the player for 1 Heart. */
+export const BOMBER_FUSE_PLAYER_HIT_RADIUS = 3.5;
 /** Base horizon spawn waves per second right after the grace period ends. */
 export const SPAWN_RATE_BASE = 0.8;
 /** Additional spawn waves per second added per minute of Run time. */
@@ -102,7 +138,9 @@ export const ZOMBIE_TYPES = {
     scale: 1.0,
     tint: 0x8fd175,
     radarColor: '#4ade80',
+    radarShape: 'circle',
     radarRadius: 2.8,
+    introTime: GRACE_PERIOD_SECONDS,
   },
   runner: {
     type: 'runner',
@@ -112,7 +150,33 @@ export const ZOMBIE_TYPES = {
     scale: 0.88,
     tint: 0xff7a59,
     radarColor: '#fb7185',
-    radarRadius: 2.8,
+    radarShape: 'triangle',
+    radarRadius: 3.1,
+    introTime: RUNNER_INTRO_SECONDS,
+  },
+  spitter: {
+    type: 'spitter',
+    speed: 2.4,
+    baseHealth: 3,
+    rammable: true,
+    scale: 1.05,
+    tint: 0xa3e635,
+    radarColor: '#a3e635',
+    radarShape: 'diamond',
+    radarRadius: 3.3,
+    introTime: SPITTER_INTRO_SECONDS,
+  },
+  bomber: {
+    type: 'bomber',
+    speed: 3.2,
+    baseHealth: 4,
+    rammable: false,
+    scale: 1.15,
+    tint: 0xfb923c,
+    radarColor: '#fb923c',
+    radarShape: 'starburst',
+    radarRadius: 3.8,
+    introTime: BOMBER_INTRO_SECONDS,
   },
   brute: {
     type: 'brute',
@@ -122,7 +186,9 @@ export const ZOMBIE_TYPES = {
     scale: 1.55,
     tint: 0x9b6bff,
     radarColor: '#c084fc',
+    radarShape: 'square',
     radarRadius: 4.2,
+    introTime: BRUTE_INTRO_SECONDS,
   },
 };
 
@@ -242,10 +308,12 @@ export function createZombieSwarm(seed = 1) {
   const normalizedSeed = (Math.trunc(Number(seed)) >>> 0);
   return {
     zombies: [],
+    gooProjectiles: [],
     runTime: 0,
     spawnBudget: 0,
     killedCount: 0,
     nextId: 1,
+    nextGooId: 1,
     seededCustomerIds: new Set(),
     seededCrowdedDeliveryIds: new Set(),
     _rand: mulberry32((normalizedSeed ^ SWARM_SEED_SALT) >>> 0),
@@ -281,6 +349,12 @@ export function spawnZombie(swarm, type, pos, opts = {}) {
     shamblePhase: swarm._rand() * Math.PI * 2,
     hitFlashTimer: 0,
     lastHitDir: null,
+    ...(spec.type === 'spitter'
+      ? { spitState: 'chase', spitTimer: 0, spitTargetPos: null }
+      : {}),
+    ...(spec.type === 'bomber'
+      ? { fuseActive: false, fuseTimer: 0, fuseDuration: BOMBER_FUSE_SECONDS }
+      : {}),
   };
   swarm.zombies.push(zombie);
   return zombie;
@@ -308,11 +382,23 @@ export function healthScaleForTime(runTime) {
 
 function pickZombieType(rand, runTime) {
   const minutes = Math.max(0, (runTime - GRACE_PERIOD_SECONDS) / 60);
-  const bruteChance = Math.min(0.14, 0.04 + minutes * 0.02);
-  const runnerChance = Math.min(0.32, 0.16 + minutes * 0.03);
+  const bruteChance =
+    runTime >= BRUTE_INTRO_SECONDS ? Math.min(0.12, 0.05 + Math.max(0, (runTime - BRUTE_INTRO_SECONDS) / 60) * 0.02) : 0;
+  const bomberChance =
+    runTime >= BOMBER_INTRO_SECONDS ? Math.min(0.13, 0.07 + Math.max(0, (runTime - BOMBER_INTRO_SECONDS) / 60) * 0.02) : 0;
+  const spitterChance =
+    runTime >= SPITTER_INTRO_SECONDS ? Math.min(0.16, 0.09 + Math.max(0, (runTime - SPITTER_INTRO_SECONDS) / 60) * 0.02) : 0;
+  const runnerChance =
+    runTime >= RUNNER_INTRO_SECONDS ? Math.min(0.28, 0.16 + minutes * 0.025) : 0;
   const r = rand();
-  if (r < bruteChance) return 'brute';
-  if (r < bruteChance + runnerChance) return 'runner';
+  let acc = bruteChance;
+  if (r < acc) return 'brute';
+  acc += bomberChance;
+  if (r < acc) return 'bomber';
+  acc += spitterChance;
+  if (r < acc) return 'spitter';
+  acc += runnerChance;
+  if (r < acc) return 'runner';
   return 'walker';
 }
 
@@ -485,8 +571,10 @@ export function stepZombies(swarm, dt, ctx) {
     swarm.spawnBudget = Math.min(swarm.spawnBudget, 1);
   }
 
+  if (!Array.isArray(swarm.gooProjectiles)) swarm.gooProjectiles = [];
   // Converge every live Zombie on the resolved target at its per-type speed,
-  // or slide outward when under a Heart-hit pushback impulse.
+  // or slide outward when under a Heart-hit pushback impulse. Spitters stop at
+  // SPITTER_STOP_RANGE (14 m), telegraph for 0.85 s, then lob a goo arc.
   for (const z of swarm.zombies) {
     if (z.pushback && z.pushback.time > 0) {
       const frac = z.pushback.time / Math.max(1e-6, z.pushback.duration);
@@ -508,9 +596,84 @@ export function stepZombies(swarm, dt, ctx) {
       }
       z.pushback.time -= dt;
       if (z.pushback.time <= 0) z.pushback = null;
+    } else if (z.type === 'spitter') {
+      const dist = greatCircleDistance(z.pos, targetPos, radius);
+      if (z.spitState === 'telegraph') {
+        const aimDir = tangentDirection(z.pos, z.spitTargetPos ?? targetPos);
+        if (aimDir) z.forward = aimDir;
+        z.spitTimer -= dt;
+        if (z.spitTimer <= 0) {
+          const landPos = z.spitTargetPos ? { ...z.spitTargetPos } : { ...targetPos };
+          const gooId = (swarm.nextGooId ?? 0) + 1;
+          swarm.nextGooId = gooId;
+          swarm.gooProjectiles.push({
+            id: gooId,
+            spitterId: z.id,
+            startPos: { ...z.pos },
+            targetPos: landPos,
+            pos: { ...z.pos },
+            elapsed: 0,
+            duration: SPITTER_GOO_FLIGHT_SECONDS,
+            radius: SPITTER_LANDING_RADIUS,
+            carDamage: SPITTER_CAR_DAMAGE,
+            arcHeight: SPITTER_GOO_ARC_HEIGHT,
+            altitude: 0.9,
+          });
+          z.spitState = 'cooldown';
+          z.spitTimer = SPITTER_COOLDOWN_SECONDS;
+          z.spitTargetPos = null;
+        }
+      } else {
+        if (z.spitState === 'cooldown') {
+          z.spitTimer -= dt;
+          if (z.spitTimer <= 0) {
+            z.spitState = 'chase';
+            z.spitTimer = 0;
+          }
+        }
+        if (dist <= SPITTER_STOP_RANGE) {
+          const dir = tangentDirection(z.pos, targetPos);
+          if (dir) z.forward = dir;
+          if (z.spitState === 'chase') {
+            z.spitState = 'telegraph';
+            z.spitTimer = SPITTER_TELEGRAPH_SECONDS;
+            z.spitTargetPos = { x: targetPos.x, y: targetPos.y, z: targetPos.z };
+          }
+        } else {
+          const dir = tangentDirection(z.pos, targetPos);
+          if (dir) {
+            const step = Math.min(dist - SPITTER_STOP_RANGE, z.speed * dt);
+            if (step > 1e-6) {
+              const moved = advanceOnSphere(
+                z.pos,
+                { x: dir.x * step, y: dir.y * step, z: dir.z * step },
+                [dir],
+                radius,
+              );
+              z.pos = moved.pos;
+              z.forward = moved.vectors[0];
+            }
+            if (greatCircleDistance(z.pos, targetPos, radius) <= SPITTER_STOP_RANGE + 1e-3 && z.spitState === 'chase') {
+              z.spitState = 'telegraph';
+              z.spitTimer = SPITTER_TELEGRAPH_SECONDS;
+              z.spitTargetPos = { x: targetPos.x, y: targetPos.y, z: targetPos.z };
+            }
+          }
+        }
+      }
+    } else if (z.type === 'bomber' && z.fuseActive) {
+      const dir = tangentDirection(z.pos, targetPos);
+      if (dir) z.forward = dir;
+      z.fuseTimer = Math.max(0, z.fuseTimer - dt);
     } else {
       const dist = greatCircleDistance(z.pos, targetPos, radius);
-      if (dist > 0.25) {
+      if (z.type === 'bomber' && !ctx.driving && ctx.playerPos && dist <= BOMBER_FUSE_TRIGGER_RADIUS) {
+        const dir = tangentDirection(z.pos, targetPos);
+        if (dir) z.forward = dir;
+        z.fuseActive = true;
+        z.fuseTimer = BOMBER_FUSE_SECONDS;
+        z.fuseDuration = BOMBER_FUSE_SECONDS;
+      } else if (dist > 0.25) {
         const dir = tangentDirection(z.pos, targetPos);
         if (dir) {
           const step = Math.min(dist, z.speed * dt);
@@ -522,6 +685,16 @@ export function stepZombies(swarm, dt, ctx) {
           );
           z.pos = moved.pos;
           z.forward = moved.vectors[0];
+          if (
+            z.type === 'bomber' &&
+            !ctx.driving &&
+            ctx.playerPos &&
+            greatCircleDistance(z.pos, ctx.playerPos, radius) <= BOMBER_FUSE_TRIGGER_RADIUS
+          ) {
+            z.fuseActive = true;
+            z.fuseTimer = BOMBER_FUSE_SECONDS;
+            z.fuseDuration = BOMBER_FUSE_SECONDS;
+          }
         }
       }
     }
@@ -534,6 +707,67 @@ export function stepZombies(swarm, dt, ctx) {
     }
     if (z.hitFlashTimer > 0) {
       z.hitFlashTimer = Math.max(0, z.hitFlashTimer - dt);
+    }
+  }
+
+  // Bomber detonations: On-foot fuse expiration and unrammable Car contact blast.
+  const bomberDetonations = [];
+  for (let i = swarm.zombies.length - 1; i >= 0; i--) {
+    const z = swarm.zombies[i];
+    if (z.type !== 'bomber' || z.health <= 0) continue;
+    if (z.fuseActive && z.fuseTimer <= 0) {
+      z.health = 0;
+      swarm.zombies.splice(i, 1);
+      const playerHit = Boolean(
+        !ctx.driving &&
+          ctx.playerPos &&
+          greatCircleDistance(ctx.playerPos, z.pos, radius) <= BOMBER_FUSE_PLAYER_HIT_RADIUS,
+      );
+      bomberDetonations.push({
+        zombie: z,
+        pos: { x: z.pos.x, y: z.pos.y, z: z.pos.z },
+        radius: BOMBER_BLAST_RADIUS,
+        damage: BOMBER_BLAST_DAMAGE,
+        cause: 'fuse',
+        playerHit,
+        attackerType: 'bomber',
+      });
+    }
+  }
+
+  if (ctx.driving && ctx.car && !ctx.car.wrecked && ctx.car.pos) {
+    for (let i = swarm.zombies.length - 1; i >= 0; i--) {
+      const z = swarm.zombies[i];
+      if (z.type !== 'bomber' || z.health <= 0) continue;
+      if (greatCircleDistance(ctx.car.pos, z.pos, radius) <= RAM_HIT_RADIUS) {
+        z.health = 0;
+        swarm.zombies.splice(i, 1);
+        const carFrame = localFrame(ctx.car.pos, ctx.car.forward ?? null);
+        const bumpDir =
+          tangentDirection(z.pos, ctx.car.pos) ?? {
+            x: -carFrame.forward.x,
+            y: -carFrame.forward.y,
+            z: -carFrame.forward.z,
+          };
+        const forwardBump = dot(bumpDir, carFrame.forward);
+        const rightBump = dot(bumpDir, carFrame.right);
+        if (typeof ctx.car.vf === 'number') {
+          ctx.car.vf = ctx.car.vf * 0.65 + forwardBump * BOMBER_RAM_BUMP_SPEED;
+        }
+        if (typeof ctx.car.vl === 'number') {
+          ctx.car.vl = ctx.car.vl * 0.65 - rightBump * BOMBER_RAM_BUMP_SPEED;
+        }
+        bomberDetonations.push({
+          zombie: z,
+          pos: { x: z.pos.x, y: z.pos.y, z: z.pos.z },
+          radius: BOMBER_BLAST_RADIUS,
+          damage: BOMBER_BLAST_DAMAGE,
+          cause: 'car-ram',
+          carDamage: BOMBER_RAM_CAR_DAMAGE,
+          bumpDir,
+          attackerType: 'bomber',
+        });
+      }
     }
   }
 
@@ -648,7 +882,122 @@ export function stepZombies(swarm, dt, ctx) {
 
   enforceCarAndPlayerRings();
 
-  return { spawned, rammed, ramDamaged };
+  // Step in-flight Spitter goo projectiles along parabolic arcs and resolve landing-ring impacts.
+  const gooImpacts = [];
+  const spitterCarHits = [];
+  const spitterPlayerHits = [];
+  for (let i = swarm.gooProjectiles.length - 1; i >= 0; i--) {
+    const g = swarm.gooProjectiles[i];
+    g.elapsed += dt;
+    const frac = Math.min(1, g.elapsed / Math.max(1e-6, g.duration));
+    const totalDist = greatCircleDistance(g.startPos, g.targetPos, radius);
+    if (totalDist > 1e-4 && frac < 1) {
+      const dir = tangentDirection(g.startPos, g.targetPos);
+      if (dir) {
+        const d = totalDist * frac;
+        g.pos = moveOnSphere(g.startPos, { x: dir.x * d, y: dir.y * d, z: dir.z * d }, radius);
+      }
+    } else {
+      g.pos = { x: g.targetPos.x, y: g.targetPos.y, z: g.targetPos.z };
+    }
+    g.altitude = 0.9 * (1 - frac) + Math.sin(Math.PI * frac) * (g.arcHeight ?? SPITTER_GOO_ARC_HEIGHT);
+    if (g.elapsed >= g.duration) {
+      swarm.gooProjectiles.splice(i, 1);
+      const hitRadius = g.radius ?? SPITTER_LANDING_RADIUS;
+      gooImpacts.push({
+        id: g.id,
+        pos: g.targetPos,
+        radius: hitRadius,
+      });
+      if (ctx.driving && ctx.car && !ctx.car.wrecked && ctx.car.pos) {
+        if (greatCircleDistance(ctx.car.pos, g.targetPos, radius) <= hitRadius) {
+          spitterCarHits.push({
+            pos: g.targetPos,
+            damage: g.carDamage ?? SPITTER_CAR_DAMAGE,
+            attackerType: 'spitter',
+          });
+        }
+      } else if (!ctx.driving && ctx.playerPos) {
+        if (greatCircleDistance(ctx.playerPos, g.targetPos, radius) <= hitRadius) {
+          spitterPlayerHits.push({
+            pos: g.targetPos,
+            attackerType: 'spitter',
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    spawned,
+    rammed,
+    ramDamaged,
+    gooImpacts,
+    spitterCarHits,
+    spitterPlayerHits,
+    bomberDetonations,
+  };
+}
+
+/**
+ * Return all active Bomber On-foot pulsing fuse telegraphs for ground-ring rendering.
+ * @param {ReturnType<typeof createZombieSwarm>} swarm
+ */
+export function getActiveBomberFuses(swarm) {
+  const fuses = [];
+  if (!swarm) return fuses;
+  for (let i = 0; i < swarm.zombies.length; i++) {
+    const z = swarm.zombies[i];
+    if (z.type === 'bomber' && z.fuseActive && z.health > 0) {
+      const dur = z.fuseDuration ?? BOMBER_FUSE_SECONDS;
+      const progress = Math.max(0, Math.min(1, 1 - z.fuseTimer / Math.max(1e-6, dur)));
+      fuses.push({
+        id: `bomber-fuse-${z.id}`,
+        zombieId: z.id,
+        pos: z.pos,
+        radius: BOMBER_FUSE_PLAYER_HIT_RADIUS,
+        progress,
+        remaining: z.fuseTimer,
+      });
+    }
+  }
+  return fuses;
+}
+
+/**
+ * Return all active Spitter ground landing-ring telegraphs (both during the
+ * 0.85 s pre-shot windup and while lobbed goo projectiles are in flight).
+ * @param {ReturnType<typeof createZombieSwarm>} swarm
+ */
+export function getActiveSpitterTelegraphs(swarm) {
+  const rings = [];
+  if (!swarm) return rings;
+  for (let i = 0; i < swarm.zombies.length; i++) {
+    const z = swarm.zombies[i];
+    if (z.type === 'spitter' && z.spitState === 'telegraph' && z.spitTargetPos) {
+      const progress = Math.max(0, Math.min(1, 1 - z.spitTimer / SPITTER_TELEGRAPH_SECONDS));
+      rings.push({
+        id: `spit-telegraph-${z.id}`,
+        pos: z.spitTargetPos,
+        radius: SPITTER_LANDING_RADIUS,
+        phase: 'telegraph',
+        progress,
+      });
+    }
+  }
+  const gooList = swarm.gooProjectiles ?? [];
+  for (let i = 0; i < gooList.length; i++) {
+    const g = gooList[i];
+    const progress = Math.max(0, Math.min(1, g.elapsed / Math.max(1e-6, g.duration)));
+    rings.push({
+      id: `spit-flight-${g.id}`,
+      pos: g.targetPos,
+      radius: g.radius ?? SPITTER_LANDING_RADIUS,
+      phase: 'flight',
+      progress,
+    });
+  }
+  return rings;
 }
 
 /**
@@ -736,9 +1085,12 @@ export function computeRadarBlips(originPos, viewForward, zombies, opts = {}) {
     const distance = greatCircleDistance(originPos, z.pos, radius);
     if (distance > range) continue;
     const frac = distance / range;
+    const spec = ZOMBIE_TYPES[z.type];
+    const shape = spec?.radarShape ?? 'circle';
+    const color = spec?.radarColor ?? '#f87171';
     const dir = tangentDirection(originPos, z.pos);
     if (!dir) {
-      blips.push({ id: z.id, type: z.type, nx: 0, ny: 0, distance });
+      blips.push({ id: z.id, type: z.type, shape, color, nx: 0, ny: 0, distance });
       continue;
     }
     const rightDot = dot(dir, frame.right);
@@ -746,6 +1098,8 @@ export function computeRadarBlips(originPos, viewForward, zombies, opts = {}) {
     blips.push({
       id: z.id,
       type: z.type,
+      shape,
+      color,
       nx: rightDot * frac,
       ny: -forwardDot * frac,
       distance,

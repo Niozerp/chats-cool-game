@@ -24,7 +24,7 @@ import { greatCircleDistance } from './sphere.js';
 import { formatHealthHud } from './survival.js';
 import { sampleTerrainHeight } from './terrain.js';
 import { isInDropOffZone } from './yard.js';
-import { spawnZombie } from './zombies.js';
+import { getActiveBomberFuses, getActiveSpitterTelegraphs, spawnZombie } from './zombies.js';
 
 export function installDebugBridge(
   target,
@@ -361,6 +361,18 @@ export function installDebugBridge(
     },
     get brokenBreakableCount() {
       return state.breakablesState?.brokenCount ?? 0;
+    },
+    get explosiveBarrels() {
+      return state.planet.layout?.explosiveBarrels ?? [];
+    },
+    get cashCrateClusters() {
+      return state.planet.layout?.cashCrateClusters ?? [];
+    },
+    get spitterTelegraphs() {
+      return getActiveSpitterTelegraphs(state.zombieSwarm);
+    },
+    get bomberFuses() {
+      return getActiveBomberFuses(state.zombieSwarm);
     },
     get chunkPropStream() {
       return state.chunkPropStream;

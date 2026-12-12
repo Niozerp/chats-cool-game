@@ -299,6 +299,14 @@ function buildExclusionContext(center, chunkRadius, layout, radius) {
       }
     }
   }
+  if (Array.isArray(layout.hazardProps)) {
+    for (let i = 0; i < layout.hazardProps.length; i++) {
+      const hp = layout.hazardProps[i];
+      if (hp?.pos && withinChordDistance(center, hp.pos, nearbyPropReach, radius)) {
+        layoutBreakables.push(hp);
+      }
+    }
+  }
 
   const farmhouses = [];
   if (Array.isArray(layout.farmhouses)) {

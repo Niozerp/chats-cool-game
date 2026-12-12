@@ -24,6 +24,7 @@ import {
   BREAKABLE_PROP_ASSETS,
   BREAKABLE_PROP_SPECS,
 } from './breakables.js';
+import { buildWorldHazards } from './hazards.js';
 import { GUN_CATALOG, DEFAULT_GUN_ID } from './shop.js';
 import { FOUND_GUN_PEDESTAL_ASSET } from './foundGuns.js';
 import { sampleBiome } from './biomes.js';
@@ -789,6 +790,25 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS, opts
     radius,
   );
 
+  // Explosive hazard barrels (Town outskirts + countryside) and countryside Cash crate clusters (ticket #123).
+  const hazards = buildWorldHazards({
+    seed: normalizedSeed,
+    radius,
+    hqStart,
+    towns,
+    roads,
+    roadWidth: ROAD_WIDTH,
+    distanceToRoadSegment,
+    farmhouses,
+    customers,
+    foundCars,
+    foundGuns,
+    solidProps,
+    breakableProps,
+    roadShoulderProps,
+    countrysideLandmarks,
+  });
+
   return {
     seed: normalizedSeed,
     radius,
@@ -805,6 +825,9 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS, opts
     solidProps,
     breakableProps,
     roadShoulderProps,
+    explosiveBarrels: hazards.explosiveBarrels,
+    cashCrateClusters: hazards.cashCrateClusters,
+    hazardProps: hazards.allProps,
   };
 }
 

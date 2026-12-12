@@ -15,6 +15,8 @@ export const PERK_OFFER_COUNT = 3;
 export const ZOMBIE_KILL_XP = {
   walker: 3,
   runner: 5,
+  spitter: 8,
+  bomber: 12,
   brute: 25,
 };
 
@@ -22,12 +24,16 @@ export const ZOMBIE_KILL_XP = {
 export const COIN_DROP_CHANCE = {
   walker: 0.25,
   runner: 0.35,
+  spitter: 0.45,
+  bomber: 0.6,
   brute: 1.0,
 };
 /** Base Cash value of a dropped coin per Zombie type (kills pay far less than Deliveries). */
 export const COIN_VALUES = {
   walker: 2,
   runner: 3,
+  spitter: 5,
+  bomber: 8,
   brute: 10,
 };
 /** Base great-circle radius (meters) for collecting dropped coins. */

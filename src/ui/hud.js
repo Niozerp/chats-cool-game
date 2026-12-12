@@ -207,9 +207,38 @@ export function createHud({ doc = document, win = globalThis } = {}) {
       const spec = ZOMBIE_TYPES[b.type];
       const bx = cx + b.nx * r;
       const by = cy + b.ny * r;
-      radarCtx.fillStyle = spec?.radarColor ?? '#f87171';
+      const rad = spec?.radarRadius ?? 2.8;
+      const shape = b.shape ?? spec?.radarShape ?? 'circle';
+      radarCtx.fillStyle = b.color ?? spec?.radarColor ?? '#f87171';
       radarCtx.beginPath();
-      radarCtx.arc(bx, by, spec?.radarRadius ?? 2.8, 0, Math.PI * 2);
+      if (shape === 'triangle') {
+        radarCtx.moveTo(bx, by - rad * 1.15);
+        radarCtx.lineTo(bx + rad, by + rad * 0.9);
+        radarCtx.lineTo(bx - rad, by + rad * 0.9);
+        radarCtx.closePath();
+      } else if (shape === 'diamond') {
+        radarCtx.moveTo(bx, by - rad * 1.15);
+        radarCtx.lineTo(bx + rad, by);
+        radarCtx.lineTo(bx, by + rad * 1.15);
+        radarCtx.lineTo(bx - rad, by);
+        radarCtx.closePath();
+      } else if (shape === 'starburst') {
+        const spikes = 8;
+        const inner = rad * 0.48;
+        for (let s = 0; s < spikes * 2; s++) {
+          const ang = (s * Math.PI) / spikes - Math.PI / 2;
+          const dist = s % 2 === 0 ? rad * 1.2 : inner;
+          const sx = bx + Math.cos(ang) * dist;
+          const sy = by + Math.sin(ang) * dist;
+          if (s === 0) radarCtx.moveTo(sx, sy);
+          else radarCtx.lineTo(sx, sy);
+        }
+        radarCtx.closePath();
+      } else if (shape === 'square') {
+        radarCtx.rect(bx - rad * 0.85, by - rad * 0.85, rad * 1.7, rad * 1.7);
+      } else {
+        radarCtx.arc(bx, by, rad, 0, Math.PI * 2);
+      }
       radarCtx.fill();
     }
     radarCtx.fillStyle = '#ffffff';

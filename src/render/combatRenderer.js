@@ -4,7 +4,9 @@
 import * as THREE from 'three';
 import { CAR_GUN_ASSET, CAR_GUN_HEIGHT, CAR_GUN_NOSE_OFFSET } from '../assets/carModels.js';
 import { extractMergedTemplate } from '../assets/modelLoader.js';
+import { isBreakableBroken } from '../game/breakables.js';
 import { FOUND_GUN_PEDESTAL_ASSET } from '../game/foundGuns.js';
+import { CASH_CRATE_ASSETS, EXPLOSIVE_BARREL_ASSET } from '../game/hazards.js';
 import { COIN_ASSET, COIN_MAX_COUNT } from '../game/progression.js';
 import { MUZZLE_HEIGHT } from '../game/runState.js';
 import { GUN_CATALOG, getEquippedGun, getGunById, resolveGunId } from '../game/shop.js';
@@ -13,9 +15,15 @@ import {
   localFrame,
   moveOnSphere,
   rotateInTangentPlane,
+  withinChordDistance,
 } from '../game/sphere.js';
 import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS, terrainSurfacePoint } from '../game/terrain.js';
-import { ZOMBIE_ASSET, ZOMBIE_CAP } from '../game/zombies.js';
+import {
+  ZOMBIE_ASSET,
+  ZOMBIE_CAP,
+  getActiveBomberFuses,
+  getActiveSpitterTelegraphs,
+} from '../game/zombies.js';
 import { createCharacterAnimator } from './animations.js';
 import { cloneMaterialWithHooks, repairMaterials } from './materials.js';
 import { orientOnTerrain } from './surfaceMath.js';
@@ -26,8 +34,57 @@ const RECOIL_SPRING_C = 28;
 const ON_FOOT_MAX_KICK = 0.14;
 const CAR_GUN_MAX_KICK = 0.22;
 const HIT_FLASH_TINT_SENTINEL = -2;
+const BOMBER_FUSE_AMBER_SENTINEL = -3;
+const BOMBER_FUSE_CORAL_SENTINEL = -4;
+const MAX_EXPLOSIVE_BARRELS = 96;
+const MAX_CASH_CRATES_PER_ASSET = 96;
+const MAX_SPITTER_TELEGRAPHS = 32;
+const MAX_GOO_BLOBS = 32;
+const MAX_BOMBER_FUSES = 16;
 /** HDR linear RGB multiplier for crisp white Zombie hit-flash over textured GLBs. */
 export const ZOMBIE_HIT_FLASH_RGB = 2.4;
+
+function createExplosiveBarrelMaterial() {
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext?.('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = '#fbbf24';
+      for (let y = -64; y < 128; y += 20) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(64, y + 24);
+        ctx.lineTo(64, y + 34);
+        ctx.lineTo(0, y + 10);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(0, 0, 64, 8);
+      ctx.fillRect(0, 56, 64, 8);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.42,
+        metalness: 0.1,
+        emissive: new THREE.Color(0x661a00),
+        emissiveIntensity: 0.35,
+      });
+    }
+  }
+  return new THREE.MeshStandardMaterial({
+    color: 0xff3b30,
+    roughness: 0.42,
+    metalness: 0.1,
+  });
+}
 
 /**
  * Scale muzzle flash and backward kick recoil by Gun punch.
@@ -242,6 +299,89 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   const _coinSpinQ = new THREE.Quaternion();
   const _coinSpinAxis = new THREE.Vector3(0, 1, 0);
 
+  // Explosive hazard barrels (bright red/amber striped), Cash crates, and telegraphs.
+  const hazardVisualsGroup = new THREE.Group();
+  scene.add(hazardVisualsGroup);
+  let hazardBarrelMesh = null;
+  let hazardBarrelBaseScale = 1;
+  const hazardBarrelMat = createExplosiveBarrelMaterial();
+  const cashCrateMeshes = new Map();
+  const _hazDummy = new THREE.Object3D();
+
+  // Spitter goo arcs + visible 2.2 m ground landing rings and Bomber pulsing fuse rings.
+  const gooBlobGeo = new THREE.SphereGeometry(0.34, 10, 8);
+  const gooBlobMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xa3e635).multiplyScalar(1.65),
+    toneMapped: false,
+  });
+  const gooBlobMesh = new THREE.InstancedMesh(gooBlobGeo, gooBlobMat, MAX_GOO_BLOBS);
+  gooBlobMesh.castShadow = false;
+  gooBlobMesh.receiveShadow = false;
+  gooBlobMesh.frustumCulled = false;
+  gooBlobMesh.count = 0;
+  hazardVisualsGroup.add(gooBlobMesh);
+
+  const unitRingGeo = new THREE.RingGeometry(0.82, 1.0, 28);
+  unitRingGeo.rotateX(-Math.PI / 2);
+  const unitFillGeo = new THREE.CircleGeometry(1.0, 28);
+  unitFillGeo.rotateX(-Math.PI / 2);
+
+  const spitterRingMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xa3e635).multiplyScalar(1.5),
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const spitterFillMat = new THREE.MeshBasicMaterial({
+    color: 0xa3e635,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const spitterRingMesh = new THREE.InstancedMesh(unitRingGeo, spitterRingMat, MAX_SPITTER_TELEGRAPHS);
+  const spitterFillMesh = new THREE.InstancedMesh(unitFillGeo, spitterFillMat, MAX_SPITTER_TELEGRAPHS);
+
+  const bomberRingMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xff5757).multiplyScalar(1.55),
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const bomberFillMat = new THREE.MeshBasicMaterial({
+    color: 0xfb923c,
+    transparent: true,
+    opacity: 0.3,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const bomberFuseRingMesh = new THREE.InstancedMesh(unitRingGeo, bomberRingMat, MAX_BOMBER_FUSES);
+  const bomberFuseFillMesh = new THREE.InstancedMesh(unitFillGeo, bomberFillMat, MAX_BOMBER_FUSES);
+
+  for (const m of [spitterRingMesh, spitterFillMesh, bomberFuseRingMesh, bomberFuseFillMesh]) {
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.frustumCulled = false;
+    m.count = 0;
+    hazardVisualsGroup.add(m);
+  }
+
   function triggerMuzzleFlash({ driving = false, gun = null } = {}) {
     kickRecoilRig(driving ? carRig : onFootRig, gun);
   }
@@ -407,11 +547,12 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     }
   }
 
-  function updateZombieMesh(state) {
+  function updateZombieMesh(state, timeSec = 0) {
     if (!zombieMesh) return;
     const list = state.zombieSwarm.zombies;
     const count = Math.min(list.length, ZOMBIE_CAP);
     let colorDirty = false;
+    const fusePulseHigh = Math.floor(timeSec * 16) % 2 === 0;
     for (let i = 0; i < count; i++) {
       const z = list[i];
       const bob = Math.abs(Math.sin(z.shamblePhase)) * 0.14 * z.scale;
@@ -419,14 +560,24 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       _zShambleEuler.set(0.12, 0, Math.sin(z.shamblePhase) * 0.14);
       _zShambleQ.setFromEuler(_zShambleEuler);
       _zDummy.quaternion.multiply(_zShambleQ);
-      _zDummy.scale.setScalar(z.scale * zombieBaseScale);
+      const fuseScale = z.type === 'bomber' && z.fuseActive ? (fusePulseHigh ? 1.12 : 0.96) : 1.0;
+      _zDummy.scale.setScalar(z.scale * zombieBaseScale * fuseScale);
       _zDummy.updateMatrix();
       zombieMesh.setMatrixAt(i, _zDummy.matrix);
       const isFlashing = (z.hitFlashTimer ?? 0) > 0;
-      const desiredKey = isFlashing ? HIT_FLASH_TINT_SENTINEL : z.tint;
+      const isFusePulsing = !isFlashing && z.type === 'bomber' && z.fuseActive;
+      const desiredKey = isFlashing
+        ? HIT_FLASH_TINT_SENTINEL
+        : isFusePulsing
+          ? (fusePulseHigh ? BOMBER_FUSE_CORAL_SENTINEL : BOMBER_FUSE_AMBER_SENTINEL)
+          : z.tint;
       if (_zLastTints[i] !== desiredKey) {
         if (isFlashing) {
           zombieMesh.setColorAt(i, _zColor.setRGB(ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB));
+        } else if (desiredKey === BOMBER_FUSE_CORAL_SENTINEL) {
+          zombieMesh.setColorAt(i, _zColor.setRGB(2.1, 0.35, 0.25));
+        } else if (desiredKey === BOMBER_FUSE_AMBER_SENTINEL) {
+          zombieMesh.setColorAt(i, _zColor.setRGB(1.9, 1.25, 0.18));
         } else {
           zombieMesh.setColorAt(i, _zColor.setHex(z.tint));
         }
@@ -437,6 +588,113 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     zombieMesh.count = count;
     zombieMesh.instanceMatrix.needsUpdate = true;
     if (colorDirty && zombieMesh.instanceColor) zombieMesh.instanceColor.needsUpdate = true;
+  }
+
+  function updateHazardVisuals(state, timeSec = 0) {
+    const terrain = state.planet?.terrain;
+    const layout = state.planet?.layout;
+    const radius = state.planet?.radius ?? 600;
+    const focusPos = state.driving ? state.activeCar?.pos : state.player?.pos;
+    if (!terrain || !focusPos) return;
+
+    // 1. Intact explosive hazard barrels (bright red/amber striped).
+    if (hazardBarrelMesh) {
+      const barrels = layout?.explosiveBarrels ?? [];
+      let count = 0;
+      for (let i = 0; i < barrels.length && count < MAX_EXPLOSIVE_BARRELS; i++) {
+        const b = barrels[i];
+        if (isBreakableBroken(state.breakablesState, b.id)) continue;
+        if (!withinChordDistance(focusPos, b.pos, CHUNK_DROP_RADIUS, radius)) continue;
+        orientOnTerrain(_hazDummy, terrain, b.pos, b.forward, 0, false);
+        _hazDummy.scale.setScalar((b.scale ?? 1.35) * hazardBarrelBaseScale);
+        _hazDummy.updateMatrix();
+        hazardBarrelMesh.setMatrixAt(count++, _hazDummy.matrix);
+      }
+      hazardBarrelMesh.count = count;
+      hazardBarrelMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // 2. Intact countryside Cash crate clusters.
+    if (cashCrateMeshes.size > 0) {
+      const clusters = layout?.cashCrateClusters ?? [];
+      const counts = new Map();
+      for (const asset of cashCrateMeshes.keys()) counts.set(asset, 0);
+      for (let c = 0; c < clusters.length; c++) {
+        const cluster = clusters[c];
+        if (!withinChordDistance(focusPos, cluster.center, CHUNK_DROP_RADIUS + 10, radius)) continue;
+        for (let k = 0; k < cluster.crates.length; k++) {
+          const crate = cluster.crates[k];
+          if (isBreakableBroken(state.breakablesState, crate.id)) continue;
+          const entry = cashCrateMeshes.get(crate.asset);
+          if (!entry) continue;
+          const idx = counts.get(crate.asset) ?? 0;
+          if (idx >= MAX_CASH_CRATES_PER_ASSET) continue;
+          orientOnTerrain(_hazDummy, terrain, crate.pos, crate.forward, 0, false);
+          _hazDummy.scale.setScalar((crate.scale ?? 1.5) * entry.baseScale);
+          _hazDummy.updateMatrix();
+          entry.mesh.setMatrixAt(idx, _hazDummy.matrix);
+          counts.set(crate.asset, idx + 1);
+        }
+      }
+      for (const [asset, entry] of cashCrateMeshes) {
+        entry.mesh.count = counts.get(asset) ?? 0;
+        entry.mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // 3. Spitter lobbed goo blobs & visible 2.2 m ground landing rings.
+    const gooList = state.zombieSwarm?.gooProjectiles ?? [];
+    const gooCount = Math.min(gooList.length, MAX_GOO_BLOBS);
+    for (let i = 0; i < gooCount; i++) {
+      const g = gooList[i];
+      const frame = localFrame(g.pos);
+      orientOnTerrain(_hazDummy, terrain, g.pos, frame.forward, g.altitude ?? 1.0, false);
+      _hazDummy.scale.setScalar(1);
+      _hazDummy.updateMatrix();
+      gooBlobMesh.setMatrixAt(i, _hazDummy.matrix);
+    }
+    gooBlobMesh.count = gooCount;
+    gooBlobMesh.instanceMatrix.needsUpdate = true;
+
+    const rings = getActiveSpitterTelegraphs(state.zombieSwarm);
+    const ringCount = Math.min(rings.length, MAX_SPITTER_TELEGRAPHS);
+    for (let i = 0; i < ringCount; i++) {
+      const ring = rings[i];
+      const frame = localFrame(ring.pos);
+      orientOnTerrain(_hazDummy, terrain, ring.pos, frame.forward, 0.14, false);
+      _hazDummy.scale.set(ring.radius, 1, ring.radius);
+      _hazDummy.updateMatrix();
+      spitterRingMesh.setMatrixAt(i, _hazDummy.matrix);
+      const fillR = ring.radius * (0.18 + 0.82 * ring.progress);
+      _hazDummy.scale.set(fillR, 1, fillR);
+      _hazDummy.updateMatrix();
+      spitterFillMesh.setMatrixAt(i, _hazDummy.matrix);
+    }
+    spitterRingMesh.count = ringCount;
+    spitterFillMesh.count = ringCount;
+    spitterRingMesh.instanceMatrix.needsUpdate = true;
+    spitterFillMesh.instanceMatrix.needsUpdate = true;
+
+    // 4. Bomber On-foot pulsing fuse telegraph rings.
+    const fuses = getActiveBomberFuses(state.zombieSwarm);
+    const fuseCount = Math.min(fuses.length, MAX_BOMBER_FUSES);
+    const pulse = 0.94 + 0.08 * Math.sin(timeSec * 24);
+    for (let i = 0; i < fuseCount; i++) {
+      const fuse = fuses[i];
+      const frame = localFrame(fuse.pos);
+      orientOnTerrain(_hazDummy, terrain, fuse.pos, frame.forward, 0.16, false);
+      _hazDummy.scale.set(fuse.radius * pulse, 1, fuse.radius * pulse);
+      _hazDummy.updateMatrix();
+      bomberFuseRingMesh.setMatrixAt(i, _hazDummy.matrix);
+      const fillR = fuse.radius * (0.2 + 0.8 * fuse.progress);
+      _hazDummy.scale.set(fillR, 1, fillR);
+      _hazDummy.updateMatrix();
+      bomberFuseFillMesh.setMatrixAt(i, _hazDummy.matrix);
+    }
+    bomberFuseRingMesh.count = fuseCount;
+    bomberFuseFillMesh.count = fuseCount;
+    bomberFuseRingMesh.instanceMatrix.needsUpdate = true;
+    bomberFuseFillMesh.instanceMatrix.needsUpdate = true;
   }
 
   function updateCoinMesh(state, timeSec = 0) {
@@ -679,6 +937,50 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     `failed to load ${COIN_ASSET}:`,
   );
 
+  registerAssetConsumer(
+    EXPLOSIVE_BARREL_ASSET,
+    (gltf, scale) => {
+      const cloned = gltf.scene.clone(true);
+      const tpl = extractMergedTemplate(cloned, scale);
+      if (!tpl) return;
+      hazardBarrelBaseScale = tpl.scale;
+      const imesh = new THREE.InstancedMesh(tpl.geometry, hazardBarrelMat, MAX_EXPLOSIVE_BARRELS);
+      imesh.castShadow = false;
+      imesh.receiveShadow = true;
+      imesh.frustumCulled = false;
+      imesh.count = 0;
+      imesh.instanceMatrix.needsUpdate = true;
+      hazardVisualsGroup.add(imesh);
+      hazardBarrelMesh = imesh;
+      updateHazardVisuals(getState(), 0);
+    },
+    `failed to load ${EXPLOSIVE_BARREL_ASSET}:`,
+  );
+
+  for (const crateAsset of CASH_CRATE_ASSETS) {
+    registerAssetConsumer(
+      crateAsset,
+      (gltf, scale) => {
+        const cloned = gltf.scene.clone(true);
+        repairMaterials(cloned, { category: 'prop' });
+        const tpl = extractMergedTemplate(cloned, scale);
+        if (!tpl) return;
+        const mat = cloneMaterialWithHooks(tpl.material);
+        mat.color?.multiply?.(new THREE.Color(0xffe099));
+        const imesh = new THREE.InstancedMesh(tpl.geometry, mat, MAX_CASH_CRATES_PER_ASSET);
+        imesh.castShadow = false;
+        imesh.receiveShadow = true;
+        imesh.frustumCulled = false;
+        imesh.count = 0;
+        imesh.instanceMatrix.needsUpdate = true;
+        hazardVisualsGroup.add(imesh);
+        cashCrateMeshes.set(crateAsset, { mesh: imesh, baseScale: tpl.scale });
+        updateHazardVisuals(getState(), 0);
+      },
+      `failed to load ${crateAsset}:`,
+    );
+  }
+
   return {
     triggerMuzzleFlash,
     triggerOnFootMuzzleFlash,
@@ -691,6 +993,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     syncEquippedBlasterModel,
     updateZombieMesh,
     updateCoinMesh,
+    updateHazardVisuals,
     updatePlayerAndGunVisuals,
     updateShotMeshes,
     getZombieMeshCount() {

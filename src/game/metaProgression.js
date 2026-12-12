@@ -250,6 +250,8 @@ export function formatDistance(meters) {
 export function formatCauseOfDeath(cause) {
   if (cause === 'walker') return 'Overrun by a Walker';
   if (cause === 'runner') return 'Caught by a Runner';
+  if (cause === 'spitter') return 'Melted by a Spitter';
+  if (cause === 'bomber') return 'Blasted by a Bomber';
   if (cause === 'brute') return 'Crushed by a Brute';
   if (cause === 'abandoned') return 'Run abandoned';
   if (typeof cause === 'string' && cause.trim().length > 0) return cause.trim();

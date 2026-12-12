@@ -169,10 +169,10 @@ const feedback = createFeedbackRouter([
     onZombieKilled(payload) {
       emitZombieKillPop(particles, state.planet.terrain, payload);
     },
-    onExplosion({ pos }) {
+    onExplosion({ pos, radius }) {
       const ept = terrainSurfacePoint(state.planet.terrain, pos, 0.8);
-      particles.spawnPop(ept.x, ept.y, ept.z, pos, 0xf97316, 10);
-      particles.spawnDecalRing(ept.x, ept.y, ept.z, pos, { color: 0xff6b4a, endRadius: 5.5, critical: true });
+      particles.spawnPop(ept.x, ept.y, ept.z, pos, 0xf97316, 12);
+      particles.spawnDecalRing(ept.x, ept.y, ept.z, pos, { color: 0xff6b4a, endRadius: radius ?? 5.5, critical: true });
     },
     onBreakableSmash({ broken }) {
       for (const hit of broken) {
@@ -269,8 +269,9 @@ sim = createSimulation({
       worldRenderer.syncWorldFeatures(state, anchorPos, terrainRenderer.getActiveChunkIdSet());
       combatRenderer.syncFoundGunMeshes(state, anchorPos, performance.now() / 1000);
       carRenderer.syncCarMeshes(state, anchorPos);
-      combatRenderer.updateZombieMesh(state);
+      combatRenderer.updateZombieMesh(state, 0);
       combatRenderer.updateCoinMesh(state);
+      combatRenderer.updateHazardVisuals(state, 0);
     },
   ],
 });
@@ -355,8 +356,9 @@ function frame(now) {
   backend.preFrame();
   hud.updateReticle(state, backend, sceneRig.camera, activeBackend);
   combatRenderer.updateShotMeshes(state);
-  combatRenderer.updateZombieMesh(state);
+  combatRenderer.updateZombieMesh(state, now * 0.001);
   combatRenderer.updateCoinMesh(state, now * 0.001);
+  combatRenderer.updateHazardVisuals(state, now * 0.001);
   hud.updateHud(state);
 
   sceneRig.updateAtmosphere(elapsed, focus);
