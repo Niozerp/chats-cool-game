@@ -32,6 +32,12 @@ import {
   syncInputForMenuTransition,
 } from './input.js';
 import {
+  enrichKeybindingLabelsFromLayout,
+  formatControlsHint,
+  getPrimaryKeyLabel,
+  normalizeKeybindings,
+} from './keybindings.js';
+import {
   createTouchState,
   handbrakeButtonBackend,
   resetTouchState,
@@ -40,11 +46,6 @@ import {
 } from './touchControls.js';
 
 export const PARKED_CAR_INPUT = Object.freeze({ throttle: 0, steer: 0, handbrake: false });
-
-const CONTROLS_HINT_TEXT = Object.freeze({
-  desktop: 'WASD Drive/Walk · Space Handbrake · Mouse Aim · E Enter/Exit/Swap · Esc Pause',
-  gamepad: 'L-Stick Steer/Move · RT/LT Gas/Brake · LB/A Drift · R-Stick Aim · X/Y Action · Start Pause',
-});
 
 const SCREEN_CONTAINER_IDS = Object.freeze({
   title: 'title-screen',
@@ -144,17 +145,55 @@ export function applyGamepadMenuNav(doc, screen, nav, actions = {}) {
 /**
  * Format a contextual action prompt or button hint for the active Input backend.
  * Single seam for #129 (Gamepad glyphs) and #130 (rebound Desktop key labels).
- * @param {'enterCar' | 'leaveShop' | 'shopChoice' | string} action
+ * @param {'enterCar' | 'swapGun' | 'leaveShop' | 'shopChoice' | 'handbrake' | 'pause' | 'action' | 'controlsHint' | string} action
  * @param {string} activeBackend
- * @param {{ index?: number, name?: string }} [ctx]
+ * @param {{ index?: number, name?: string, keybindings?: any, actionLabel?: string }} [ctx]
  */
 export function formatActionHint(action, activeBackend, ctx = {}) {
   const isDesktop = activeBackend === 'desktop';
   const isGamepad = activeBackend === 'gamepad';
+  if (action === 'controlsHint') {
+    return formatControlsHint(activeBackend, ctx.keybindings);
+  }
   if (action === 'enterCar') {
-    if (isDesktop) return '[E] Enter';
+    if (isDesktop) {
+      const keyLabel = ctx.actionLabel ?? getPrimaryKeyLabel(ctx.keybindings, 'action');
+      return keyLabel ? `[${keyLabel}] Enter` : 'Enter';
+    }
     if (isGamepad) return '[X] Enter';
     return '';
+  }
+  if (action === 'swapGun') {
+    if (isDesktop) {
+      const keyLabel = ctx.actionLabel ?? getPrimaryKeyLabel(ctx.keybindings, 'action');
+      return keyLabel ? `[${keyLabel}] Swap` : 'Swap';
+    }
+    if (isGamepad) return '[X] Swap';
+    return '';
+  }
+  if (action === 'handbrake') {
+    if (isDesktop) {
+      const keyLabel = getPrimaryKeyLabel(ctx.keybindings, 'handbrake');
+      return keyLabel ? `[${keyLabel}]` : '';
+    }
+    if (isGamepad) return '[LB]';
+    return 'DRIFT';
+  }
+  if (action === 'action') {
+    if (isDesktop) {
+      const keyLabel = ctx.actionLabel ?? getPrimaryKeyLabel(ctx.keybindings, 'action');
+      return keyLabel ? `[${keyLabel}]` : '';
+    }
+    if (isGamepad) return '[X]';
+    return 'ACTION';
+  }
+  if (action === 'pause') {
+    if (isDesktop) {
+      const pauseLabel = getPrimaryKeyLabel(ctx.keybindings, 'pause');
+      return pauseLabel ? `[${pauseLabel}/Esc]` : '[Esc]';
+    }
+    if (isGamepad) return '[Start]';
+    return 'Pause';
   }
   if (action === 'leaveShop') {
     if (isDesktop) return 'Leave Shop (Esc)';
@@ -206,11 +245,31 @@ export function createInputManager({
   const controlsHintEl = doc.getElementById('controls-hint');
 
   const callbacks = {
+    onDesktopPause: null,
     onGamepadPause,
     onGamepadDisconnect,
     onGamepadMenuNav,
     onGamepadStatusChange,
   };
+
+  let keybindCaptureActive = false;
+  let layoutLabels = {};
+
+  function getEffectiveKeybindings() {
+    const kb = normalizeKeybindings(state?.settings?.keybindings);
+    if (Object.keys(layoutLabels).length === 0) return kb;
+    return {
+      bindings: kb.bindings,
+      labels: { ...layoutLabels, ...kb.labels },
+    };
+  }
+
+  function setKeybindCaptureActive(active) {
+    keybindCaptureActive = Boolean(active);
+    if (keybindCaptureActive) {
+      desktopHandle?.suspend?.();
+    }
+  }
 
   /** @type {Record<string, () => void>} */
   const inputResetters = {
@@ -234,8 +293,9 @@ export function createInputManager({
     doc.body.dataset.inputBackend = activeBackend;
     doc.body.dataset.controlsSetting = inputSelector.setting;
     doc.body.dataset.touchSize = getTouchSize();
-    if (controlsHintEl && CONTROLS_HINT_TEXT[activeBackend]) {
-      controlsHintEl.textContent = CONTROLS_HINT_TEXT[activeBackend];
+    if (controlsHintEl) {
+      const hintText = formatControlsHint(activeBackend, getEffectiveKeybindings());
+      controlsHintEl.textContent = hintText;
     }
     for (const btn of controlsOptionEls) {
       const selected = btn.dataset.controlsMode === inputSelector.setting;
@@ -281,7 +341,19 @@ export function createInputManager({
   desktopHandle = desktopBackend(desktopState, domElement, win, {
     document: doc,
     isPlaying: () => state.menu.screen === 'playing',
+    getKeybindings: () => state?.settings?.keybindings,
+    isCapturingKeybind: () => keybindCaptureActive,
+    onPause: () => callbacks.onDesktopPause?.(),
     onActivity: () => onInputActivity('desktop'),
+  });
+
+  // Optional Chromium progressive enhancement for non-QWERTY default labels
+  // without overwriting persisted user-captured labels (Firefox/Safari safe).
+  void enrichKeybindingLabelsFromLayout(null, win.navigator).then((res) => {
+    if (res?.updated) {
+      layoutLabels = { ...res.state.labels };
+      syncBackendUi();
+    }
   });
 
   gamepadHandle = gamepadBackend(gamepadState, win, {
@@ -515,6 +587,11 @@ export function createInputManager({
     },
     syncBackendUi,
     onInputActivity,
+    setKeybindCaptureActive,
+    isKeybindCaptureActive() {
+      return keybindCaptureActive;
+    },
+    getEffectiveKeybindings,
     getDesktopHandle() {
       return desktopHandle;
     },
@@ -522,6 +599,7 @@ export function createInputManager({
       return gamepadHandle;
     },
     bindUiLifecycle({ getSim, modals }) {
+      modals?.setOnKeybindCaptureChange?.((active) => setKeybindCaptureActive(active));
       Object.assign(callbacks, {
         onGamepadPause() {
           const sim = getSim?.();

@@ -68,6 +68,14 @@ const RAM_KNOCKBACK_DURATION = 0.22;
 const RAM_HIT_COOLDOWN = 0.22;
 /** Default Gun damage per projectile hit. */
 export const GUN_BASE_DAMAGE = 1;
+/** White hit-flash duration (seconds) on non-lethal Zombie hits (60-80 ms, ticket #120). */
+export const ZOMBIE_HIT_FLASH_DURATION = 0.07;
+/** Directional Gun hit knockback profiles (lighter flinch on Brutes, none on Bosses). */
+export const ZOMBIE_HIT_KNOCKBACK = Object.freeze({
+  default: Object.freeze({ speed: 5.5, duration: 0.12 }),
+  brute: Object.freeze({ speed: 1.8, duration: 0.08 }),
+  boss: Object.freeze({ speed: 0, duration: 0 }),
+});
 /** Radar detection radius around the active body, in meters. */
 export const RADAR_RANGE = 90;
 /** Base solid body radius (meters) of a Zombie for obstacle and crowd separation. */
@@ -271,6 +279,8 @@ export function spawnZombie(swarm, type, pos, opts = {}) {
     scale: spec.scale,
     tint: spec.tint,
     shamblePhase: swarm._rand() * Math.PI * 2,
+    hitFlashTimer: 0,
+    lastHitDir: null,
   };
   swarm.zombies.push(zombie);
   return zombie;
@@ -522,6 +532,9 @@ export function stepZombies(swarm, dt, ctx) {
     if (z.ramHitCooldown > 0) {
       z.ramHitCooldown = Math.max(0, z.ramHitCooldown - dt);
     }
+    if (z.hitFlashTimer > 0) {
+      z.hitFlashTimer = Math.max(0, z.hitFlashTimer - dt);
+    }
   }
 
   // Ramming: a Car moving above RAM_MIN_SPEED deals ram damage to rammable Zombies
@@ -542,6 +555,11 @@ export function stepZombies(swarm, dt, ctx) {
         z.health -= ramDamage;
         if (typeof ctx.car.vf === 'number') ctx.car.vf *= damp;
         if (typeof ctx.car.vl === 'number') ctx.car.vl *= damp;
+        const ramDir =
+          (ctx.car.forward ? localFrame(z.pos, ctx.car.forward).forward : null) ??
+          tangentDirection(ctx.car.pos, z.pos) ??
+          localFrame(z.pos, z.forward).forward;
+        z.lastHitDir = ramDir;
         if (z.health <= 0) {
           z.health = 0;
           swarm.zombies.splice(i, 1);
@@ -549,7 +567,8 @@ export function stepZombies(swarm, dt, ctx) {
           rammed.push(z);
         } else {
           z.ramHitCooldown = RAM_HIT_COOLDOWN;
-          const away = tangentDirection(ctx.car.pos, z.pos) ?? localFrame(z.pos, z.forward).forward;
+          z.hitFlashTimer = ZOMBIE_HIT_FLASH_DURATION;
+          const away = tangentDirection(ctx.car.pos, z.pos) ?? ramDir;
           z.pushback = {
             dir: away,
             speed: RAM_KNOCKBACK_SPEED,
@@ -643,6 +662,18 @@ export function stepZombies(swarm, dt, ctx) {
  * @param {number} [damage]
  * @returns {{ killed: object[] }}
  */
+function resolveHitImpulseDir(entry, z) {
+  if (!entry || !z?.pos) return null;
+  const rawDir = entry.dir ?? entry.shot?.dir ?? null;
+  if (rawDir && Number.isFinite(rawDir.x) && Number.isFinite(rawDir.y) && Number.isFinite(rawDir.z)) {
+    return localFrame(z.pos, rawDir).forward;
+  }
+  if (entry.center) {
+    return tangentDirection(entry.center, z.pos);
+  }
+  return null;
+}
+
 export function applyGunHitsToZombies(swarm, hitZombies, damage = GUN_BASE_DAMAGE) {
   if (!hitZombies || hitZombies.length === 0) return { killed: [] };
   const deadIds = new Set();
@@ -653,10 +684,26 @@ export function applyGunHitsToZombies(swarm, hitZombies, damage = GUN_BASE_DAMAG
     const z = isDetail ? entry.target : entry;
     if (!z || z.health <= 0 || deadIds.has(z.id)) continue;
     const hitDamage = isDetail && Number.isFinite(entry.damage) ? entry.damage : damage;
+    const hitDir = isDetail ? resolveHitImpulseDir(entry, z) : null;
+    if (hitDir) z.lastHitDir = hitDir;
     z.health -= hitDamage;
     if (z.health <= 0) {
+      z.health = 0;
       deadIds.add(z.id);
       killed.push(z);
+    } else {
+      z.hitFlashTimer = ZOMBIE_HIT_FLASH_DURATION;
+      if (hitDir) {
+        const kb = ZOMBIE_HIT_KNOCKBACK[z.type] ?? ZOMBIE_HIT_KNOCKBACK.default;
+        if (kb.speed > 0 && kb.duration > 0 && (!z.pushback || z.pushback.speed <= kb.speed)) {
+          z.pushback = {
+            dir: hitDir,
+            speed: kb.speed,
+            time: kb.duration,
+            duration: kb.duration,
+          };
+        }
+      }
     }
   }
   if (deadIds.size > 0) {
