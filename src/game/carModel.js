@@ -45,6 +45,16 @@ export const DRIFT_ENTER = 1.5; // lateral m/s that breaks grip
 export const HANDBRAKE_DRIFT_ENTER = 0.3; // lateral m/s that starts a Drift while Handbrake is held
 export const DRIFT_EXIT = 0.8; // lateral m/s where grip recovers
 export const DRIFT_MIN_SPEED = 4; // m/s below which a Car cannot start a Drift
+export const DRIFT_BOOST_TIER1_TIME = 0.8; // seconds of active Drift for Tier 1 (amber)
+export const DRIFT_BOOST_TIER2_TIME = 1.8; // seconds of active Drift for Tier 2 (coral)
+export const DRIFT_BOOST_TIER1_SPEED_BONUS = 0.22; // +22% top speed burst
+export const DRIFT_BOOST_TIER2_SPEED_BONUS = 0.38; // +38% top speed burst
+export const DRIFT_BOOST_TIER1_DURATION = 0.75; // seconds
+export const DRIFT_BOOST_TIER2_DURATION = 1.35; // seconds
+export const DRIFT_BOOST_TIER1_FOV = 3; // degrees
+export const DRIFT_BOOST_TIER2_FOV = 5; // degrees
+export const DRIFT_BOOST_GRACE_BASE = 0.14; // seconds charge retention across brief slip dips
+export const DRIFT_BOOST_WALL_CANCEL_SPEED = 6.0; // m/s solid impact that cancels Drift Boost charge
 
 export const ENTER_RADIUS = 2.5; // how close on foot to enter the car
 export const OFF_ROAD_SPEED_FACTOR = 0.7; // Off-road top speed as a share of Road top speed (ticket #45)
@@ -280,7 +290,7 @@ export function stepCar(car, input, dt, stats = BASE_CAR_STATS) {
   return car;
 }
 
-function stepLocalCarDynamics(vf, vl, drifting, speed, input, dt, stats) {
+function stepLocalCarDynamics(vf, vl, drifting, speed, input, dt, stats, minDriftSpeed = DRIFT_MIN_SPEED) {
   // Throttle: accelerate, brake against motion, or reverse.
   const throttle = Math.max(-1, Math.min(1, input.throttle));
   if (throttle !== 0) {
@@ -322,7 +332,7 @@ function stepLocalCarDynamics(vf, vl, drifting, speed, input, dt, stats) {
 
   // Drift state hysteresis. Stationary cars can't drift.
   const driftThreshold = handbrake ? HANDBRAKE_DRIFT_ENTER : DRIFT_ENTER;
-  if (speed <= DRIFT_MIN_SPEED) {
+  if (speed <= minDriftSpeed) {
     drifting = false;
   } else if (!drifting && Math.abs(vl) > driftThreshold) {
     drifting = true;
@@ -384,10 +394,29 @@ export function exitPosition(car) {
  * @param {{ x: number, y: number, z: number }} [pos]
  * @param {{ x: number, y: number, z: number }} [forward]
  */
+/**
+ * Reset all Drift Boost and transient wall-impact state on a Car.
+ * @param {Record<string, any>} car
+ */
+export function resetCarDriftBoost(car) {
+  if (!car) return car;
+  car.driftCharge = 0;
+  car.driftBoostTier = 0;
+  car.driftChargeGrace = 0;
+  car.boostTimer = 0;
+  car.boostDuration = 0;
+  car.boostTier = 0;
+  car.boostSpeedBonus = 0;
+  car._wasHandbrakeCharging = false;
+  car.lastBoostTriggered = null;
+  car.lastWallImpact = null;
+  return car;
+}
+
 export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, y: 0, z: 1 }, stats = BASE_CAR_STATS) {
   const frame = localFrame(pos, forward);
   const maxHealth = stats?.maxHealth ?? CAR_BASE_HEALTH;
-  return {
+  return resetCarDriftBoost({
     pos: frame.up,
     forward: frame.forward,
     vf: 0,
@@ -396,7 +425,9 @@ export function createCarOnSphere(pos = { x: 0, y: 1, z: 0 }, forward = { x: 0, 
     health: maxHealth,
     maxHealth,
     wrecked: false,
-  };
+    wreckSpinTimer: 0,
+    wreckSpinRate: 0,
+  });
 }
 
 /**
@@ -440,16 +471,40 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
     car.vf = 0;
     car.vl = 0;
     car.drifting = false;
+    resetCarDriftBoost(car);
     return car;
   }
+  car.lastBoostTriggered = null;
+  const chargeRateMult = opts.driftBoostChargeRateMultiplier ?? 1;
+  const chargeWindowMult = Math.max(0.5, opts.driftBoostChargeWindowMultiplier ?? 1);
+  const durationMult = opts.driftBoostDurationMultiplier ?? 1;
+  const minChargeSpeed = DRIFT_MIN_SPEED / chargeWindowMult;
+
+  if ((car.boostTimer ?? 0) > 0) {
+    car.boostTimer = Math.max(0, car.boostTimer - dt);
+    if (car.boostTimer <= 0) {
+      car.boostTier = 0;
+      car.boostSpeedBonus = 0;
+      car.boostDuration = 0;
+    }
+  }
+
   const roadSpeedMult = opts.onRoad === true ? (opts.roadSpeedMultiplier ?? 1) : 1;
   const maxSpeedScale = opts.onRoad === false ? OFF_ROAD_SPEED_FACTOR : roadSpeedMult;
-  const effectiveStats = maxSpeedScale !== 1
-    ? { ...stats, maxSpeed: stats.maxSpeed * maxSpeedScale }
+  const baseMaxSpeed = stats.maxSpeed * maxSpeedScale;
+  const boostBonus = (car.boostTimer ?? 0) > 0 ? (car.boostSpeedBonus ?? 0) : 0;
+  const effectiveStats = maxSpeedScale !== 1 || boostBonus > 0
+    ? {
+        ...stats,
+        maxSpeed: baseMaxSpeed * (1 + boostBonus),
+        accel: boostBonus > 0 ? stats.accel * (1 + 2.4 * boostBonus) : stats.accel,
+      }
     : stats;
   const speed = Math.hypot(car.vf, car.vl);
   const speedFactor = computeSteerFactor(car.vf, speed, input.throttle, stats.maxSpeed);
   const driftAngleMult = car.drifting ? (opts.driftAngleControlMultiplier ?? 1) : 1;
+  const wasDrifting = Boolean(car.drifting);
+  const wasHandbrakeCharging = Boolean(car._wasHandbrakeCharging);
 
   // Rotate the nose in the local tangent plane; velocity keeps its direction
   // until grip acts, generating lateral slip just like flat stepCar.
@@ -460,10 +515,81 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
   const vl = -car.vf * sinH + car.vl * cosH;
   const rotatedForward = rotateInTangentPlane(car.forward, car.pos, dHeading);
 
-  const next = stepLocalCarDynamics(vf, vl, car.drifting, speed, input, dt, effectiveStats);
+  const dynInput = boostBonus > 0 && (input.throttle ?? 0) >= 0
+    ? { ...input, throttle: Math.max(input.throttle ?? 0, 0.85) }
+    : input;
+  const next = stepLocalCarDynamics(vf, vl, car.drifting, speed, dynInput, dt, effectiveStats, minChargeSpeed);
   car.vf = next.vf;
   car.vl = next.vl;
   car.drifting = next.drifting;
+
+  // 2-tier Drift Boost state machine (spec #111, ticket #119).
+  const handbrake = Boolean(input.handbrake);
+  const postSpeed = Math.hypot(car.vf, car.vl);
+  const minSlip = 0.25 / chargeWindowMult;
+  const minSteer = 0.15 / chargeWindowMult;
+  const releasedHandbrakeWithCharge =
+    wasHandbrakeCharging && !handbrake && (car.driftBoostTier ?? 0) > 0;
+  const activelyCharging =
+    !releasedHandbrakeWithCharge &&
+    car.drifting &&
+    postSpeed > minChargeSpeed &&
+    (Math.abs(car.vl) >= minSlip || Math.abs(input.steer ?? 0) >= minSteer);
+
+  if (activelyCharging) {
+    car.driftCharge = (car.driftCharge ?? 0) + dt * chargeRateMult;
+    car.driftBoostTier =
+      car.driftCharge >= DRIFT_BOOST_TIER2_TIME
+        ? 2
+        : car.driftCharge >= DRIFT_BOOST_TIER1_TIME
+          ? 1
+          : 0;
+    car.driftChargeGrace = DRIFT_BOOST_GRACE_BASE * chargeWindowMult;
+    car._wasHandbrakeCharging = handbrake;
+  } else if (releasedHandbrakeWithCharge || (wasDrifting && !car.drifting)) {
+    const tier = car.driftBoostTier ?? 0;
+    if (tier > 0 && car.vf > 0) {
+      const speedBonus = tier === 2 ? DRIFT_BOOST_TIER2_SPEED_BONUS : DRIFT_BOOST_TIER1_SPEED_BONUS;
+      const baseDur = tier === 2 ? DRIFT_BOOST_TIER2_DURATION : DRIFT_BOOST_TIER1_DURATION;
+      const duration = baseDur * durationMult;
+      const fovBonus = tier === 2 ? DRIFT_BOOST_TIER2_FOV : DRIFT_BOOST_TIER1_FOV;
+      const boostedMax = baseMaxSpeed * (1 + speedBonus);
+      car.boostTier = tier;
+      car.boostSpeedBonus = speedBonus;
+      car.boostTimer = duration;
+      car.boostDuration = duration;
+      const totalSpd = Math.hypot(car.vf, car.vl);
+      const launchFloor = baseMaxSpeed * (1 + speedBonus * 0.6);
+      car.vf = Math.min(boostedMax, Math.max(totalSpd + (tier === 2 ? 5.5 : 3.5), launchFloor));
+      if (releasedHandbrakeWithCharge) {
+        car.drifting = false;
+        car.vl = Math.sign(car.vl) * Math.min(Math.abs(car.vl) * 0.25, DRIFT_EXIT * 0.5);
+      }
+      car.lastBoostTriggered = { tier, speedBonus, duration, fovBonus };
+    }
+    car.driftCharge = 0;
+    car.driftBoostTier = 0;
+    car.driftChargeGrace = 0;
+    car._wasHandbrakeCharging = false;
+  } else if ((car.driftCharge ?? 0) > 0) {
+    if (postSpeed <= minChargeSpeed * 0.6 || car.vf <= 0) {
+      car.driftCharge = 0;
+      car.driftBoostTier = 0;
+      car.driftChargeGrace = 0;
+      car._wasHandbrakeCharging = false;
+    } else {
+      car.driftChargeGrace = Math.max(0, (car.driftChargeGrace ?? 0) - dt);
+      if (car.driftChargeGrace <= 0) {
+        car.driftCharge = 0;
+        car.driftBoostTier = 0;
+        car._wasHandbrakeCharging = false;
+      }
+    }
+  }
+
+  const activeMaxSpeed = (car.boostTimer ?? 0) > 0
+    ? baseMaxSpeed * (1 + (car.boostSpeedBonus ?? 0))
+    : effectiveStats.maxSpeed;
 
   // Local left axis = up x forward = -right (matches flat vl sign).
   const frame = localFrame(car.pos, rotatedForward);
@@ -480,7 +606,7 @@ export function stepCarOnSphere(car, input, dt, stats = BASE_CAR_STATS, planetRa
       z: frame.up.z - frame.forward.z * eps,
     });
     const grade = (hAhead - hBehind) / (2 * HILL_SLOPE_STEP);
-    car.vf = Math.max(-MAX_REVERSE, Math.min(effectiveStats.maxSpeed, car.vf - grade * HILL_SLOPE_GRAVITY * dt));
+    car.vf = Math.max(-MAX_REVERSE, Math.min(activeMaxSpeed, car.vf - grade * HILL_SLOPE_GRAVITY * dt));
   }
   const disp = {
     x: (frame.forward.x * car.vf - frame.right.x * car.vl) * dt,
@@ -554,13 +680,21 @@ export function exitPositionOnSphere(car, planetRadius = PLANET_RADIUS) {
  * @param {ReturnType<typeof createCarOnSphere>} car
  * @param {number} [planetRadius]
  */
-export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
+export function exitCarOnSphere(player, car, planetRadius = PLANET_RADIUS, opts = {}) {
   car.vf = 0;
   car.vl = 0;
   car.drifting = false;
-  player.pos = exitPositionOnSphere(car, planetRadius);
+  resetCarDriftBoost(car);
+  player.pos = opts.exitPos ? { ...opts.exitPos } : exitPositionOnSphere(car, planetRadius);
   player.forward = localFrame(player.pos, car.forward).forward;
-  groundPlayer(player);
+  if (Number.isFinite(opts.hopSpeed) && opts.hopSpeed > 0) {
+    player.y = Math.max(0.02, opts.startY ?? 0.02);
+    player.vy = opts.hopSpeed;
+    player.airborne = true;
+    player.pitch = 0;
+  } else {
+    groundPlayer(player);
+  }
 }
 
 /**
@@ -582,13 +716,31 @@ export function slideCarVelocityAlongNormal(car, outNormal, opts = {}) {
   const vy = carFrame.forward.y * car.vf - carFrame.right.y * car.vl;
   const vz = carFrame.forward.z * car.vf - carFrame.right.z * car.vl;
   const vn = vx * outNormal.x + vy * outNormal.y + vz * outNormal.z;
-  if (vn >= 0) return;
+  if (vn >= 0) {
+    return { impactSpeed: 0, highSpeed: false, cancelledDrift: false, deflected: false };
+  }
 
   let tx = vx - outNormal.x * vn;
   let ty = vy - outNormal.y * vn;
   let tz = vz - outNormal.z * vn;
   const tanSpeed = Math.hypot(tx, ty, tz);
   const impactSpeed = -vn;
+  const cancelThreshold = opts.wallCancelSpeed ?? DRIFT_BOOST_WALL_CANCEL_SPEED;
+  const highSpeed = impactSpeed >= cancelThreshold;
+  let cancelledDrift = false;
+  if (highSpeed) {
+    const hadCharge = (car.driftCharge ?? 0) > 0 || (car.driftBoostTier ?? 0) > 0;
+    car.driftCharge = 0;
+    car.driftBoostTier = 0;
+    car.driftChargeGrace = 0;
+    car._wasHandbrakeCharging = false;
+    cancelledDrift = hadCharge;
+    // Tactile outward deflection bump without draining Car health (ticket #119).
+    const bump = Math.min(2.4, impactSpeed * 0.14);
+    tx += outNormal.x * bump;
+    ty += outNormal.y * bump;
+    tz += outNormal.z * bump;
+  }
 
   let deflectAngle = 0;
   if (impactSpeed > 0.05) {
@@ -637,6 +789,15 @@ export function slideCarVelocityAlongNormal(car, outNormal, opts = {}) {
   const nextVl = -(tx * finalFrame.right.x + ty * finalFrame.right.y + tz * finalFrame.right.z);
   car.vf = Math.abs(nextVf) < 1e-12 ? 0 : nextVf;
   car.vl = Math.abs(nextVl) < 1e-12 ? 0 : nextVl;
+  const impactResult = {
+    impactSpeed,
+    highSpeed,
+    cancelledDrift,
+    deflected: impactSpeed > 0.05,
+    normal: outNormal,
+  };
+  car.lastWallImpact = impactResult;
+  return impactResult;
 }
 
 /**
@@ -650,6 +811,7 @@ export function slideCarVelocityAlongNormal(car, outNormal, opts = {}) {
 export function tryEnterCarOnSphere(player, car, planetRadius = PLANET_RADIUS) {
   if (car.wrecked) return false;
   if (!nearCarOnSphere(player, car, ENTER_RADIUS, planetRadius)) return false;
+  resetCarDriftBoost(car);
   groundPlayer(player);
   return true;
 }

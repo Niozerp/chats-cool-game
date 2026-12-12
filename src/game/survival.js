@@ -6,18 +6,41 @@ import {
   projectTangent,
   localFrame,
   advanceOnSphere,
+  moveOnSphere,
   greatCircleDistance,
   withinChordDistance,
   tangentDirection,
 } from './sphere.js';
-import { exitCarOnSphere, slideCarVelocityAlongNormal } from './carModel.js';
+import {
+  exitCarOnSphere,
+  exitPositionOnSphere,
+  resetCarDriftBoost,
+  slideCarVelocityAlongNormal,
+} from './carModel.js';
 import { queryChunkSolidObstacles } from './chunkPropStream.js';
 import { distanceToRoadSegment } from './planetGenerator.js';
+import {
+  PLAYER_COLLISION_RADIUS,
+  isInsideYard,
+  resolvePlayerYardCollision,
+} from './yard.js';
 
 /** Contact radius (meters) for a Zombie hitting the player On foot. */
 export const PLAYER_HIT_RADIUS = 1.1;
 /** Invulnerability grace window (seconds) after losing a Heart On foot. */
 export const PLAYER_HIT_GRACE_SECONDS = 1.0;
+/** Car health fraction below which Stage 1 Wreck warning smoke & hazard flicker engage. */
+export const WRECK_WARNING_THRESHOLD = 0.25;
+/** Brief wreck-moment micro-hitstop duration (ms) when a Car hits 0 HP. */
+export const WRECK_HITSTOP_MS = 40;
+/** Player invulnerability duration (seconds) upon Wreck hop-eject On foot. */
+export const WRECK_EJECT_INVULN_SECONDS = 1.0;
+/** Upward launch speed (m/s) for the Wreck hop-eject arc On foot. */
+export const WRECK_EJECT_HOP_SPEED = 4.5;
+/** Decay duration (seconds) of the Wreck spin-settle visual animation. */
+export const WRECK_SPIN_DURATION = 0.45;
+/** Upward launch speed (m/s) for the non-blocking ~0.18 s voluntary exit hop. */
+export const VOLUNTARY_EXIT_HOP_SPEED = 2.0;
 /** Initial outward pushback speed (m/s) applied to attacking Zombies on a Heart hit. */
 export const HEART_HIT_PUSHBACK_SPEED = 12;
 /** Duration (seconds) over which the Heart-hit pushback impulse decays to zero. */
@@ -62,6 +85,7 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
   }
   const radius = ctx.radius ?? PLANET_RADIUS;
   player.hitGraceTimer = Math.max(0, (player.hitGraceTimer ?? 0) - dt);
+  player.playerInvulnTimer = Math.max(0, (player.playerInvulnTimer ?? 0) - dt);
 
   if (ctx.driving) {
     let refilled = 0;
@@ -82,7 +106,7 @@ export function stepPlayerHearts(player, zombies, dt, ctx) {
   }
 
   player.heartRefillProgress = 0;
-  if (player.hitGraceTimer > 0 || !zombies || zombies.length === 0) {
+  if (player.hitGraceTimer > 0 || player.playerInvulnTimer > 0 || !zombies || zombies.length === 0) {
     return { hit: false, died: false, refilled: 0 };
   }
 
@@ -159,18 +183,126 @@ export function stepCarDamage(car, player, zombies, dt, ctx) {
   if (car.health <= 0) {
     car.health = 0;
     car.wrecked = true;
+    car.wreckSpinTimer = WRECK_SPIN_DURATION;
+    car.wreckSpinRate = (car.vl >= 0 ? 1 : -1) * 7.5;
+    resetCarDriftBoost(car);
     if (player) {
-      exitCarOnSphere(player, car, radius);
-      player.hitGraceTimer = Math.max(player.hitGraceTimer ?? 0, PLAYER_HIT_GRACE_SECONDS);
+      const clearPos = findClearEjectPosition(car, {
+        layout: ctx.layout ?? null,
+        yards: ctx.yards ?? ctx.layout?.customers ?? null,
+        extraObstacles: ctx.extraObstacles ?? null,
+        radius,
+      });
+      exitCarOnSphere(player, car, radius, {
+        exitPos: clearPos,
+        hopSpeed: WRECK_EJECT_HOP_SPEED,
+      });
+      player.hitGraceTimer = Math.max(player.hitGraceTimer ?? 0, WRECK_EJECT_INVULN_SECONDS);
+      player.playerInvulnTimer = Math.max(
+        player.playerInvulnTimer ?? 0,
+        WRECK_EJECT_INVULN_SECONDS,
+      );
     } else {
       car.vf = 0;
       car.vl = 0;
       car.drifting = false;
     }
-    return { damage, wrecked: true, ejected: Boolean(player) };
+    return {
+      damage,
+      wrecked: true,
+      ejected: Boolean(player),
+      hitstopMs: WRECK_HITSTOP_MS,
+      ejectPos: player?.pos ?? null,
+    };
   }
 
   return { damage, wrecked: false, ejected: false };
+}
+
+/**
+ * Stage 1 Wreck warning check: true when Car health is strictly below 25%
+ * (and Car is not yet wrecked).
+ */
+export function isCarInWreckWarning(car) {
+  if (!car || car.wrecked) return false;
+  const max = Number(car.maxHealth) || 0;
+  const cur = Number(car.health) || 0;
+  return max > 0 && cur > 0 && cur / max < WRECK_WARNING_THRESHOLD;
+}
+
+const EJECT_DIRS = [
+  [1, 0],
+  [-1, 0],
+  [0, -1],
+  [0, 1],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+];
+const EJECT_RINGS = [2.2, 3.2];
+const EJECT_OBSTACLE_CLEARANCE = PLAYER_COLLISION_RADIUS + 0.35;
+
+/**
+ * Pick a sphere-surface On-foot eject position around `car` that is clear of
+ * both fenced Yards (walls/interiors) and solid obstacles (buildings/trees/props).
+ */
+export function findClearEjectPosition(car, ctx = {}) {
+  const radius = ctx.radius ?? PLANET_RADIUS;
+  const layout = ctx.layout ?? null;
+  const yards = ctx.yards ?? layout?.customers ?? [];
+  const extraObstacles = ctx.extraObstacles ?? null;
+  const frame = localFrame(car.pos, car.forward);
+
+  for (let rIdx = 0; rIdx < EJECT_RINGS.length; rIdx++) {
+    const dist = EJECT_RINGS[rIdx];
+    for (let dIdx = 0; dIdx < EJECT_DIRS.length; dIdx++) {
+      const [rx, fx] = EJECT_DIRS[dIdx];
+      const cand = moveOnSphere(
+        car.pos,
+        {
+          x: (frame.right.x * rx + frame.forward.x * fx) * dist,
+          y: (frame.right.y * rx + frame.forward.y * fx) * dist,
+          z: (frame.right.z * rx + frame.forward.z * fx) * dist,
+        },
+        radius,
+      );
+      let blocked = false;
+      for (let yi = 0; yi < yards.length; yi++) {
+        if (isInsideYard(yards[yi], cand, radius)) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked && yards.length > 0) {
+        const probe = { pos: { ...cand }, forward: { ...frame.forward } };
+        if (resolvePlayerYardCollision(probe, yards, radius).collided) {
+          blocked = true;
+        }
+      }
+      if (!blocked && (layout || extraObstacles)) {
+        const solids = querySolidObstacles(
+          cand,
+          EJECT_OBSTACLE_CLEARANCE,
+          layout,
+          extraObstacles,
+          radius,
+        );
+        for (let si = 0; si < solids.length; si++) {
+          const obs = solids[si];
+          if (greatCircleDistance(cand, obs.pos, radius) < obs.radius + EJECT_OBSTACLE_CLEARANCE) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (!blocked) return cand;
+    }
+  }
+
+  const fallback = { pos: exitPositionOnSphere(car, radius), forward: { ...frame.forward } };
+  if (yards.length > 0) resolvePlayerYardCollision(fallback, yards, radius);
+  return fallback.pos;
 }
 
 const MAX_OBSTACLE_SEPARATION_PASSES = 3;
@@ -312,7 +444,7 @@ export function resolveCarObstacleCollision(
   extraObstacles = null,
 ) {
   if (!car || (!layout && !extraObstacles)) {
-    return { collided: false, kind: null, count: 0, passes: 0 };
+    return { collided: false, kind: null, count: 0, passes: 0, impactSpeed: 0, highSpeedImpact: false, cancelledDrift: false };
   }
   let collided = false;
   let kind = null;
@@ -327,7 +459,7 @@ export function resolveCarObstacleCollision(
     planetRadius,
   );
   if (nearby.length === 0) {
-    return { collided: false, kind: null, count: 0, passes: 0 };
+    return { collided: false, kind: null, count: 0, passes: 0, impactSpeed: 0, highSpeedImpact: false, cancelledDrift: false };
   }
 
   let sumNx = 0;
@@ -360,15 +492,24 @@ export function resolveCarObstacleCollision(
     passes = pass + 1;
   }
 
+  let slideRes = null;
   if (collided && lastOutNormal) {
     // Project combined outward normal onto the Car's final tangent plane so a
     // multi-obstacle wedge slides cleanly out instead of killing velocity twice.
     const slideNormal =
       projectTangent({ x: sumNx, y: sumNy, z: sumNz }, car.pos) ?? lastOutNormal;
-    slideCarVelocityAlongNormal(car, slideNormal, { wedge: hitIndices.size >= 2 });
+    slideRes = slideCarVelocityAlongNormal(car, slideNormal, { wedge: hitIndices.size >= 2 });
   }
 
-  return { collided, kind, count: hitIndices.size, passes };
+  return {
+    collided,
+    kind,
+    count: hitIndices.size,
+    passes,
+    impactSpeed: slideRes?.impactSpeed ?? 0,
+    highSpeedImpact: Boolean(slideRes?.highSpeed),
+    cancelledDrift: Boolean(slideRes?.cancelledDrift),
+  };
 }
 
 /**

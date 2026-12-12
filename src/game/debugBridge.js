@@ -21,7 +21,7 @@ import { isOnRoad } from './planetGenerator.js';
 import { formatLevelHud, getPerkModifiers, spawnCoin } from './progression.js';
 import { formatGunHud, getEquippedGun, getGearModifiers, getShopOffers } from './shop.js';
 import { greatCircleDistance } from './sphere.js';
-import { formatHealthHud } from './survival.js';
+import { formatHealthHud, isCarInWreckWarning } from './survival.js';
 import { sampleTerrainHeight } from './terrain.js';
 import { isInDropOffZone } from './yard.js';
 import { spawnZombie } from './zombies.js';
@@ -121,6 +121,24 @@ export function installDebugBridge(
     },
     get carWrecked() {
       return state.activeCar.wrecked;
+    },
+    get carWreckWarning() {
+      return isCarInWreckWarning(state.activeCar);
+    },
+    get driftCharge() {
+      return state.activeCar?.driftCharge ?? 0;
+    },
+    get driftBoostTier() {
+      return state.activeCar?.driftBoostTier ?? 0;
+    },
+    get boostTier() {
+      return state.activeCar?.boostTier ?? 0;
+    },
+    get boostTimer() {
+      return state.activeCar?.boostTimer ?? 0;
+    },
+    get playerInvulnTimer() {
+      return state.player?.playerInvulnTimer ?? 0;
     },
     get wreckCount() {
       return state.cars.filter((c) => c.wrecked).length;
@@ -458,6 +476,10 @@ export function installDebugBridge(
         vf: state.activeCar?.vf ?? 0,
         vl: state.activeCar?.vl ?? 0,
         speed: Math.hypot(state.activeCar?.vf ?? 0, state.activeCar?.vl ?? 0),
+        driftCharge: state.activeCar?.driftCharge ?? 0,
+        driftBoostTier: state.activeCar?.driftBoostTier ?? 0,
+        boostTier: state.activeCar?.boostTier ?? 0,
+        boostTimer: state.activeCar?.boostTimer ?? 0,
       };
     },
     get lastCollision() {

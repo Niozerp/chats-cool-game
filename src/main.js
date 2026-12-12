@@ -10,12 +10,12 @@ import { loadCheckpoint } from './game/checkpoint.js';
 import { installDebugBridge } from './game/debugBridge.js';
 import { FIXED_DT, createRunState } from './game/runState.js';
 import { migrateLegacySaves, requestPersistentStorage } from './game/saveData.js';
-import { triggerCameraShake } from './game/settings.js';
+
 import { createFeedbackRouter, createSimulation } from './game/simulation.js';
 import { terrainSurfacePoint } from './game/terrain.js';
 import { createInputManager } from './input/inputManager.js';
 import { createRumbleFeedbackSubscriber } from './input/rumble.js';
-import { createCameraRig } from './render/cameraRig.js';
+import { createCameraRig, triggerTieredCameraShake } from './render/cameraRig.js';
 import { createCarRenderer } from './render/carRenderer.js';
 import { createCombatRenderer } from './render/combatRenderer.js';
 import { createParticleSystem } from './render/effects.js';
@@ -167,6 +167,10 @@ const feedback = createFeedbackRouter([
     getGamepadIndex: () => inputManager.gamepadState.activeIndex,
     getGamepads: () => inputManager.getGamepadHandle().getGamepads(),
   }),
+  carRenderer.createFeedbackSubscriber({
+    getActiveBackend: () => inputManager.getActiveBackend(),
+    onWreckHitstop: (ms) => { wreckHitstopRemaining = ms / 1000; },
+  }),
   {
     onShot({ driving }) {
       if (!driving) combatRenderer.triggerOnFootMuzzleFlash();
@@ -195,13 +199,9 @@ const feedback = createFeedbackRouter([
       const cpt = terrainSurfacePoint(state.planet.terrain, pos, 0.7);
       particles.spawnSparkle(cpt.x, cpt.y, cpt.z, pos, 0xfbbf24, 6);
     },
-    onCarWreck({ pos }) {
-      triggerCameraShake(state.cameraShake, 0.7, 0.35);
-      const wpt = terrainSurfacePoint(state.planet.terrain, pos, 0.8);
-      particles.spawnSmoke(wpt.x, wpt.y, wpt.z, pos);
-    },
+
     onHeartLoss({ pos }) {
-      triggerCameraShake(state.cameraShake, 0.45, 0.22);
+      triggerTieredCameraShake(state.cameraShake, 'heart', { settings: state.settings, activeBackend: inputManager.getActiveBackend() });
       const hpt = terrainSurfacePoint(state.planet.terrain, pos, 1.0);
       particles.spawnSmoke(hpt.x, hpt.y, hpt.z, pos);
     },
@@ -256,6 +256,9 @@ sim = createSimulation({
     ({ anchorPos }) => {
       const qReset = qualityGovernor.resetForNewRun();
       if (qReset.changed) applyQualityProfile(qReset.profile);
+      wreckHitstopRemaining = 0;
+      cameraRig.reset();
+      carRenderer.resetTransients();
       particles.clear();
       sceneRig.resetSky();
       sceneRig.resetSunReference(state.driving ? state.activeCar.forward : state.player.forward);
@@ -302,6 +305,7 @@ installDebugBridge(window, {
 
 // Fixed-timestep simulation loop; render at display refresh rate.
 let acc = 0;
+let wreckHitstopRemaining = 0;
 let last = performance.now();
 
 function frame(now) {
@@ -314,8 +318,14 @@ function frame(now) {
   });
   if (govRes.changed) applyQualityProfile(govRes.profile);
   if (elapsed > 0.25) elapsed = 0.25; // tab-back guard
-  acc += elapsed;
-  if (state.menu.screen !== 'playing') acc = 0;
+  if (state.menu.screen !== 'playing') {
+    acc = 0;
+    wreckHitstopRemaining = 0;
+  } else if (wreckHitstopRemaining > 0) {
+    wreckHitstopRemaining = Math.max(0, wreckHitstopRemaining - elapsed);
+  } else {
+    acc += elapsed;
+  }
   inputManager.pollGamepad();
   const backend = inputManager.getBackend();
   backend.preFrame();

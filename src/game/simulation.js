@@ -104,7 +104,14 @@ import {
   resolveGunId,
 } from './shop.js';
 import { greatCircleDistance, localFrame, normalize } from './sphere.js';
-import { resolveCarObstacleCollision, stepCarDamage, stepPlayerHearts } from './survival.js';
+import {
+  VOLUNTARY_EXIT_HOP_SPEED,
+  WRECK_HITSTOP_MS,
+  findClearEjectPosition,
+  resolveCarObstacleCollision,
+  stepCarDamage,
+  stepPlayerHearts,
+} from './survival.js';
 import { resolveCarYardCollision, resolvePlayerYardCollision } from './yard.js';
 import {
   GUN_BASE_DAMAGE,
@@ -120,6 +127,8 @@ const FEEDBACK_EVENTS = [
   'onExplosion',
   'onBreakableSmash',
   'onCarCollision',
+  'onDriftBoost',
+  'onCarEnterExit',
   'onCarWreck',
   'onHeartLoss',
   'onHeartRefill',
@@ -210,6 +219,7 @@ export function createSimulation({
     state.player.vy = 0;
     state.player.airborne = false;
     state.player.pitch = 0;
+    state.player.playerInvulnTimer = 0;
     resetPlayerHearts(state.player);
     const starter = createStarterCar(carSpawn.pos, carSpawn.forward);
     const found = (state.planet.layout?.foundCars ?? []).map((fc) => createFoundCarOnSphere(fc));
@@ -660,14 +670,32 @@ export function createSimulation({
           onRoad,
           roadSpeedMultiplier: carPassives.roadSpeedMultiplier,
           driftAngleControlMultiplier: carPassives.driftAngleControlMultiplier,
+          driftBoostChargeWindowMultiplier: carPassives.driftBoostChargeWindowMultiplier,
+          driftBoostChargeRateMultiplier: carPassives.driftBoostChargeRateMultiplier,
+          driftBoostDurationMultiplier: carPassives.driftBoostDurationMultiplier,
         },
       );
-      resolveCarYardCollision(state.activeCar, state.planet.layout.customers, state.planet.radius);
+      if (state.activeCar.lastBoostTriggered) {
+        feedback.emit('onDriftBoost', {
+          car: state.activeCar,
+          pos: state.activeCar.pos,
+          ...state.activeCar.lastBoostTriggered,
+        });
+      }
+      state.activeCar.lastWallImpact = null;
+      const yardCol = resolveCarYardCollision(
+        state.activeCar,
+        state.planet.layout.customers,
+        state.planet.radius,
+      );
+      const yardImpact = state.activeCar.lastWallImpact;
+      state.activeCar.lastWallImpact = null;
       const obsCol = resolveCarObstacleCollision(
         state.activeCar,
         state.planet.layout,
         state.planet.radius,
       );
+      const obsImpact = state.activeCar.lastWallImpact;
       if (obsCol.collided) {
         state.lastCarCollision = {
           kind: obsCol.kind,
@@ -677,10 +705,19 @@ export function createSimulation({
           vf: state.activeCar.vf,
           vl: state.activeCar.vl,
         };
+      }
+      if (obsCol.collided || yardCol.collided) {
+        const impactSpeed = Math.max(obsImpact?.impactSpeed ?? 0, yardImpact?.impactSpeed ?? 0);
+        const highSpeed = Boolean(obsImpact?.highSpeed || yardImpact?.highSpeed);
+        const cancelledDrift = Boolean(obsImpact?.cancelledDrift || yardImpact?.cancelledDrift);
         feedback.emit('onCarCollision', {
-          kind: obsCol.kind,
+          kind: obsCol.collided ? obsCol.kind : 'yard-fence',
           speed: Math.hypot(state.activeCar.vf, state.activeCar.vl),
-          cancelledDrift: false,
+          impactSpeed,
+          highSpeed,
+          cancelledDrift,
+          pos: state.activeCar.pos,
+          normal: obsImpact?.normal ?? yardImpact?.normal ?? null,
         });
       }
       const breakRes = resolveCarBreakableCollisions(state.activeCar, state.breakablesState, {
@@ -893,13 +930,19 @@ export function createSimulation({
     const carDamage = stepCarDamage(state.activeCar, state.player, state.zombieSwarm.zombies, dt, {
       driving: state.driving,
       radius: state.planet.radius,
+      layout: state.planet.layout,
       lightZombieDamageMultiplier: carPassives.lightZombieDamageMultiplier,
       bruteDamageMultiplier: carPassives.bruteDamageMultiplier * gearMods.bruteDamageMultiplier,
     });
     if (carDamage.wrecked) {
       state.driving = false;
       resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
-      feedback.emit('onCarWreck', { car: state.activeCar, pos: state.activeCar.pos });
+      feedback.emit('onCarWreck', {
+        car: state.activeCar,
+        pos: state.activeCar.pos,
+        ejectPos: state.player.pos,
+        hitstopMs: carDamage.hitstopMs ?? WRECK_HITSTOP_MS,
+      });
     }
 
     const prevHearts = state.player.hearts;
@@ -957,15 +1000,33 @@ export function createSimulation({
           feedback.emit('onUiRefresh', { kind: 'hud' });
         }
       } else if (decision.action === 'exit') {
-        exitCarOnSphere(state.player, state.activeCar, state.planet.radius);
+        const clearPos = findClearEjectPosition(state.activeCar, {
+          layout: state.planet.layout,
+          yards: state.planet.layout.customers,
+          radius: state.planet.radius,
+        });
+        exitCarOnSphere(state.player, state.activeCar, state.planet.radius, {
+          exitPos: clearPos,
+          hopSpeed: VOLUNTARY_EXIT_HOP_SPEED,
+        });
         resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
         state.driving = false;
         state.lastDrivingSwapSpotId = null;
+        feedback.emit('onCarEnterExit', {
+          kind: 'exit',
+          car: state.activeCar,
+          pos: state.activeCar.pos,
+        });
       } else if (decision.action === 'enter' && nearEnterableCar) {
         if (tryEnterCarOnSphere(state.player, nearEnterableCar, state.planet.radius)) {
           state.activeCar = nearEnterableCar;
           state.driving = true;
           state.lastDrivingSwapSpotId = null;
+          feedback.emit('onCarEnterExit', {
+            kind: 'enter',
+            car: nearEnterableCar,
+            pos: nearEnterableCar.pos,
+          });
         }
       }
     }
