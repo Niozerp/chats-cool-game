@@ -617,14 +617,24 @@ export function createSimulation({
   }
 
   function handleKilledZombies(killedList, cause, passiveMods) {
+    if (!killedList || killedList.length === 0) return;
+    const seen = new Set();
+    const unique = [];
     for (let i = 0; i < killedList.length; i++) {
       const z = killedList[i];
+      if (!z || seen.has(z.id)) continue;
+      seen.add(z.id);
+      unique.push(z);
+    }
+    for (let i = 0; i < unique.length; i++) {
+      const z = unique[i];
       feedback.emit('onZombieKilled', {
         zombie: z,
         pos: z.pos,
+        dir: z.lastHitDir ?? null,
         cause,
         batchIndex: i,
-        batchSize: killedList.length,
+        batchSize: unique.length,
       });
       maybeDropCoin(state.progression, z, {
         dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
@@ -822,6 +832,7 @@ export function createSimulation({
         const directEntries = hitDetails.map((hd) => ({
           target: hd.target,
           damage: (hd.damage ?? equippedGun.damage) * damageMult,
+          dir: hd.shot?.dir ?? null,
         }));
         const { killed } = applyGunHitsToZombies(
           state.zombieSwarm,
@@ -842,6 +853,7 @@ export function createSimulation({
           const splashEntries = splashHits.map((sh) => ({
             target: sh.target,
             damage: (sh.damage ?? equippedGun.splashDamage ?? equippedGun.damage) * damageMult,
+            center: sh.center ?? null,
           }));
           const splashRes = applyGunHitsToZombies(state.zombieSwarm, splashEntries);
           killed.push(...splashRes.killed);
@@ -961,6 +973,8 @@ export function createSimulation({
       feedback.emit('onHeartRefill', {
         hearts: state.player.hearts,
         maxHearts: state.player.maxHearts,
+        refilled: state.player.hearts - prevHearts,
+        pos: state.activeCar?.pos ?? state.player.pos,
       });
     }
     if (heartEvent.died) {

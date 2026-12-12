@@ -41,6 +41,7 @@ export function installDebugBridge(
     qualityGovernor = null,
     applyQualityProfile = null,
     perfHud = null,
+    hitstop = null,
   },
 ) {
   target.__game = {
@@ -437,6 +438,15 @@ export function installDebugBridge(
     },
     get shadowMapType() {
       return sceneRig.renderer.shadowMap.type;
+    },
+    get hitstop() {
+      return hitstop ? { ...hitstop } : null;
+    },
+    get muzzleState() {
+      return combatRenderer.getMuzzleState?.() ?? null;
+    },
+    get heartCues() {
+      return hud.getHeartCueState?.() ?? null;
     },
     scene: sceneRig.scene,
   };
