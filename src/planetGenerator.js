@@ -10,6 +10,7 @@ import {
   moveOnSphere,
   advanceOnSphere,
   greatCircleDistance,
+  withinChordDistance,
   tangentDirection,
   rotateInTangentPlane,
 } from './sphere.js';
@@ -42,9 +43,9 @@ export const ROAD_WIDTH = 12; // meters total paved width
 export const TOWN_ROAD_RADIUS = 22; // meters paved central plaza radius (matches visual plaza)
 export const TOWN_STREET_HALF_LEN = TOWN_PAD_RADIUS * 0.95; // meters cross-street reach from center
 export const ROAD_SURFACE_OFFSET = 0.14; // meters above terrain to avoid z-fighting
-export const ROAD_BUILDING_CLEARANCE = ROAD_WIDTH * 0.5 + 8; // meters from road centerline to building center
-export const ROAD_SHOULDER_MIN_SPACING = 25; // meters minimum spacing along inter-Town Road shoulders
-export const ROAD_SHOULDER_MAX_SPACING = 40; // meters maximum spacing along inter-Town Road shoulders
+export const ROAD_BUILDING_CLEARANCE = ROAD_WIDTH * 0.5 + 11; // meters from road centerline to building center (clears 9.5 m half-diag buildings)
+export const ROAD_SHOULDER_MIN_SPACING = 14; // meters minimum spacing along inter-Town Road shoulders
+export const ROAD_SHOULDER_MAX_SPACING = 24; // meters maximum spacing along inter-Town Road shoulders
 export const RESTAURANT_PICKUP_OFFSET = 10; // meters in front of Restaurant entrance
 export const RESTAURANT_PICKUP_RADIUS = 7.5; // meters drive-through pickup zone radius
 
@@ -257,7 +258,7 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
   ];
   let bestYaw = baseYaw;
   let bestClearance = -1;
-  const candidateSteps = 12;
+  const candidateSteps = 36;
   for (let s = 0; s < candidateSteps; s++) {
     const tryYaw = baseYaw + (s * Math.PI) / (2 * candidateSteps);
     const tryForward = rotateInTangentPlane(baseFrame.forward, baseFrame.up, tryYaw);
@@ -282,11 +283,66 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
   const townForward = rotateInTangentPlane(baseFrame.forward, baseFrame.up, bestYaw);
   const frame = localFrame(center, townForward);
 
+  // Place each central landmark at its default corner, nudging outward inside its
+  // quadrant if an incident inter-Town Road still intrudes within ROAD_BUILDING_CLEARANCE.
+  const placedLandmarkPoses = [];
+  const resolveLandmarkPose = (lm) => {
+    const defaultPose = {
+      ...placeInTown(center, frame, lm.x, lm.z, lm.yaw, radius),
+      localX: lm.x,
+      localZ: lm.z,
+    };
+    if (minDistToRoads(defaultPose.pos, incidentRoads, radius) >= ROAD_BUILDING_CLEARANCE) {
+      placedLandmarkPoses.push(defaultPose);
+      return defaultPose;
+    }
+    const sx = Math.sign(lm.x);
+    const sz = Math.sign(lm.z);
+    let bestPose = defaultPose;
+    let bestDist = minDistToRoads(defaultPose.pos, incidentRoads, radius);
+    let bestShift = Infinity;
+    for (let dx = 0; dx <= 44; dx += 4) {
+      for (let dz = 0; dz <= 44; dz += 4) {
+        if (dx === 0 && dz === 0) continue;
+        const cx = lm.x + sx * dx;
+        const cz = lm.z + sz * dz;
+        if (Math.hypot(cx, cz) > TOWN_PAD_RADIUS - 14) continue;
+        const cand = {
+          ...placeInTown(center, frame, cx, cz, lm.yaw, radius),
+          localX: cx,
+          localZ: cz,
+        };
+        const roadDist = minDistToRoads(cand.pos, incidentRoads, radius);
+        let overlapsPlaced = false;
+        for (const prev of placedLandmarkPoses) {
+          if (greatCircleDistance(cand.pos, prev.pos, radius) < 18) {
+            overlapsPlaced = true;
+            break;
+          }
+        }
+        if (overlapsPlaced) continue;
+        const shift = Math.hypot(dx, dz);
+        if (roadDist >= ROAD_BUILDING_CLEARANCE) {
+          if (bestDist < ROAD_BUILDING_CLEARANCE || shift < bestShift) {
+            bestPose = cand;
+            bestDist = roadDist;
+            bestShift = shift;
+          }
+        } else if (bestDist < ROAD_BUILDING_CLEARANCE && roadDist > bestDist) {
+          bestPose = cand;
+          bestDist = roadDist;
+        }
+      }
+    }
+    placedLandmarkPoses.push(bestPose);
+    return bestPose;
+  };
+
   // Central landmark quartet around the cross-street plaza (clear of incoming Roads).
-  const restaurantPose = placeInTown(center, frame, landmarkOffsets[0].x, landmarkOffsets[0].z, landmarkOffsets[0].yaw, radius);
-  const gunShopPose = placeInTown(center, frame, landmarkOffsets[1].x, landmarkOffsets[1].z, landmarkOffsets[1].yaw, radius);
-  const garagePose = placeInTown(center, frame, landmarkOffsets[2].x, landmarkOffsets[2].z, landmarkOffsets[2].yaw, radius);
-  const mechanicPose = placeInTown(center, frame, landmarkOffsets[3].x, landmarkOffsets[3].z, landmarkOffsets[3].yaw, radius);
+  const restaurantPose = resolveLandmarkPose(landmarkOffsets[0]);
+  const gunShopPose = resolveLandmarkPose(landmarkOffsets[1]);
+  const garagePose = resolveLandmarkPose(landmarkOffsets[2]);
+  const mechanicPose = resolveLandmarkPose(landmarkOffsets[3]);
 
   const townId = `town-${index}`;
   const pickupPos = moveOnSphere(
@@ -396,6 +452,11 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
       if (Math.hypot(x, z) > TOWN_PAD_RADIUS - 10) continue;
       const probe = placeInTown(center, frame, x, z, 0, radius);
       if (minDistToRoads(probe.pos, incidentRoads, radius) < ROAD_BUILDING_CLEARANCE) continue;
+      let hitsLandmark = false;
+      for (const lm of landmarks) {
+        if (greatCircleDistance(probe.pos, lm.pos, radius) < 15) { hitsLandmark = true; break; }
+      }
+      if (hitsLandmark) continue;
       let hitsYard = false;
       for (const cy of customers) {
         if (overlapsYardFootprint(cy, probe.pos, 7.5, radius)) { hitsYard = true; break; }
@@ -1167,38 +1228,38 @@ function isRoadShoulderPropClear(
   }
   for (let i = 0; i < towns.length; i++) {
     const t = towns[i];
-    if (greatCircleDistance(pos, t.center, radius) < t.padRadius + propRadius + 6) {
+    if (withinChordDistance(pos, t.center, t.padRadius + propRadius + 6, radius)) {
       return false;
     }
   }
   for (let i = 0; i < farmhouses.length; i++) {
     const f = farmhouses[i];
-    if (greatCircleDistance(pos, f.center, radius) < f.padRadius + propRadius + 8) {
+    if (withinChordDistance(pos, f.center, f.padRadius + propRadius + 8, radius)) {
       return false;
     }
-    if (greatCircleDistance(pos, f.gatePos, radius) < propRadius + 14) {
+    if (withinChordDistance(pos, f.gatePos, propRadius + 14, radius)) {
       return false;
     }
-    if (f.roadApproachPos && greatCircleDistance(pos, f.roadApproachPos, radius) < propRadius + 8) {
+    if (f.roadApproachPos && withinChordDistance(pos, f.roadApproachPos, propRadius + 8, radius)) {
       return false;
     }
-    if (overlapsYardFootprint(f, pos, propRadius + 3, radius)) {
+    if (withinChordDistance(pos, f.center, 45, radius) && overlapsYardFootprint(f, pos, propRadius + 3, radius)) {
       return false;
     }
   }
   for (let i = 0; i < foundCars.length; i++) {
-    if (greatCircleDistance(pos, foundCars[i].pos, radius) < propRadius + 9) {
+    if (withinChordDistance(pos, foundCars[i].pos, propRadius + 9, radius)) {
       return false;
     }
   }
   for (let i = 0; i < foundGuns.length; i++) {
-    if (greatCircleDistance(pos, foundGuns[i].pos, radius) < propRadius + 7) {
+    if (withinChordDistance(pos, foundGuns[i].pos, propRadius + 7, radius)) {
       return false;
     }
   }
   for (let i = 0; i < landmarkObstacles.length; i++) {
     const o = landmarkObstacles[i];
-    if (greatCircleDistance(pos, o.pos, radius) < propRadius + (o.radius ?? 1.5) + 3.0) {
+    if (withinChordDistance(pos, o.pos, propRadius + (o.radius ?? 1.5) + 3.0, radius)) {
       return false;
     }
   }
@@ -1207,7 +1268,7 @@ function isRoadShoulderPropClear(
     const minDist = isSolid && prev.solid
       ? Math.max(7.0, propRadius + prev.radius + 4.5)
       : propRadius + prev.radius + 1.5;
-    if (greatCircleDistance(pos, prev.pos, radius) < minDist) {
+    if (withinChordDistance(pos, prev.pos, minDist, radius)) {
       return false;
     }
   }
@@ -1596,7 +1657,9 @@ function buildTownAndFarmhouseDressing(
       return true;
     };
 
-    // 1. Restaurant patio & market stall dressing (behind/beside Restaurant at (22, 22), clear of pickupPos (22, 12)).
+    // 1. Restaurant patio & market stall dressing (behind/beside Restaurant, clear of pickupPos).
+    const restShiftX = (town.restaurant.localX ?? 22) - 22;
+    const restShiftZ = (town.restaurant.localZ ?? 22) - 22;
     const restaurantSlots = [
       { x: 30.5, z: 24, yaw: Math.PI, asset: rand() < 0.5 ? 'tent' : 'tentClosed' },
       { x: 22, z: 30.5, yaw: Math.PI, asset: 'bench' },
@@ -1609,7 +1672,7 @@ function buildTownAndFarmhouseDressing(
     ];
     for (let i = 0; i < restaurantSlots.length; i++) {
       const s = restaurantSlots[i];
-      tryPlaceTownProp(s.x, s.z, s.yaw, s.asset, 'restaurant');
+      tryPlaceTownProp(s.x + restShiftX, s.z + restShiftZ, s.yaw, s.asset, 'restaurant');
     }
 
     // 2. Shop flanks (rear/side accents around gun-shop, garage, mechanic).

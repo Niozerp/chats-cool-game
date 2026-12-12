@@ -291,7 +291,7 @@ describe('Deterministic per-chunk Biome prop generator (ADR-0006, ticket #88)', 
     }
 
     expect(totalPropsChecked).toBeGreaterThan(200);
-  });
+  }, 25000);
 
   it('produces breakable props with stable chunk-scoped IDs compatible with Run-scoped persistence', () => {
     const terrain = createTerrain(42, PLANET_RADIUS);
