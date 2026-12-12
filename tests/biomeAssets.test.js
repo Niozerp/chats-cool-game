@@ -12,7 +12,7 @@ import {
 
 const ROOT = join(import.meta.dirname, '..');
 const MANIFEST = JSON.parse(
-  readFileSync(join(ROOT, 'public', 'assets', 'asset-index.json'), 'utf8'),
+  readFileSync(join(ROOT, 'assets-src', 'asset-index.json'), 'utf8'),
 );
 const ASSET_INDEX = createAssetIndex(MANIFEST);
 

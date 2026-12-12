@@ -25,7 +25,7 @@ import { resolveCarYardCollision, resolvePlayerYardCollision } from '../src/yard
 import { PLANET_RADIUS, greatCircleDistance } from '../src/sphere.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
+const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));
 const foodAssets = new Set(manifest['food-kit'].map((e) => e.name));
 
 describe('Delivery loop and HQ start (ticket #47)', () => {

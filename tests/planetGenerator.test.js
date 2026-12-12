@@ -30,7 +30,7 @@ import {
 } from '../src/yard.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
+const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));
 const suburbanAssets = new Set(manifest['city-kit-suburban'].map((e) => e.name));
 const characterAssets = new Set(manifest['blocky-characters'].map((e) => e.name));
 

@@ -62,7 +62,7 @@ The loop repeats until the player dies. Every Run generates a new Planet.
 
 Formats: GLB preferred for 3D models (`GLTFLoader`), PNG equirectangular textures for skyboxes.
 
-Keep all 12 full Kenney CC0 kits in the repo's non-public source asset directory so every ticket can assume them locally; the Vite production build copies and content-hashes only the referenced subset (ADR-0010).
+Keep all 12 full Kenney CC0 kits in the repo's non-public source asset directory (`assets-src/`) so every ticket can assume them locally; the Vite production build copies and content-hashes only the referenced subset (ADR-0010).
 
 ## Audio and adaptive music (ADR-0009)
 

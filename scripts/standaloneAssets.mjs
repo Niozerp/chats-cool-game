@@ -20,8 +20,8 @@ export function collectJsFiles(dir) {
 }
 
 /**
- * Scan every `.js` file under `srcDir` for literal quoted strings matching
- * asset names in `manifest` (`public/assets/asset-index.json`).
+ * Scan every `.js` file recursively under `srcDir` for literal quoted strings matching
+ * asset names in `manifest` (`assets-src/asset-index.json`).
  * @param {string} srcDir
  * @param {Record<string, Array<{name: string}>>} manifest
  * @returns {Set<string>}

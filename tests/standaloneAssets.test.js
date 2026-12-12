@@ -11,7 +11,7 @@ import { GUN_CATALOG } from '../src/shop.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const MANIFEST = JSON.parse(
-  readFileSync(join(ROOT, 'public', 'assets', 'asset-index.json'), 'utf8'),
+  readFileSync(join(ROOT, 'assets-src', 'asset-index.json'), 'utf8'),
 );
 const ALL_MANIFEST_NAMES = new Set(
   Object.values(MANIFEST).flat().map((e) => e.name),

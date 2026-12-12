@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { collectUsedAssetNames } from '../scripts/standaloneAssets.mjs';
 import {
   COUNTRYSIDE_PROP_ASSETS,
   ROAD_WIDTH,
@@ -16,7 +17,7 @@ import { resolveCarObstacleCollision, CAR_OBSTACLE_BODY_RADIUS } from '../src/su
 import { createZombieSwarm, spawnZombie, stepZombies, ZOMBIE_BODY_RADIUS } from '../src/zombies.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
+const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));
 const assetIndex = createAssetIndex(manifest);
 
 const FORBIDDEN_ASSET_PATTERN = /(snow|snowman|present|candy-cane|gingerbread|hanukkah|kwanzaa|festivus|nutcracker|reindeer|sled|sock-|wreath|lights-|train|decorated|ramp|bump|^track-|^road|^raceCar|^vehicle-|^wheel-|^cabin-)/i;
@@ -76,15 +77,8 @@ describe('Countryside world dressing (ticket #80)', () => {
       ...COUNTRYSIDE_PROP_ASSETS.landmarks,
     ]);
 
-    // Collect quoted string literals across top-level src/*.js (matches scripts/build-standalone.mjs).
-    const bundledLiterals = new Set();
-    for (const file of readdirSync(join(root, 'src'))) {
-      if (!file.endsWith('.js')) continue;
-      const src = readFileSync(join(root, 'src', file), 'utf8');
-      for (const m of src.matchAll(/['"]([A-Za-z0-9_-]+)['"]/g)) {
-        bundledLiterals.add(m[1]);
-      }
-    }
+    // Collect quoted string literals recursively across src/**/*.js.
+    const bundledLiterals = collectUsedAssetNames(join(root, 'src'), manifest);
 
     for (const name of allowedSet) {
       expect(FORBIDDEN_ASSET_PATTERN.test(name)).toBe(false);

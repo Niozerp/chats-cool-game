@@ -1,8 +1,9 @@
-// Scans public/assets/<kit-name>/ for GLB/gLTF files and writes
-// public/assets/asset-index.json: a manifest of kit -> asset entries with
-// logical names, loadable paths, and the kit's scale factor. World code
-// resolves assets through AssetIndex (see src/assetIndex.js), never by
-// hardcoded path, and never multiplies scale by hand.
+// Scans assets-src/<kit-name>/ for GLB/gLTF files and writes
+// assets-src/asset-index.json: a manifest of kit -> asset entries with
+// logical names, loadable paths, 8-char SHA-256 content hashes, and the
+// kit's scale factor. World code resolves assets through AssetIndex
+// (see src/assetIndex.js), never by hardcoded path, and never multiplies
+// scale by hand.
 //
 // Scale convention (spec #7): 1 GLB unit = 1 meter. Each kit gets one
 // factor, derived from a reference asset measured to a target size in
@@ -13,10 +14,11 @@
 // scale/matrix applied to POSITION accessor bounds), matching what three.js
 // computes at runtime - raw accessor bounds alone are wrong for kits whose
 // attributes are stored normalized or under non-identity node transforms.
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
-const ASSETS_DIR = join(process.cwd(), 'public', 'assets');
+const ASSETS_DIR = join(process.cwd(), 'assets-src');
 const OUT_FILE = join(ASSETS_DIR, 'asset-index.json');
 
 // Per-kit scale derivation: measure the reference asset's extent along the
@@ -138,10 +140,16 @@ function kitScale(kitDir) {
   return Math.round((target.targetMeters / ext) * 1000) / 1000;
 }
 
+function fileHash8(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex').slice(0, 8);
+}
+
 function scan() {
   const manifest = {};
-  for (const kit of readdirSync(ASSETS_DIR, { withFileTypes: true })) {
-    if (!kit.isDirectory()) continue;
+  const kits = readdirSync(ASSETS_DIR, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const kit of kits) {
     const files = readdirSync(join(ASSETS_DIR, kit.name))
       .filter((f) => /\.(glb|gltf)$/i.test(f))
       .sort();
@@ -151,6 +159,7 @@ function scan() {
     manifest[kit.name] = files.map((f) => ({
       name: logicalName(f),
       path: `assets/${kit.name}/${f}`,
+      hash: fileHash8(join(ASSETS_DIR, kit.name, f)),
       scale,
       // The reference entry also carries the kit's target size in meters,
       // so consumers (e.g. the road-tile spacing in streetLayout) can key

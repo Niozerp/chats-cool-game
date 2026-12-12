@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { registerSW } from 'virtual:pwa-register';
 import { loadAssetIndex } from './assetIndex.js';
+import { TIER_1_ASSETS, createAssetLoader } from './assetLoader.js';
 import {
   cameraOffsetFor,
   createInputSelector,
@@ -280,6 +282,61 @@ const settingResetConfirmEl = document.getElementById('setting-reset-confirm');
 const settingResetCancelEl = document.getElementById('setting-reset-cancel');
 const leaveEl = document.getElementById('leave-level');
 const resumeRunBtn = document.getElementById('resume-run');
+const loadingOverlayEl = document.getElementById('loading-overlay');
+const loadingBarTrackEl = document.getElementById('loading-bar-track');
+const loadingBarFillEl = document.getElementById('loading-bar-fill');
+const loadingBarTextEl = document.getElementById('loading-bar-text');
+const pwaUpdateBannerEl = document.getElementById('pwa-update-banner');
+const pwaReloadBtnEl = document.getElementById('pwa-reload-btn');
+
+// Chunk-load recovery after a new deploy invalidates old hashed chunks (ADR-0010).
+window.addEventListener('vite:preloadError', () => {
+  window.location.reload();
+});
+
+let pwaNeedsRefresh = false;
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    pwaNeedsRefresh = true;
+    syncPwaUpdateBanner();
+  },
+  onOfflineReady() {},
+});
+
+function syncPwaUpdateBanner() {
+  if (!pwaUpdateBannerEl) return;
+  const canPrompt =
+    menu.screen === 'title' || menu.screen === 'paused' || menu.screen === 'runOver';
+  pwaUpdateBannerEl.hidden = !(pwaNeedsRefresh && canPrompt);
+}
+
+if (pwaReloadBtnEl) {
+  pwaReloadBtnEl.addEventListener('click', () => {
+    updateSW(true);
+  });
+}
+
+let tier1Ready = false;
+let tier1Promise = Promise.resolve();
+let runStartPending = false;
+
+function updateLoadingProgress({ percent }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  if (loadingBarTrackEl) loadingBarTrackEl.setAttribute('aria-valuenow', String(clamped));
+  if (loadingBarFillEl) loadingBarFillEl.style.width = `${clamped}%`;
+  if (loadingBarTextEl) loadingBarTextEl.textContent = `${clamped}%`;
+}
+
+async function ensureTier1BeforePlay() {
+  if (tier1Ready) return;
+  if (loadingOverlayEl) loadingOverlayEl.hidden = false;
+  try {
+    await tier1Promise;
+  } finally {
+    if (loadingOverlayEl) loadingOverlayEl.hidden = true;
+  }
+}
 
 const settings = loadSettings();
 const resetConfirm = createResetConfirmation();
@@ -375,6 +432,7 @@ function renderMenu() {
     cancelReset(resetConfirm);
     syncResetConfirmUi();
   }
+  syncPwaUpdateBanner();
 }
 
 function finalizeRunSummary(causeOfDeath) {
@@ -454,23 +512,37 @@ function persistRunCheckpoint() {
 // Play or Drive Again opens a freshly seeded hilly Planet (tickets #43, #50, #55):
 // new Seed per Run, terrain rebuilt, bodies reset at HQ with full Hearts,
 // and Delivery 1 checkpoint saved immediately.
-function startFreshRun(transition) {
-  menu = transition(menu);
-  planet = createPlanet({ seed: freshSeed() });
-  applyPlanet();
-  persistRunCheckpoint();
-  renderMenu();
+async function startFreshRun(transition) {
+  if (runStartPending) return;
+  runStartPending = true;
+  try {
+    await ensureTier1BeforePlay();
+    menu = transition(menu);
+    planet = createPlanet({ seed: freshSeed() });
+    applyPlanet();
+    persistRunCheckpoint();
+    renderMenu();
+  } finally {
+    runStartPending = false;
+  }
 }
 
 // Resume Run restores the last Delivery-start checkpoint (ticket #55).
-function resumeSavedRun() {
+async function resumeSavedRun() {
+  if (runStartPending) return false;
   const cp = loadCheckpoint();
   if (!cp) return false;
-  menu = resumeRun(menu);
-  planet = createPlanet({ seed: cp.seed });
-  applyPlanet(cp);
-  renderMenu();
-  return true;
+  runStartPending = true;
+  try {
+    await ensureTier1BeforePlay();
+    menu = resumeRun(menu);
+    planet = createPlanet({ seed: cp.seed });
+    applyPlanet(cp);
+    renderMenu();
+    return true;
+  } finally {
+    runStartPending = false;
+  }
 }
 
 document.getElementById('play').addEventListener('click', () => startFreshRun(play));
@@ -1325,18 +1397,44 @@ function updateHud() {
 
 const loader = new GLTFLoader();
 const assets = await loadAssetIndex();
+const assetLoader = createAssetLoader({
+  assetIndex: assets,
+  loadUrl: (url) => loader.loadAsync(url),
+  baseUrl: import.meta.env?.BASE_URL ?? '/',
+  maxConcurrency: 6,
+  backgroundConcurrency: 4,
+});
 
-// Shared asset-load helper (spec #7 review fix): resolve once, load, hand
-// the caller the scene AND the manifest scale - call sites never double-
-// resolve a name or apply scale by hand.
-function loadScaled(name, onDone, errorLabel) {
-  const { path, scale } = assets.resolve(name);
-  loader.load(
-    path,
-    (gltf) => onDone(gltf, scale),
-    undefined,
-    (err) => console.error(errorLabel ?? `failed to load ${name}:`, err)
-  );
+/** @type {Map<string, Array<{ onDone: (gltf: any, scale: number) => void, errorLabel?: string }>>} */
+const assetHandlers = new Map();
+/** @type {Set<string>} */
+const deliveredAssets = new Set();
+
+// Register an asset consumer without eagerly triggering a thundering herd of
+// network fetches. Assets are scheduled in Tier 1 (Run-critical) then Tier 2
+// (background prefetch) via startTieredAssetLoading() (ADR-0010, ticket #113).
+function registerAssetConsumer(name, onDone, errorLabel) {
+  let list = assetHandlers.get(name);
+  if (!list) {
+    list = [];
+    assetHandlers.set(name, list);
+  }
+  list.push({ onDone, errorLabel });
+}
+
+function deliverAsset(name, gltf, scale) {
+  if (deliveredAssets.has(name)) return;
+  deliveredAssets.add(name);
+  const list = assetHandlers.get(name);
+  if (!list) return;
+  for (const h of list) {
+    h.onDone(gltf, scale);
+  }
+}
+
+function logAssetError(name, err) {
+  const label = assetHandlers.get(name)?.[0]?.errorLabel ?? `failed to load ${name}:`;
+  console.error(label, err);
 }
 
 // ---- Roads and instanced Town props (ticket #45) ----
@@ -1923,9 +2021,10 @@ function extractMergedTemplate(root, scale) {
 }
 
 for (const name of ALL_TOWN_PROP_ASSETS) {
-  loadScaled(name, (gltf, scale) => {
-    repairMaterials(gltf.scene);
-    const tpl = extractMergedTemplate(gltf.scene, scale);
+  registerAssetConsumer(name, (gltf, scale) => {
+    const cloned = gltf.scene.clone(true);
+    repairMaterials(cloned);
+    const tpl = extractMergedTemplate(cloned, scale);
     if (!tpl) return;
     townPropTemplates.set(name, tpl);
     townTemplatesLoaded++;
@@ -2142,10 +2241,11 @@ function syncCarMeshes(focusPos) {
 }
 
 function cacheCarModel(name, gltf, scale) {
-  gltf.scene.rotation.y = Math.PI; // kit nose ships along -z; flip to +z
-  gltf.scene.userData.assetName = name;
-  repairMaterials(gltf.scene);
-  carModelCache.set(name, { scene: gltf.scene, scale });
+  const carProto = gltf.scene.clone(true);
+  carProto.rotation.y = Math.PI; // kit nose ships along -z; flip to +z
+  carProto.userData.assetName = name;
+  repairMaterials(carProto);
+  carModelCache.set(name, { scene: carProto, scale });
   syncCarMeshes(driving ? activeCar.pos : player.pos);
 }
 
@@ -2185,9 +2285,10 @@ function updateZombieMesh() {
   if (colorDirty && zombieMesh.instanceColor) zombieMesh.instanceColor.needsUpdate = true;
 }
 
-loadScaled(ZOMBIE_ASSET, (gltf, scale) => {
-  repairMaterials(gltf.scene);
-  const tpl = extractMergedTemplate(gltf.scene, scale);
+registerAssetConsumer(ZOMBIE_ASSET, (gltf, scale) => {
+  const cloned = gltf.scene.clone(true);
+  repairMaterials(cloned);
+  const tpl = extractMergedTemplate(cloned, scale);
   if (!tpl) return;
   zombieBaseScale = tpl.scale;
   const mat = tpl.material.clone();
@@ -2235,9 +2336,10 @@ function updateCoinMesh(timeSec = 0) {
   coinMesh.instanceMatrix.needsUpdate = true;
 }
 
-loadScaled(COIN_ASSET, (gltf, scale) => {
-  repairMaterials(gltf.scene);
-  const tpl = extractMergedTemplate(gltf.scene, scale);
+registerAssetConsumer(COIN_ASSET, (gltf, scale) => {
+  const cloned = gltf.scene.clone(true);
+  repairMaterials(cloned);
+  const tpl = extractMergedTemplate(cloned, scale);
   if (!tpl) return;
   coinBaseScale = tpl.scale;
   const imesh = new THREE.InstancedMesh(tpl.geometry, tpl.material, COIN_MAX_COUNT);
@@ -2711,13 +2813,14 @@ function applyPlanet(checkpoint = null) {
 applyPlanet();
 
 for (const name of Object.values(CAR_MODEL_BY_ARCHETYPE)) {
-  loadScaled(name, (gltf, scale) => cacheCarModel(name, gltf, scale), `failed to load ${name}:`);
+  registerAssetConsumer(name, (gltf, scale) => cacheCarModel(name, gltf, scale), `failed to load ${name}:`);
 }
 
 // Load the player character and keep the handle for the follow camera
 let blasterPivot = null; // held blaster (ticket #18), parented once both load
 let playerAnimator = null;
-loadScaled('character-a', (gltf, scale) => {
+registerAssetConsumer('character-a', (gltf, scale) => {
+  // character-a is a SkinnedMesh with single ownership.
   playerObj = gltf.scene;
   // 1.8m human reference comes from the manifest (blocky-characters kit).
   playerObj.scale.setScalar(scale);
@@ -2740,13 +2843,13 @@ let recoilT = 0; // 1 -> 0 recoil kick decay
 const MUZZLE_TIME = 0.08;
 const RECOIL_TIME = 0.12;
 let blasterBaseZ = 0;
-loadScaled('blaster-a', (gltf, scale) => {
+registerAssetConsumer('blaster-a', (gltf, scale) => {
   blasterPivot = new THREE.Group();
   // Measured bounds (GLB accessor walk): 0.18 x 0.42 x 0.8m at scale 1,
   // barrel tip at +z 0.43, stock at -z 0.37 - the blaster aims along +z,
   // matching the game heading convention (ADR-0001), so no pivot flip
   // (unlike the toy car, whose nose ships along -z).
-  blasterPivot.add(gltf.scene);
+  blasterPivot.add(gltf.scene.clone(true));
   blasterPivot.scale.setScalar(scale);
   repairMaterials(blasterPivot);
   // Right hand, slightly forward of the body center.
@@ -2775,21 +2878,22 @@ loadScaled('blaster-a', (gltf, scale) => {
 // by the dual-stick ticket (#33) and stays 0 until then.
 let carGunGroup = null;
 let carGunYawOffset = 0; // radians relative to car.heading (full 360 deg)
-loadScaled(CAR_GUN_ASSET, (gltf, scale) => {
+registerAssetConsumer(CAR_GUN_ASSET, (gltf, scale) => {
   carGunGroup = new THREE.Group();
-  gltf.scene.scale.setScalar(scale * 1.6); // 1.6x: read at toy-car proportions
-  repairMaterials(gltf.scene);
-  carGunGroup.add(gltf.scene);
+  const mountedBlaster = gltf.scene.clone(true);
+  mountedBlaster.scale.setScalar(scale * 1.6); // 1.6x: read at toy-car proportions
+  repairMaterials(mountedBlaster);
+  carGunGroup.add(mountedBlaster);
   carGunGroup.visible = false; // until the first pose update
   scene.add(carGunGroup);
   syncEquippedBlasterModel();
 }, 'failed to load blaster-l:');
 
-// Preload all 10 Gun catalog Kenney blaster models (tickets #52, #81, #83) so buying
+// Register all 10 Gun catalog Kenney blaster models (tickets #52, #81, #83) so buying
 // or swapping a Gun updates held, Car-mounted, and Found Gun blasters immediately.
 for (const gunDef of GUN_CATALOG) {
-  loadScaled(gunDef.asset, (gltf, scale) => {
-    blasterPrototypes.set(gunDef.asset, { scene: gltf.scene, scale });
+  registerAssetConsumer(gunDef.asset, (gltf, scale) => {
+    blasterPrototypes.set(gunDef.asset, { scene: gltf.scene.clone(true), scale });
     if (getEquippedGun(shopState).asset === gunDef.asset) {
       syncEquippedBlasterModel();
     }
@@ -2802,14 +2906,48 @@ for (const gunDef of GUN_CATALOG) {
   }, `failed to load ${gunDef.asset}:`);
 }
 
-// Preload the Kenney crate pedestal for Found Guns (ticket #83).
-loadScaled(FOUND_GUN_PEDESTAL_ASSET, (gltf, scale) => {
-  foundGunPedestalProto = { scene: gltf.scene, scale };
+// Register the Kenney crate pedestal for Found Guns (ticket #83).
+registerAssetConsumer(FOUND_GUN_PEDESTAL_ASSET, (gltf, scale) => {
+  foundGunPedestalProto = { scene: gltf.scene.clone(true), scale };
   for (const spot of foundGunsState) {
     const entry = foundGunMeshes.get(spot.id);
     if (entry) refreshFoundGunVisual(entry, spot);
   }
 }, `failed to load ${FOUND_GUN_PEDESTAL_ASSET}:`);
+
+// 3-tier loading schedule (ADR-0010, ticket #113):
+// Tier 1 Run-critical GLBs start immediately on Title idle; clicking Play
+// shows the cold-visit progress bar only until Tier 1 resolves. Tier 2
+// streams in low-priority background prefetch right after Tier 1 completes.
+const savedCp = loadCheckpoint();
+const checkpointCarAsset = savedCp?.car?.archetype
+  ? CAR_MODEL_BY_ARCHETYPE[savedCp.car.archetype]
+  : null;
+const tier1Names = [...new Set([
+  ...TIER_1_ASSETS,
+  ...(checkpointCarAsset ? [checkpointCarAsset] : []),
+])].filter((name) => assetHandlers.has(name));
+const tier1Set = new Set(tier1Names);
+const tier2Names = [...assetHandlers.keys()].filter((name) => !tier1Set.has(name));
+
+for (const name of tier1Names) {
+  assetLoader
+    .load(name, { priority: 'high' })
+    .then(({ gltf, scale }) => deliverAsset(name, gltf, scale))
+    .catch((err) => logAssetError(name, err));
+}
+tier1Promise = assetLoader
+  .preloadTier(tier1Names, {
+    onProgress: updateLoadingProgress,
+    onError: logAssetError,
+  })
+  .then(() => {
+    tier1Ready = true;
+    void assetLoader.prefetchBackground(tier2Names, {
+      onEach: ({ name, gltf, scale }) => deliverAsset(name, gltf, scale),
+      onError: logAssetError,
+    });
+  });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
