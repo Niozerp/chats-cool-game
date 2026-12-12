@@ -1,0 +1,430 @@
+// Menu screens, modals (Title, Pause, Settings, Level Up, Shop, Run Over,
+// Spend Stars), cold-visit Tier 1 loading overlay, and PWA update banner
+// (tickets #15, #51, #52, #54, #55, #113, #114).
+// Settings DOM builders are sectioned by concern (Audio, Graphics, Controls, Data)
+// so #115, #116, #127, #129, #130, and #131 edit disjoint helpers.
+import { hasCheckpoint } from '../game/checkpoint.js';
+import { formatCareerLine, getPassiveUpgradeOffers } from '../game/metaProgression.js';
+import {
+  cancelReset,
+  requestReset,
+  setCameraShakeEnabled,
+  setSoundEnabled,
+} from '../game/settings.js';
+import { bindHudButtonClick } from '../input/input.js';
+import { formatActionHint } from '../input/inputManager.js';
+import { driveAgain, play } from './menus.js';
+
+export function createModals({
+  state,
+  getActions,
+  getActiveBackend,
+  sfx,
+  onPwaReload,
+  doc = document,
+  win = globalThis,
+}) {
+  const titleEl = doc.getElementById('title-screen');
+  const perkScreenEl = doc.getElementById('perk-screen');
+  const perkTitleEl = doc.getElementById('perk-title');
+  const perkChoicesEl = doc.getElementById('perk-choices');
+  const shopScreenEl = doc.getElementById('shop-screen');
+  const shopTitleEl = doc.getElementById('shop-title');
+  const shopCashEl = doc.getElementById('shop-cash');
+  const shopChoicesEl = doc.getElementById('shop-choices');
+  const shopCloseEl = doc.getElementById('shop-close');
+  const runOverEl = doc.getElementById('run-over-screen');
+  const runOverListEl = doc.getElementById('run-over-list');
+  const spendStarsScreenEl = doc.getElementById('spend-stars-screen');
+  const spendStarsBalanceEl = doc.getElementById('spend-stars-balance');
+  const spendStarsCareerEl = doc.getElementById('spend-stars-career');
+  const spendStarsChoicesEl = doc.getElementById('spend-stars-choices');
+  const pauseScreenEl = doc.getElementById('pause-screen');
+  const settingsScreenEl = doc.getElementById('settings-screen');
+  const pauseBtnEl = doc.getElementById('pause-btn');
+  const pauseResumeEl = doc.getElementById('pause-resume');
+  const pauseSettingsEl = doc.getElementById('pause-settings');
+  const pauseAbandonEl = doc.getElementById('pause-abandon');
+  const titleSettingsEl = doc.getElementById('title-settings');
+  const settingsCloseEl = doc.getElementById('settings-close');
+  const settingSoundEl = doc.getElementById('setting-sound');
+  const settingShakeEl = doc.getElementById('setting-shake');
+  const settingResetEl = doc.getElementById('setting-reset');
+  const resetConfirmRowEl = doc.getElementById('reset-confirm-row');
+  const settingResetConfirmEl = doc.getElementById('setting-reset-confirm');
+  const settingResetCancelEl = doc.getElementById('setting-reset-cancel');
+  const leaveEl = doc.getElementById('leave-level');
+  const resumeRunBtn = doc.getElementById('resume-run');
+  const muteBtn = doc.getElementById('mute-btn');
+  const loadingOverlayEl = doc.getElementById('loading-overlay');
+  const loadingBarTrackEl = doc.getElementById('loading-bar-track');
+  const loadingBarFillEl = doc.getElementById('loading-bar-fill');
+  const loadingBarTextEl = doc.getElementById('loading-bar-text');
+  const pwaUpdateBannerEl = doc.getElementById('pwa-update-banner');
+  const pwaReloadBtnEl = doc.getElementById('pwa-reload-btn');
+
+  let pwaNeedsRefresh = false;
+
+  function syncPwaUpdateBanner() {
+    if (!pwaUpdateBannerEl) return;
+    const canPrompt =
+      state.menu.screen === 'title' ||
+      state.menu.screen === 'paused' ||
+      state.menu.screen === 'runOver';
+    pwaUpdateBannerEl.hidden = !(pwaNeedsRefresh && canPrompt);
+  }
+
+  function markPwaNeedsRefresh() {
+    pwaNeedsRefresh = true;
+    syncPwaUpdateBanner();
+  }
+
+  function updateLoadingProgress({ percent }) {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    if (loadingBarTrackEl) loadingBarTrackEl.setAttribute('aria-valuenow', String(clamped));
+    if (loadingBarFillEl) loadingBarFillEl.style.width = `${clamped}%`;
+    if (loadingBarTextEl) loadingBarTextEl.textContent = `${clamped}%`;
+  }
+
+  function setLoadingOverlayVisible(visible) {
+    if (loadingOverlayEl) loadingOverlayEl.hidden = !visible;
+  }
+
+  // ---- Sectioned Settings UI builders ----
+  function syncAudioSettingsUi() {
+    sfx.setMuted(!state.settings.sound);
+    if (muteBtn) muteBtn.textContent = state.settings.sound ? '🔊' : '🔇';
+    if (settingSoundEl) {
+      settingSoundEl.textContent = state.settings.sound ? 'On' : 'Off';
+      settingSoundEl.setAttribute('aria-pressed', String(state.settings.sound));
+    }
+  }
+
+  function syncGraphicsSettingsUi() {
+    if (settingShakeEl) {
+      settingShakeEl.textContent = state.settings.cameraShake ? 'On' : 'Off';
+      settingShakeEl.setAttribute('aria-pressed', String(state.settings.cameraShake));
+    }
+  }
+
+  function syncControlsSettingsUi() {
+    // Controls mode buttons are synced by inputManager.syncBackendUi(); hook for #129/#130.
+  }
+
+  function syncDataSettingsUi() {
+    if (resetConfirmRowEl) resetConfirmRowEl.hidden = !state.resetConfirm.pending;
+  }
+
+  function syncResetConfirmUi() {
+    syncDataSettingsUi();
+  }
+
+  function syncSettingsUi() {
+    syncAudioSettingsUi();
+    syncGraphicsSettingsUi();
+    syncControlsSettingsUi();
+    syncDataSettingsUi();
+  }
+
+  function renderRunOverSummary(summary) {
+    if (!runOverListEl || !summary) return;
+    runOverListEl.innerHTML = '';
+    for (const item of summary.items) {
+      const row = doc.createElement('div');
+      row.className = 'run-over-item';
+      row.dataset.summaryKey = item.key;
+      const dt = doc.createElement('dt');
+      dt.textContent = item.label;
+      const dd = doc.createElement('dd');
+      dd.textContent = item.value;
+      row.appendChild(dt);
+      row.appendChild(dd);
+      runOverListEl.appendChild(row);
+    }
+  }
+
+  function renderSpendStarsScreen() {
+    if (spendStarsBalanceEl) spendStarsBalanceEl.textContent = `★ ${state.metaState.stars}`;
+    if (spendStarsCareerEl) spendStarsCareerEl.textContent = formatCareerLine(state.metaState);
+    if (!spendStarsChoicesEl) return;
+    spendStarsChoicesEl.innerHTML = '';
+    for (const offer of getPassiveUpgradeOffers(state.metaState)) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'upgrade-card';
+      btn.dataset.upgradeId = offer.id;
+      btn.disabled = !offer.affordable;
+      const header = doc.createElement('div');
+      header.className = 'perk-card-header';
+      const nameEl = doc.createElement('span');
+      nameEl.className = 'perk-card-name';
+      nameEl.textContent = offer.name;
+      const costEl = doc.createElement('span');
+      costEl.className = 'upgrade-card-cost';
+      costEl.textContent = offer.maxed ? 'MAX' : `★ ${offer.cost}`;
+      header.appendChild(nameEl);
+      header.appendChild(costEl);
+      const rankEl = doc.createElement('span');
+      rankEl.className = 'perk-card-level';
+      rankEl.textContent = `Rank ${offer.rank} / ${offer.maxRank}`;
+      const descEl = doc.createElement('span');
+      descEl.className = 'perk-card-desc';
+      descEl.textContent = offer.description;
+      btn.appendChild(header);
+      btn.appendChild(rankEl);
+      btn.appendChild(descEl);
+      btn.addEventListener('click', () => {
+        getActions().buyPassiveUpgradeAction(offer.id);
+      });
+      spendStarsChoicesEl.appendChild(btn);
+    }
+  }
+
+  function renderPerkModal() {
+    if (!perkChoicesEl || !state.progression?.activeOffer) return;
+    if (perkTitleEl) {
+      perkTitleEl.textContent = `Driver Level ${state.progression.level}`;
+    }
+    perkChoicesEl.innerHTML = '';
+    state.progression.activeOffer.forEach((offer, idx) => {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'perk-card';
+      btn.dataset.perkId = offer.id;
+      btn.dataset.perkIndex = String(idx + 1);
+      const header = doc.createElement('div');
+      header.className = 'perk-card-header';
+      const nameEl = doc.createElement('span');
+      nameEl.className = 'perk-card-name';
+      nameEl.textContent = offer.name;
+      const lvlEl = doc.createElement('span');
+      lvlEl.className = 'perk-card-level';
+      lvlEl.textContent = `Lv ${offer.currentLevel} -> ${offer.nextLevel}/${offer.maxLevel}`;
+      header.appendChild(nameEl);
+      header.appendChild(lvlEl);
+      const descEl = doc.createElement('span');
+      descEl.className = 'perk-card-desc';
+      descEl.textContent = offer.description;
+      btn.appendChild(header);
+      btn.appendChild(descEl);
+      btn.addEventListener('click', () => getActions().selectPerk(offer.id));
+      perkChoicesEl.appendChild(btn);
+    });
+  }
+
+  function renderShopModal() {
+    if (!shopChoicesEl || !state.shopState) return;
+    const activeBackend = getActiveBackend();
+    const cash = state.deliveryState?.cash ?? 0;
+    const kind = state.shopState.activeShop?.kind ?? 'gun-shop';
+    if (shopTitleEl) {
+      shopTitleEl.textContent =
+        kind === 'garage' ? 'Garage' : kind === 'mechanic' ? 'Mechanic' : 'Gun Shop';
+    }
+    if (shopCashEl) shopCashEl.textContent = `Cash: $${cash}`;
+    if (shopCloseEl) {
+      shopCloseEl.textContent = formatActionHint('leaveShop', activeBackend);
+    }
+    const offers = getActions().getActiveShopOffers();
+    shopChoicesEl.innerHTML = '';
+    if (offers.length === 0) {
+      const doneMsg = doc.createElement('p');
+      doneMsg.className = 'subtitle';
+      doneMsg.textContent =
+        kind === 'mechanic'
+          ? 'Car is at full health!'
+          : kind === 'garage'
+            ? 'No Cars available.'
+            : 'All Guns and Gear maxed!';
+      shopChoicesEl.appendChild(doneMsg);
+      return;
+    }
+    offers.forEach((offer, idx) => {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-card';
+      btn.dataset.offerKey = offer.key;
+      btn.dataset.offerIndex = String(idx + 1);
+      btn.disabled = !offer.affordable;
+      const header = doc.createElement('div');
+      header.className = 'perk-card-header';
+      const nameEl = doc.createElement('span');
+      nameEl.className = 'perk-card-name';
+      nameEl.textContent = formatActionHint('shopChoice', activeBackend, {
+        index: idx + 1,
+        name: offer.name,
+      });
+      const priceEl = doc.createElement('span');
+      priceEl.className = 'shop-card-price';
+      priceEl.textContent = `$${offer.price}`;
+      header.appendChild(nameEl);
+      header.appendChild(priceEl);
+      const tierEl = doc.createElement('span');
+      tierEl.className = 'perk-card-level';
+      tierEl.textContent = offer.tierLabel;
+      const descEl = doc.createElement('span');
+      descEl.className = 'perk-card-desc';
+      descEl.textContent = offer.description;
+      btn.appendChild(header);
+      btn.appendChild(tierEl);
+      btn.appendChild(descEl);
+      btn.addEventListener('click', () => getActions().purchaseShopOffer(offer.key));
+      shopChoicesEl.appendChild(btn);
+    });
+  }
+
+  function renderMenu() {
+    doc.body.dataset.screen = state.menu.screen;
+    if (titleEl) titleEl.hidden = state.menu.screen !== 'title';
+    if (resumeRunBtn) resumeRunBtn.hidden = state.menu.screen !== 'title' || !hasCheckpoint();
+    if (pauseScreenEl) pauseScreenEl.hidden = state.menu.screen !== 'paused';
+    if (settingsScreenEl) settingsScreenEl.hidden = state.menu.screen !== 'settings';
+    if (perkScreenEl) perkScreenEl.hidden = state.menu.screen !== 'levelUp';
+    if (shopScreenEl) shopScreenEl.hidden = state.menu.screen !== 'shop';
+    if (runOverEl) runOverEl.hidden = state.menu.screen !== 'runOver';
+    if (spendStarsScreenEl) spendStarsScreenEl.hidden = state.menu.screen !== 'spendStars';
+    if (leaveEl) leaveEl.hidden = state.menu.screen !== 'playing';
+    if (state.menu.screen !== 'settings' && state.resetConfirm.pending) {
+      cancelReset(state.resetConfirm);
+      syncResetConfirmUi();
+    }
+    syncPwaUpdateBanner();
+  }
+
+  // Bind DOM listeners.
+  if (pwaReloadBtnEl) {
+    pwaReloadBtnEl.addEventListener('click', () => onPwaReload?.());
+  }
+  const playBtn = doc.getElementById('play');
+  if (playBtn) playBtn.addEventListener('click', () => getActions().startFreshRun(play));
+  if (resumeRunBtn) resumeRunBtn.addEventListener('click', () => getActions().resumeSavedRun());
+  const titleSpendStarsBtn = doc.getElementById('title-spend-stars');
+  if (titleSpendStarsBtn) {
+    titleSpendStarsBtn.addEventListener('click', () => getActions().openSpendStarsScreen());
+  }
+  const spendStarsBtn = doc.getElementById('spend-stars');
+  if (spendStarsBtn) {
+    spendStarsBtn.addEventListener('click', () => getActions().openSpendStarsScreen());
+  }
+  const spendStarsBackBtn = doc.getElementById('spend-stars-back');
+  if (spendStarsBackBtn) {
+    spendStarsBackBtn.addEventListener('click', () => getActions().closeSpendStarsScreen());
+  }
+  const spendStarsDriveBtn = doc.getElementById('spend-stars-drive');
+  if (spendStarsDriveBtn) {
+    spendStarsDriveBtn.addEventListener('click', () => getActions().startFreshRun(driveAgain));
+  }
+  const driveAgainBtn = doc.getElementById('drive-again');
+  if (driveAgainBtn) {
+    driveAgainBtn.addEventListener('click', () => getActions().startFreshRun(driveAgain));
+  }
+  if (leaveEl) {
+    bindHudButtonClick(leaveEl, () => getActions().leaveToTitle());
+  }
+  if (muteBtn) {
+    bindHudButtonClick(muteBtn, () => {
+      setSoundEnabled(state.settings, !state.settings.sound);
+      syncSettingsUi();
+    });
+  }
+  if (pauseBtnEl) {
+    pauseBtnEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+    bindHudButtonClick(pauseBtnEl, () => getActions().openPauseMenu());
+  }
+  if (pauseResumeEl) pauseResumeEl.addEventListener('click', () => getActions().resumeFromPause());
+  if (pauseSettingsEl) {
+    pauseSettingsEl.addEventListener('click', () => getActions().openSettingsMenu());
+  }
+  if (pauseAbandonEl) {
+    pauseAbandonEl.addEventListener('click', () => getActions().abandonCurrentRun());
+  }
+  if (titleSettingsEl) {
+    titleSettingsEl.addEventListener('click', () => getActions().openSettingsMenu());
+  }
+  if (settingsCloseEl) {
+    settingsCloseEl.addEventListener('click', () => getActions().closeSettingsMenu());
+  }
+  if (settingSoundEl) {
+    settingSoundEl.addEventListener('click', () => {
+      setSoundEnabled(state.settings, !state.settings.sound);
+      syncSettingsUi();
+    });
+  }
+  if (settingShakeEl) {
+    settingShakeEl.addEventListener('click', () => {
+      setCameraShakeEnabled(state.settings, !state.settings.cameraShake);
+      syncSettingsUi();
+    });
+  }
+  if (settingResetEl) {
+    settingResetEl.addEventListener('click', () => {
+      requestReset(state.resetConfirm);
+      syncResetConfirmUi();
+    });
+  }
+  if (settingResetCancelEl) {
+    settingResetCancelEl.addEventListener('click', () => {
+      cancelReset(state.resetConfirm);
+      syncResetConfirmUi();
+    });
+  }
+  if (settingResetConfirmEl) {
+    settingResetConfirmEl.addEventListener('click', () => getActions().resetAllProgress());
+  }
+  if (shopCloseEl) shopCloseEl.addEventListener('click', () => getActions().closeGunShop());
+
+  win.addEventListener('keydown', (e) => {
+    const actions = getActions();
+    if (e.code === 'Escape') {
+      if (state.menu.screen === 'shop') {
+        e.preventDefault();
+        actions.closeGunShop();
+        return;
+      }
+      if (state.menu.screen === 'playing') {
+        e.preventDefault();
+        actions.openPauseMenu();
+        return;
+      }
+      if (state.menu.screen === 'paused') {
+        e.preventDefault();
+        actions.resumeFromPause();
+        return;
+      }
+      if (state.menu.screen === 'settings') {
+        e.preventDefault();
+        actions.closeSettingsMenu();
+        return;
+      }
+    }
+    if (state.menu.screen !== 'shop') return;
+    if (e.code.startsWith('Digit')) {
+      const idx = Number(e.code.slice(5)) - 1;
+      const offers = actions.getActiveShopOffers();
+      if (idx >= 0 && idx < offers.length) {
+        e.preventDefault();
+        actions.purchaseShopOffer(offers[idx].key);
+      }
+    }
+  });
+
+  syncSettingsUi();
+
+  return {
+    renderMenu,
+    renderRunOverSummary,
+    renderSpendStarsScreen,
+    renderPerkModal,
+    renderShopModal,
+    syncAudioSettingsUi,
+    syncGraphicsSettingsUi,
+    syncControlsSettingsUi,
+    syncDataSettingsUi,
+    syncResetConfirmUi,
+    syncSettingsUi,
+    updateLoadingProgress,
+    setLoadingOverlayVisible,
+    syncPwaUpdateBanner,
+    markPwaNeedsRefresh,
+  };
+}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createAssetIndex, loadAssetIndex, resolveAssetUrl } from '../src/assetIndex.js';
+import { createAssetIndex, loadAssetIndex, resolveAssetUrl } from '../src/assets/assetIndex.js';
 
 describe('createAssetIndex', () => {
   const manifest = {

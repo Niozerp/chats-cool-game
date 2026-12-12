@@ -15,11 +15,11 @@ import {
   distanceToRoadSegment,
   buildRoadRibbonData,
   buildTownStreetsData,
-} from '../src/planetGenerator.js';
-import { createTerrain, setTerrainPads, sampleTerrainHeight } from '../src/terrain.js';
-import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/sphere.js';
-import { ARCHETYPE_ORDER, createCarOnSphere, stepCarOnSphere } from '../src/carModel.js';
-import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/player.js';
+} from '../src/game/planetGenerator.js';
+import { createTerrain, setTerrainPads, sampleTerrainHeight } from '../src/game/terrain.js';
+import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/game/sphere.js';
+import { ARCHETYPE_ORDER, createCarOnSphere, stepCarOnSphere } from '../src/game/carModel.js';
+import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/game/player.js';
 import {
   GATE_TO_DOOR_MIN,
   GATE_TO_DOOR_MAX,
@@ -27,7 +27,7 @@ import {
   isInDropOffZone,
   resolveCarYardCollision,
   resolvePlayerYardCollision,
-} from '../src/yard.js';
+} from '../src/game/yard.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));

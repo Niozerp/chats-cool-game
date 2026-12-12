@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { createPlanet } from '../src/planet.js';
-import { isOnRoad, RESTAURANT_PICKUP_RADIUS } from '../src/planetGenerator.js';
+import { createPlanet } from '../src/game/planet.js';
+import { isOnRoad, RESTAURANT_PICKUP_RADIUS } from '../src/game/planetGenerator.js';
 import {
   DELIVERY_MIN_DISTANCE,
   DELIVERY_MAX_DISTANCE,
@@ -17,12 +17,12 @@ import {
   stepDelivery,
   activeDeliveryTarget,
   deliveryHudText,
-} from '../src/delivery.js';
-import { createCarOnSphere, stepCarOnSphere } from '../src/carModel.js';
-import { createPlayerOnSphere, stepPlayerOnSphere, WALK_SPEED } from '../src/player.js';
-import { createGunState, tryFireOnSphere } from '../src/gun.js';
-import { resolveCarYardCollision, resolvePlayerYardCollision } from '../src/yard.js';
-import { PLANET_RADIUS, greatCircleDistance } from '../src/sphere.js';
+} from '../src/game/delivery.js';
+import { createCarOnSphere, stepCarOnSphere } from '../src/game/carModel.js';
+import { createPlayerOnSphere, stepPlayerOnSphere, WALK_SPEED } from '../src/game/player.js';
+import { createGunState, tryFireOnSphere } from '../src/game/gun.js';
+import { resolveCarYardCollision, resolvePlayerYardCollision } from '../src/game/yard.js';
+import { PLANET_RADIUS, greatCircleDistance } from '../src/game/sphere.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));

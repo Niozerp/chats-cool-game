@@ -1,7 +1,7 @@
 // Logic layer: pure deterministic per-chunk Biome prop generator (ADR-0006, ticket #88).
 // Pure, zero three.js or DOM dependencies.
 
-import { BIOME_ASSETS } from './biomeAssets.js';
+import { BIOME_ASSETS } from '../assets/biomeAssets.js';
 import { BIOME_DEFINITIONS, sampleBiome } from './biomes.js';
 import { BREAKABLE_PROP_SPECS } from './breakables.js';
 import { ROAD_WIDTH, distanceToRoadSegment } from './planetGenerator.js';

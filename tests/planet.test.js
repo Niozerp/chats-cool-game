@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { createPlayerOnSphere, stepPlayerOnSphere, WALK_SPEED } from '../src/player.js';
-import { createCarOnSphere, stepCarOnSphere, nearCarOnSphere, ENTER_RADIUS, MAX_SPEED } from '../src/carModel.js';
-import { createSmoothPlanet, createPlanet, planetDebugLine } from '../src/planet.js';
-import { isOnRoad, TOWN_COUNT } from '../src/planetGenerator.js';
-import { sampleTerrainHeight, updateChunkRing } from '../src/terrain.js';
-import { resolveGunAimOnSphere } from '../src/aim.js';
-import { createGunState, tryFireOnSphere, stepProjectilesOnSphere, detectHitsOnSphere } from '../src/gun.js';
-import { reticlePointOnSphere, rayTargetHitOnSphere, RETICLE_DISTANCE } from '../src/reticle.js';
-import { PLANET_RADIUS, greatCircleDistance, moveOnSphere, surfacePoint } from '../src/sphere.js';
+import { createPlayerOnSphere, stepPlayerOnSphere, WALK_SPEED } from '../src/game/player.js';
+import { createCarOnSphere, stepCarOnSphere, nearCarOnSphere, ENTER_RADIUS, MAX_SPEED } from '../src/game/carModel.js';
+import { createSmoothPlanet, createPlanet, planetDebugLine } from '../src/game/planet.js';
+import { isOnRoad, TOWN_COUNT } from '../src/game/planetGenerator.js';
+import { sampleTerrainHeight, updateChunkRing } from '../src/game/terrain.js';
+import { resolveGunAimOnSphere } from '../src/input/aim.js';
+import { createGunState, tryFireOnSphere, stepProjectilesOnSphere, detectHitsOnSphere } from '../src/game/gun.js';
+import { reticlePointOnSphere, rayTargetHitOnSphere, RETICLE_DISTANCE } from '../src/ui/reticle.js';
+import { PLANET_RADIUS, greatCircleDistance, moveOnSphere, surfacePoint } from '../src/game/sphere.js';
 
 const len = (v) => Math.hypot(v.x, v.y, v.z);
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;

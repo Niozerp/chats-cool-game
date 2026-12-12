@@ -3,44 +3,44 @@ import {
   createCarOnSphere,
   stepCarOnSphere,
   BASE_CAR_STATS,
-} from '../src/carModel.js';
+} from '../src/game/carModel.js';
 import {
   resolveCarObstacleCollision,
   BUILDING_COLLISION_RADIUS,
   TREE_COLLISION_RADIUS,
-} from '../src/survival.js';
+} from '../src/game/survival.js';
 import {
   createYardSpec,
   isInsideYard,
   resolveCarYardCollision,
-} from '../src/yard.js';
+} from '../src/game/yard.js';
 import {
   PLANET_RADIUS,
   dot,
   greatCircleDistance,
   localFrame,
   moveOnSphere,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 import {
   createDesktopState,
   desktopBackend,
   stepDesktopState,
   desktopToCommands,
-} from '../src/desktopControls.js';
+} from '../src/input/desktopControls.js';
 import {
   createTouchState,
   resetTouchState,
   touchBackend,
   handbrakeButtonBackend,
   touchToCommands,
-} from '../src/touchControls.js';
-import { aimStickBackend } from '../src/aimStick.js';
+} from '../src/input/touchControls.js';
+import { aimStickBackend } from '../src/input/aimStick.js';
 import {
   createInputSelector,
   recordInputAndResetInactive,
   setControlsSettingAndResetInactive,
   syncInputForMenuTransition,
-} from '../src/input.js';
+} from '../src/input/input.js';
 import {
   play,
   openShop,
@@ -49,7 +49,7 @@ import {
   closeLevelUp,
   pause,
   resume,
-} from '../src/menus.js';
+} from '../src/ui/menus.js';
 import { fakeCanvas, fakeDocument, fakeTouchEl, fakeWindow } from './helpers.js';
 
 const DT = 1 / 60;

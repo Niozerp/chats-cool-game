@@ -3,8 +3,8 @@
 // checks whether that whole ray segment would connect with a target using
 // the same circular hit rule as gun.js detectHits.
 
-import { HIT_RADIUS } from './gun.js';
-import { PLANET_RADIUS, localFrame, moveOnSphere, greatCircleDistance, tangentDirection } from './sphere.js';
+import { HIT_RADIUS } from '../game/gun.js';
+import { PLANET_RADIUS, localFrame, moveOnSphere, greatCircleDistance, tangentDirection } from '../game/sphere.js';
 
 /** How far ahead of the muzzle the reticle is projected, in meters. */
 export const RETICLE_DISTANCE = 18;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupForMerge } from '../src/staticBatch.js';
+import { groupForMerge } from '../src/render/staticBatch.js';
 
 describe('groupForMerge', () => {
   it('groups placements by asset name, one batch per name', () => {

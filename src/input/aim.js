@@ -16,7 +16,7 @@ import {
   tangentDirection,
   signedTangentAngle,
   greatCircleDistance,
-} from './sphere.js';
+} from '../game/sphere.js';
 
 export function shortestAngle(from, to) {
   let diff = to - from;

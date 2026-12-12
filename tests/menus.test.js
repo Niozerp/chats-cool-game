@@ -9,7 +9,7 @@ import {
   closeLevelUp,
   openShop,
   closeShop,
-} from '../src/menus.js';
+} from '../src/ui/menus.js';
 
 describe('menu screen state', () => {
   it('boots on the title screen', () => {

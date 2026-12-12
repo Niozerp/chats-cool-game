@@ -10,7 +10,7 @@ import {
   nearCar,
   exitPosition,
   ENTER_RADIUS,
-} from '../src/carModel.js';
+} from '../src/game/carModel.js';
 
 const DT = 1 / 60;
 

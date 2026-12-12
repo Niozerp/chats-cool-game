@@ -3,8 +3,8 @@
 // -z looking toward +z, so SCREEN-RIGHT is world -x. A positive moveX/steer
 // (player pressed right) must therefore turn the body toward world -x.
 import { describe, it, expect } from 'vitest';
-import { createPlayerState, stepPlayer } from '../src/player.js';
-import { createCarState, stepCar } from '../src/carModel.js';
+import { createPlayerState, stepPlayer } from '../src/game/player.js';
+import { createCarState, stepCar } from '../src/game/carModel.js';
 
 const DT = 1 / 60;
 

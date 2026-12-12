@@ -1,29 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { BIOME_ASSETS, BIOME_IDS } from '../src/biomeAssets.js';
-import { sampleBiome } from '../src/biomes.js';
+import { BIOME_ASSETS, BIOME_IDS } from '../src/assets/biomeAssets.js';
+import { sampleBiome } from '../src/game/biomes.js';
 import {
   BREAKABLE_PROP_SPECS,
   createBreakablesState,
   isBreakableBroken,
   resolveCarBreakableCollisions,
-} from '../src/breakables.js';
-import { createCarOnSphere } from '../src/carModel.js';
+} from '../src/game/breakables.js';
+import { createCarOnSphere } from '../src/game/carModel.js';
 import {
   CHUNK_PROP_MAX,
   CHUNK_PROP_MIN,
   SOLID_MIN_CENTER_SPACING,
   SOLID_MIN_EDGE_GAP,
   generateChunkProps,
-} from '../src/chunkProps.js';
+} from '../src/game/chunkProps.js';
 import {
   ROAD_WIDTH,
   distanceToRoadSegment,
   generatePlanetLayout,
   isOnRoad,
-} from '../src/planetGenerator.js';
-import { PLANET_RADIUS, dot, greatCircleDistance, localFrame, withinChordDistance } from '../src/sphere.js';
-import { CHUNKS_PER_FACE, chunkCenter, chunkId, createTerrain, setTerrainPads } from '../src/terrain.js';
-import { overlapsYardFootprint } from '../src/yard.js';
+} from '../src/game/planetGenerator.js';
+import { PLANET_RADIUS, dot, greatCircleDistance, localFrame, withinChordDistance } from '../src/game/sphere.js';
+import { CHUNKS_PER_FACE, chunkCenter, chunkId, createTerrain, setTerrainPads } from '../src/game/terrain.js';
+import { overlapsYardFootprint } from '../src/game/yard.js';
 
 function createRealPlanet(seed = 42) {
   const terrain = createTerrain(seed, PLANET_RADIUS);

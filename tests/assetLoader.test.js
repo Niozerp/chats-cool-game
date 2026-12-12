@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createAssetIndex } from '../src/assetIndex.js';
-import { TIER_1_ASSETS, createAssetLoader } from '../src/assetLoader.js';
+import { createAssetIndex } from '../src/assets/assetIndex.js';
+import { TIER_1_ASSETS, createAssetLoader } from '../src/assets/assetLoader.js';
 
 function makeFakeScene(id) {
   return {

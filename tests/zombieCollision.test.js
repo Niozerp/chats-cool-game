@@ -4,7 +4,7 @@ import {
   greatCircleDistance,
   localFrame,
   moveOnSphere,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 import {
   ZOMBIE_BODY_RADIUS,
   ZOMBIE_PLAYER_MIN_DIST,
@@ -14,11 +14,11 @@ import {
   createZombieSwarm,
   spawnZombie,
   stepZombies,
-} from '../src/zombies.js';
-import { createPlayerOnSphere } from '../src/player.js';
-import { createCarOnSphere } from '../src/carModel.js';
-import { createPlanet } from '../src/planet.js';
-import { toYardLocal, isInsideYard } from '../src/yard.js';
+} from '../src/game/zombies.js';
+import { createPlayerOnSphere } from '../src/game/player.js';
+import { createCarOnSphere } from '../src/game/carModel.js';
+import { createPlanet } from '../src/game/planet.js';
+import { toYardLocal, isInsideYard } from '../src/game/yard.js';
 import {
   PLAYER_HIT_RADIUS,
   CAR_CONTACT_RADIUS,
@@ -28,7 +28,7 @@ import {
   resolveCarObstacleCollision,
   stepPlayerHearts,
   stepCarDamage,
-} from '../src/survival.js';
+} from '../src/game/survival.js';
 
 const DT = 1 / 60;
 const ORIGIN = { x: 0, y: 1, z: 0 };

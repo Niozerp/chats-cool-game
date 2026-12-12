@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createPlayerState, stepPlayer, clampToBounds, stepVertical, WALK_SPEED, HEALTH_MAX, GRAVITY, PLAYER_JUMP_SPEED } from '../src/player.js';
+import { createPlayerState, stepPlayer, clampToBounds, stepVertical, WALK_SPEED, HEALTH_MAX, GRAVITY, PLAYER_JUMP_SPEED } from '../src/game/player.js';
 
 describe('stepPlayer', () => {
   it('stays still with no input', () => {

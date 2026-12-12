@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats } from '../src/carModels.js';
-import { ARCHETYPE_ORDER, BASE_CAR_STATS, CAR_VARIANTS, carStatsForOwned } from '../src/carModel.js';
+import { CAR_MODEL_BY_ARCHETYPE, carModelAssetForStats } from '../src/assets/carModels.js';
+import { ARCHETYPE_ORDER, BASE_CAR_STATS, CAR_VARIANTS, carStatsForOwned } from '../src/game/carModel.js';
 
 const manifest = JSON.parse(readFileSync(new URL('../assets-src/asset-index.json', import.meta.url), 'utf8'));
 const assetNames = new Set(Object.values(manifest).flat().map((e) => e.name));

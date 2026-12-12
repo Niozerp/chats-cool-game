@@ -17,36 +17,36 @@ import {
   maybeDropCoin,
   collectCoins,
   formatLevelHud,
-} from '../src/progression.js';
+} from '../src/game/progression.js';
 import {
   createGunState,
   tryFireVolleyOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
-} from '../src/gun.js';
+} from '../src/game/gun.js';
 import {
   GUN_BASE_DAMAGE,
   createZombieSwarm,
   spawnZombie,
   applyGunHitsToZombies,
-} from '../src/zombies.js';
+} from '../src/game/zombies.js';
 import {
   BASE_CAR_STATS,
   createCarOnSphere,
   stepCarOnSphere,
-} from '../src/carModel.js';
+} from '../src/game/carModel.js';
 import {
   HEARTS_MAX,
   createPlayerOnSphere,
   stepPlayerOnSphere,
-} from '../src/player.js';
+} from '../src/game/player.js';
 import {
   calculateDeliveryPayout,
   createDeliveryState,
   stepDelivery,
-} from '../src/delivery.js';
-import { createPlanet } from '../src/planet.js';
-import { PLANET_RADIUS, moveOnSphere, greatCircleDistance } from '../src/sphere.js';
+} from '../src/game/delivery.js';
+import { createPlanet } from '../src/game/planet.js';
+import { PLANET_RADIUS, moveOnSphere, greatCircleDistance } from '../src/game/sphere.js';
 
 const NORTH = { x: 0, y: 1, z: 0 };
 const FORWARD = { x: 0, y: 0, z: 1 };

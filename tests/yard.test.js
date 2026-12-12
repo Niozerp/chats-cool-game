@@ -11,10 +11,10 @@ import {
   isInDropOffZone,
   resolveCarYardCollision,
   resolvePlayerYardCollision,
-} from '../src/yard.js';
-import { createCarOnSphere, stepCarOnSphere } from '../src/carModel.js';
-import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/player.js';
-import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/sphere.js';
+} from '../src/game/yard.js';
+import { createCarOnSphere, stepCarOnSphere } from '../src/game/carModel.js';
+import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/game/player.js';
+import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/game/sphere.js';
 
 function makeSampleYard(gatePos = { x: 0, y: 1, z: 0 }, gateForward = { x: 0, y: 0, z: 1 }, gateToDoor = 14) {
   return createYardSpec({

@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectUsedAssetNames } from '../scripts/standaloneAssets.mjs';
-import { createAssetIndex } from '../src/assetIndex.js';
+import { createAssetIndex } from '../src/assets/assetIndex.js';
 import {
   BIOME_ASSETS,
   BIOME_IDS,
   DRESSING_ASSETS,
   getAllBiomeAssetKeys,
-} from '../src/biomeAssets.js';
+} from '../src/assets/biomeAssets.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const MANIFEST = JSON.parse(

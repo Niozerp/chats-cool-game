@@ -1,36 +1,36 @@
 import { describe, it, expect } from 'vitest';
-import { createPlanet } from '../src/planet.js';
-import { createCarOnSphere } from '../src/carModel.js';
+import { createPlanet } from '../src/game/planet.js';
+import { createCarOnSphere } from '../src/game/carModel.js';
 import {
   createBreakablesState,
   isBreakableBroken,
   resolveCarBreakableCollisions,
   countActiveBreakables,
-} from '../src/breakables.js';
-import { createProgressionState } from '../src/progression.js';
+} from '../src/game/breakables.js';
+import { createProgressionState } from '../src/game/progression.js';
 import {
   CAR_OBSTACLE_BODY_RADIUS,
   querySolidObstacles,
   resolveCarObstacleCollision,
-} from '../src/survival.js';
+} from '../src/game/survival.js';
 import {
   ZOMBIE_BODY_RADIUS,
   createZombieSwarm,
   spawnZombie,
   stepZombies,
-} from '../src/zombies.js';
+} from '../src/game/zombies.js';
 import {
   greatCircleDistance,
   localFrame,
   moveOnSphere,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 import {
   CHUNK_LOAD_RADIUS,
   CHUNK_DROP_RADIUS,
   CHUNKS_PER_FACE,
   chunkCenter,
   chunkId,
-} from '../src/terrain.js';
+} from '../src/game/terrain.js';
 import {
   createChunkPropStream,
   getChunkProps,
@@ -40,7 +40,7 @@ import {
   queryChunkSolidObstacles,
   queryChunkBreakables,
   clearChunkPropStream,
-} from '../src/chunkPropStream.js';
+} from '../src/game/chunkPropStream.js';
 
 function findOpenChunkId(planet) {
   for (let face = 0; face < 6; face++) {

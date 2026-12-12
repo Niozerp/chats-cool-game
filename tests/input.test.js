@@ -10,8 +10,8 @@ import {
   setControlsSetting,
   loadControlsSetting,
   saveControlsSetting,
-} from '../src/input.js';
-import { shortestAngle, nearestTarget, resolveGunAim } from '../src/aim.js';
+} from '../src/input/input.js';
+import { shortestAngle, nearestTarget, resolveGunAim } from '../src/input/aim.js';
 
 describe('cameraOffsetFor', () => {
   it('gives the desktop camera greater height and distance than touch', () => {

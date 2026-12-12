@@ -1,0 +1,659 @@
+// Streamed world feature renderer: Roads, instanced Towns/Farmhouses/Countryside/
+// Clutter/Breakables, active Delivery ground zones, and 200 m Beacon (tickets #45, #47, #48, #114).
+import * as THREE from 'three';
+import { ALL_TOWN_PROP_ASSETS, extractMergedTemplate } from '../assets/modelLoader.js';
+import { isBreakableBroken } from '../game/breakables.js';
+import { collectActiveChunkProps, syncChunkPropStream } from '../game/chunkPropStream.js';
+import { PICKUP_RADIUS, activeDeliveryTarget } from '../game/delivery.js';
+import {
+  TOWN_PAD_RADIUS,
+  buildRoadRibbonData,
+  buildTownStreetsData,
+  distanceToRoadSegment,
+} from '../game/planetGenerator.js';
+import { greatCircleDistance, localFrame } from '../game/sphere.js';
+import { CHUNK_DROP_RADIUS, CHUNK_LOAD_RADIUS } from '../game/terrain.js';
+import { DROP_OFF_RADIUS } from '../game/yard.js';
+import { BEACON_HEIGHT, isBeaconVisibleOverHorizon } from '../ui/navigation.js';
+import { repairMaterials } from './materials.js';
+import { orientOnTerrain } from './surfaceMath.js';
+
+const ZERO_SCALE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+
+function buildBufferGeometryFromData(data) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export function createWorldRenderer({ scene, roadMat, townPadMat, registerAssetConsumer }) {
+  // Shared geometries & materials for Drop-off rings and Yard gate posts.
+  // Never dispose these inside disposeFeatureEntry (shared across all streamed Towns/Farmhouses).
+  const dropOffRingGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 0.72, DROP_OFF_RADIUS, 28);
+  dropOffRingGeo.rotateX(-Math.PI / 2);
+  const dropOffRingMat = new THREE.MeshBasicMaterial({
+    color: 0xffd23f,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const dropOffFillGeo = new THREE.CircleGeometry(DROP_OFF_RADIUS * 0.72, 28);
+  dropOffFillGeo.rotateX(-Math.PI / 2);
+  const dropOffFillMat = new THREE.MeshBasicMaterial({
+    color: 0x3ddc84,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const gatePostGeo = new THREE.BoxGeometry(0.42, 2.35, 0.42);
+  gatePostGeo.translate(0, 1.175, 0);
+  const gatePostMat = new THREE.MeshStandardMaterial({
+    color: 0xffd23f,
+    roughness: 0.65,
+    metalness: 0,
+  });
+
+  const worldFeaturesGroup = new THREE.Group();
+  scene.add(worldFeaturesGroup);
+  const streamedRoads = new Map();
+  const streamedTowns = new Map();
+  const streamedFarmhouses = new Map();
+  const activeCountrysideIds = new Set();
+  let streamedCountrysideEntry = null;
+  let streamedChunkClutterEntry = null;
+  let streamedBreakablesEntry = null;
+  const breakableInstanceSlots = new Map();
+  const townPropTemplates = new Map();
+  let townTemplatesLoaded = 0;
+  let townTemplatesDirty = false;
+
+  // Active Delivery ground zone markers & 200 m horizon Beacon.
+  const pickupRingGeo = new THREE.RingGeometry(PICKUP_RADIUS * 0.82, PICKUP_RADIUS, 36);
+  pickupRingGeo.rotateX(-Math.PI / 2);
+  const pickupRingMat = new THREE.MeshBasicMaterial({
+    color: 0xffb703,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const pickupFillGeo = new THREE.CircleGeometry(PICKUP_RADIUS * 0.82, 36);
+  pickupFillGeo.rotateX(-Math.PI / 2);
+  const pickupFillMat = new THREE.MeshBasicMaterial({
+    color: 0xfb8500,
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const pickupZoneGroup = new THREE.Group();
+  pickupZoneGroup.add(
+    new THREE.Mesh(pickupRingGeo, pickupRingMat),
+    new THREE.Mesh(pickupFillGeo, pickupFillMat),
+  );
+  pickupZoneGroup.visible = false;
+  scene.add(pickupZoneGroup);
+
+  const activeDropOffGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 1.05, DROP_OFF_RADIUS * 1.38, 32);
+  activeDropOffGeo.rotateX(-Math.PI / 2);
+  const activeDropOffMat = new THREE.MeshBasicMaterial({
+    color: 0x38e07b,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const activeDropOffMesh = new THREE.Mesh(activeDropOffGeo, activeDropOffMat);
+  activeDropOffMesh.visible = false;
+  scene.add(activeDropOffMesh);
+
+  const beaconOuterGeo = new THREE.CylinderGeometry(2.2, 4.2, BEACON_HEIGHT, 16, 1, true);
+  beaconOuterGeo.translate(0, BEACON_HEIGHT / 2, 0);
+  const beaconOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const beaconCoreGeo = new THREE.CylinderGeometry(0.8, 1.5, BEACON_HEIGHT, 12, 1, true);
+  beaconCoreGeo.translate(0, BEACON_HEIGHT / 2, 0);
+  const beaconCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const beaconGroup = new THREE.Group();
+  const beaconOuterMesh = new THREE.Mesh(beaconOuterGeo, beaconOuterMat);
+  beaconGroup.add(beaconOuterMesh);
+  beaconGroup.add(new THREE.Mesh(beaconCoreGeo, beaconCoreMat));
+  beaconGroup.visible = false;
+  scene.add(beaconGroup);
+
+  for (const name of ALL_TOWN_PROP_ASSETS) {
+    registerAssetConsumer(
+      name,
+      (gltf, scale) => {
+        const cloned = gltf.scene.clone(true);
+        repairMaterials(cloned, { category: 'prop' });
+        const tpl = extractMergedTemplate(cloned, scale);
+        if (!tpl) return;
+        townPropTemplates.set(name, tpl);
+        townTemplatesLoaded++;
+        townTemplatesDirty = true;
+      },
+      `failed to load ${name}:`,
+    );
+  }
+
+  function disposeFeatureEntry(entry) {
+    worldFeaturesGroup.remove(entry.group);
+    entry.group.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+      else if (
+        o.isMesh &&
+        o.geometry &&
+        o.geometry !== dropOffRingGeo &&
+        o.geometry !== dropOffFillGeo &&
+        o.geometry !== gatePostGeo
+      ) {
+        o.geometry.dispose();
+      }
+    });
+  }
+
+  function clearWorldFeatures(state) {
+    for (const mesh of streamedRoads.values()) {
+      worldFeaturesGroup.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    streamedRoads.clear();
+    for (const entry of streamedTowns.values()) disposeFeatureEntry(entry);
+    streamedTowns.clear();
+    for (const entry of streamedFarmhouses.values()) disposeFeatureEntry(entry);
+    streamedFarmhouses.clear();
+    if (streamedCountrysideEntry) {
+      disposeFeatureEntry(streamedCountrysideEntry);
+      streamedCountrysideEntry = null;
+    }
+    if (streamedChunkClutterEntry) {
+      disposeFeatureEntry(streamedChunkClutterEntry);
+      streamedChunkClutterEntry = null;
+    }
+    if (streamedBreakablesEntry) {
+      disposeFeatureEntry(streamedBreakablesEntry);
+      streamedBreakablesEntry = null;
+    }
+    breakableInstanceSlots.clear();
+    activeCountrysideIds.clear();
+    if (state) {
+      state.activeChunkBreakables = [];
+      state.activeRoadBreakables = [];
+    }
+  }
+
+  function hideBreakableProp(propId) {
+    const slots = breakableInstanceSlots.get(propId);
+    if (!slots) return;
+    for (let i = 0; i < slots.length; i++) {
+      const { mesh, index } = slots[i];
+      mesh.setMatrixAt(index, ZERO_SCALE_MATRIX);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    breakableInstanceSlots.delete(propId);
+  }
+
+  function addInstancedPropsToGroup(
+    terrain,
+    group,
+    propItems,
+    slotMap = null,
+    { castShadow = true } = {},
+  ) {
+    const byAsset = new Map();
+    for (const p of propItems) {
+      let list = byAsset.get(p.asset);
+      if (!list) {
+        list = [];
+        byAsset.set(p.asset, list);
+      }
+      list.push(p);
+    }
+
+    const dummy = new THREE.Object3D();
+    let instancedCount = 0;
+    for (const [assetName, items] of byAsset) {
+      const tpl = townPropTemplates.get(assetName);
+      if (!tpl) continue;
+      const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+      const matrices = new Array(items.length);
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        orientOnTerrain(dummy, terrain, item.pos, item.forward, 0, false);
+        dummy.scale.setScalar(tpl.scale * (item.scale ?? 1));
+        dummy.updateMatrix();
+        matrices[i] = dummy.matrix.clone();
+      }
+      for (const part of parts) {
+        const imesh = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+        imesh.castShadow = castShadow;
+        imesh.receiveShadow = true;
+        for (let i = 0; i < matrices.length; i++) {
+          imesh.setMatrixAt(i, matrices[i]);
+          if (slotMap && items[i].id) {
+            let slots = slotMap.get(items[i].id);
+            if (!slots) {
+              slots = [];
+              slotMap.set(items[i].id, slots);
+            }
+            slots.push({ mesh: imesh, index: i });
+          }
+        }
+        imesh.instanceMatrix.needsUpdate = true;
+        imesh.computeBoundingSphere();
+        group.add(imesh);
+        instancedCount++;
+      }
+    }
+    return instancedCount;
+  }
+
+  function addDropOffMarkersToGroup(terrain, group, customers) {
+    if (!customers || customers.length === 0) return 0;
+    const dummy = new THREE.Object3D();
+    const ringMesh = new THREE.InstancedMesh(dropOffRingGeo, dropOffRingMat, customers.length);
+    const fillMesh = new THREE.InstancedMesh(dropOffFillGeo, dropOffFillMat, customers.length);
+    const postCount = customers.reduce((sum, c) => sum + (c.gatePosts?.length ?? 0), 0);
+    const postMesh =
+      postCount > 0 ? new THREE.InstancedMesh(gatePostGeo, gatePostMat, postCount) : null;
+    ringMesh.castShadow = false;
+    ringMesh.receiveShadow = false;
+    fillMesh.castShadow = false;
+    fillMesh.receiveShadow = false;
+    if (postMesh) {
+      postMesh.castShadow = true;
+      postMesh.receiveShadow = true;
+    }
+    let postIdx = 0;
+    for (let i = 0; i < customers.length; i++) {
+      const c = customers[i];
+      orientOnTerrain(dummy, terrain, c.doorPos, c.forward, 0.16, false);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      ringMesh.setMatrixAt(i, dummy.matrix);
+      fillMesh.setMatrixAt(i, dummy.matrix);
+      if (postMesh && c.gatePosts) {
+        for (const gp of c.gatePosts) {
+          orientOnTerrain(dummy, terrain, gp.pos, gp.forward, 0, false);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          postMesh.setMatrixAt(postIdx++, dummy.matrix);
+        }
+      }
+    }
+    ringMesh.instanceMatrix.needsUpdate = true;
+    fillMesh.instanceMatrix.needsUpdate = true;
+    ringMesh.computeBoundingSphere();
+    fillMesh.computeBoundingSphere();
+    group.add(ringMesh, fillMesh);
+    if (postMesh) {
+      postMesh.instanceMatrix.needsUpdate = true;
+      postMesh.computeBoundingSphere();
+      group.add(postMesh);
+      return 3;
+    }
+    return 2;
+  }
+
+  function buildTownInstancedEntry(terrain, town) {
+    const group = new THREE.Group();
+    const streetsData = buildTownStreetsData(terrain, town);
+    const streetsMesh = new THREE.Mesh(buildBufferGeometryFromData(streetsData), townPadMat);
+    streetsMesh.receiveShadow = true;
+    streetsMesh.castShadow = false;
+    group.add(streetsMesh);
+
+    const solidTownProps = [town.restaurant, ...town.shops, ...town.houses, ...town.trees];
+    for (const c of town.customers ?? []) {
+      solidTownProps.push(...c.fences, ...c.paths, c.customer);
+    }
+    const clutterTownProps = [];
+    for (const p of town.props ?? []) {
+      if (p.solid) solidTownProps.push(p);
+      else clutterTownProps.push(p);
+    }
+    let instancedCount = addInstancedPropsToGroup(terrain, group, solidTownProps, null, {
+      castShadow: true,
+    });
+    if (clutterTownProps.length > 0) {
+      instancedCount += addInstancedPropsToGroup(terrain, group, clutterTownProps, null, {
+        castShadow: false,
+      });
+    }
+    instancedCount += addDropOffMarkersToGroup(terrain, group, town.customers);
+    worldFeaturesGroup.add(group);
+    return { group, instancedCount };
+  }
+
+  function buildFarmhouseInstancedEntry(terrain, farm) {
+    const group = new THREE.Group();
+    const solidFarmProps = [
+      farm.house,
+      ...farm.fences,
+      ...farm.paths,
+      ...(farm.trees ?? []),
+      farm.customer,
+    ];
+    const clutterFarmProps = [];
+    for (const p of farm.props ?? []) {
+      if (p.solid) solidFarmProps.push(p);
+      else clutterFarmProps.push(p);
+    }
+    let instancedCount = addInstancedPropsToGroup(terrain, group, solidFarmProps, null, {
+      castShadow: true,
+    });
+    if (clutterFarmProps.length > 0) {
+      instancedCount += addInstancedPropsToGroup(terrain, group, clutterFarmProps, null, {
+        castShadow: false,
+      });
+    }
+    instancedCount += addDropOffMarkersToGroup(terrain, group, [farm]);
+    worldFeaturesGroup.add(group);
+    return { group, instancedCount };
+  }
+
+  function syncWorldFeatures(state, focusPos, activeChunkIds) {
+    const { planet, chunkPropStream, breakablesState } = state;
+    if (!planet.layout) return;
+    let forceBatchRebuild = false;
+    if (townTemplatesDirty) {
+      for (const entry of streamedTowns.values()) disposeFeatureEntry(entry);
+      streamedTowns.clear();
+      for (const entry of streamedFarmhouses.values()) disposeFeatureEntry(entry);
+      streamedFarmhouses.clear();
+      if (streamedCountrysideEntry) {
+        disposeFeatureEntry(streamedCountrysideEntry);
+        streamedCountrysideEntry = null;
+      }
+      if (streamedChunkClutterEntry) {
+        disposeFeatureEntry(streamedChunkClutterEntry);
+        streamedChunkClutterEntry = null;
+      }
+      if (streamedBreakablesEntry) {
+        disposeFeatureEntry(streamedBreakablesEntry);
+        streamedBreakablesEntry = null;
+      }
+      breakableInstanceSlots.clear();
+      activeCountrysideIds.clear();
+      townTemplatesDirty = false;
+      forceBatchRebuild = true;
+    }
+
+    const townLoad = CHUNK_LOAD_RADIUS + TOWN_PAD_RADIUS;
+    const townDrop = CHUNK_DROP_RADIUS + TOWN_PAD_RADIUS;
+    for (const town of planet.layout.towns) {
+      const dist = greatCircleDistance(focusPos, town.center, planet.radius);
+      const existing = streamedTowns.get(town.id);
+      if (!existing && dist <= townLoad) {
+        if (townTemplatesLoaded > 0) {
+          streamedTowns.set(town.id, buildTownInstancedEntry(planet.terrain, town));
+        }
+      } else if (existing && dist > townDrop) {
+        disposeFeatureEntry(existing);
+        streamedTowns.delete(town.id);
+      }
+    }
+
+    const farmLoad = CHUNK_LOAD_RADIUS + 40;
+    const farmDrop = CHUNK_DROP_RADIUS + 40;
+    for (const farm of planet.layout.farmhouses ?? []) {
+      const dist = greatCircleDistance(focusPos, farm.center, planet.radius);
+      const existing = streamedFarmhouses.get(farm.id);
+      if (!existing && dist <= farmLoad) {
+        if (townTemplatesLoaded > 0) {
+          streamedFarmhouses.set(farm.id, buildFarmhouseInstancedEntry(planet.terrain, farm));
+        }
+      } else if (existing && dist > farmDrop) {
+        disposeFeatureEntry(existing);
+        streamedFarmhouses.delete(farm.id);
+      }
+    }
+
+    let roadsChanged = false;
+    for (const road of planet.layout.roads) {
+      const dist = distanceToRoadSegment(focusPos, road.startPos, road.endPos, planet.radius);
+      const existing = streamedRoads.get(road.id);
+      if (!existing && dist <= CHUNK_LOAD_RADIUS) {
+        const data = buildRoadRibbonData(planet.terrain, road);
+        const mesh = new THREE.Mesh(buildBufferGeometryFromData(data), roadMat);
+        mesh.receiveShadow = true;
+        mesh.castShadow = false;
+        worldFeaturesGroup.add(mesh);
+        streamedRoads.set(road.id, mesh);
+        roadsChanged = true;
+      } else if (existing && dist > CHUNK_DROP_RADIUS) {
+        worldFeaturesGroup.remove(existing);
+        existing.geometry.dispose();
+        streamedRoads.delete(road.id);
+        roadsChanged = true;
+      }
+    }
+
+    const chunkSync = chunkPropStream
+      ? syncChunkPropStream(chunkPropStream, activeChunkIds)
+      : { changed: false };
+    const countrysideLandmarks = planet.layout.countrysideLandmarks ?? [];
+    let landmarksChanged = false;
+    for (const cluster of countrysideLandmarks) {
+      const dist = greatCircleDistance(focusPos, cluster.center, planet.radius);
+      const isActive = activeCountrysideIds.has(cluster.id);
+      if (!isActive && dist <= CHUNK_LOAD_RADIUS + cluster.radius) {
+        activeCountrysideIds.add(cluster.id);
+        landmarksChanged = true;
+      } else if (isActive && dist > CHUNK_DROP_RADIUS + cluster.radius) {
+        activeCountrysideIds.delete(cluster.id);
+        landmarksChanged = true;
+      }
+    }
+
+    const hasAnyActive =
+      activeCountrysideIds.size > 0 || activeChunkIds.size > 0 || streamedRoads.size > 0;
+    const needsBatchRebuild =
+      forceBatchRebuild ||
+      chunkSync.changed ||
+      landmarksChanged ||
+      roadsChanged ||
+      (!streamedCountrysideEntry && !streamedChunkClutterEntry && hasAnyActive);
+
+    if (townTemplatesLoaded > 0 && needsBatchRebuild) {
+      if (streamedCountrysideEntry) {
+        disposeFeatureEntry(streamedCountrysideEntry);
+        streamedCountrysideEntry = null;
+      }
+      if (streamedChunkClutterEntry) {
+        disposeFeatureEntry(streamedChunkClutterEntry);
+        streamedChunkClutterEntry = null;
+      }
+      if (streamedBreakablesEntry) {
+        disposeFeatureEntry(streamedBreakablesEntry);
+        streamedBreakablesEntry = null;
+      }
+      breakableInstanceSlots.clear();
+      state.activeChunkBreakables = [];
+      state.activeRoadBreakables = [];
+
+      if (hasAnyActive) {
+        const visibleSolids = [];
+        const visibleClutter = [];
+        const visibleBreakables = [];
+        for (const cluster of countrysideLandmarks) {
+          if (!activeCountrysideIds.has(cluster.id)) continue;
+          visibleSolids.push(...cluster.props);
+          if (cluster.breakables) {
+            for (const bp of cluster.breakables) {
+              if (!isBreakableBroken(breakablesState, bp.id)) {
+                visibleBreakables.push(bp);
+              }
+            }
+          }
+        }
+
+        for (const road of planet.layout.roads) {
+          if (!streamedRoads.has(road.id)) continue;
+          if (road.shoulderSolids) {
+            for (let i = 0; i < road.shoulderSolids.length; i++) {
+              visibleSolids.push(road.shoulderSolids[i]);
+            }
+          }
+          if (road.shoulderClutter) {
+            for (let i = 0; i < road.shoulderClutter.length; i++) {
+              visibleClutter.push(road.shoulderClutter[i]);
+            }
+          }
+          if (road.shoulderBreakables) {
+            for (let i = 0; i < road.shoulderBreakables.length; i++) {
+              const bp = road.shoulderBreakables[i];
+              if (!isBreakableBroken(breakablesState, bp.id)) {
+                visibleBreakables.push(bp);
+                state.activeRoadBreakables.push(bp);
+              }
+            }
+          }
+        }
+
+        const chunkCollected = collectActiveChunkProps(chunkPropStream, breakablesState);
+        for (let i = 0; i < chunkCollected.solidProps.length; i++) {
+          visibleSolids.push(chunkCollected.solidProps[i]);
+        }
+        for (let i = 0; i < chunkCollected.clutterProps.length; i++) {
+          visibleClutter.push(chunkCollected.clutterProps[i]);
+        }
+        for (let i = 0; i < chunkCollected.breakableProps.length; i++) {
+          visibleBreakables.push(chunkCollected.breakableProps[i]);
+        }
+        state.activeChunkBreakables = chunkCollected.breakableProps;
+
+        if (visibleSolids.length > 0) {
+          const sGroup = new THREE.Group();
+          const sCount = addInstancedPropsToGroup(planet.terrain, sGroup, visibleSolids, null, {
+            castShadow: true,
+          });
+          worldFeaturesGroup.add(sGroup);
+          streamedCountrysideEntry = { group: sGroup, instancedCount: sCount };
+        }
+        if (visibleClutter.length > 0) {
+          const cGroup = new THREE.Group();
+          const cCount = addInstancedPropsToGroup(planet.terrain, cGroup, visibleClutter, null, {
+            castShadow: false,
+          });
+          worldFeaturesGroup.add(cGroup);
+          streamedChunkClutterEntry = { group: cGroup, instancedCount: cCount };
+        }
+        if (visibleBreakables.length > 0) {
+          const bGroup = new THREE.Group();
+          const bCount = addInstancedPropsToGroup(
+            planet.terrain,
+            bGroup,
+            visibleBreakables,
+            breakableInstanceSlots,
+            { castShadow: false },
+          );
+          worldFeaturesGroup.add(bGroup);
+          streamedBreakablesEntry = { group: bGroup, instancedCount: bCount };
+        }
+      }
+    }
+  }
+
+  function updateBeaconVisibility(state, focusPos, camAltitude) {
+    const target = activeDeliveryTarget(state.deliveryState?.current ?? null);
+    if (!target) {
+      beaconGroup.visible = false;
+      return;
+    }
+    beaconGroup.visible = isBeaconVisibleOverHorizon(
+      focusPos,
+      target.pos,
+      camAltitude,
+      state.planet.radius,
+      BEACON_HEIGHT,
+    );
+    if (beaconGroup.visible) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.0045);
+      beaconOuterMat.opacity = 0.32 + pulse * 0.22;
+      const s = 0.94 + pulse * 0.14;
+      beaconOuterMesh.scale.set(s, 1, s);
+    }
+  }
+
+  function syncDeliveryMarkers(state) {
+    const target = activeDeliveryTarget(state.deliveryState?.current ?? null);
+    if (!target) {
+      pickupZoneGroup.visible = false;
+      activeDropOffMesh.visible = false;
+      beaconGroup.visible = false;
+      return;
+    }
+    const frame = localFrame(target.pos);
+    orientOnTerrain(beaconGroup, state.planet.terrain, target.pos, frame.forward, 0, false);
+    if (target.kind === 'pickup') {
+      orientOnTerrain(pickupZoneGroup, state.planet.terrain, target.pos, frame.forward, 0.18, false);
+      pickupZoneGroup.visible = true;
+      activeDropOffMesh.visible = false;
+      beaconOuterMat.color.setHex(0xf59e0b);
+      beaconCoreMat.color.setHex(0xfef08a);
+    } else {
+      orientOnTerrain(activeDropOffMesh, state.planet.terrain, target.pos, frame.forward, 0.2, false);
+      activeDropOffMesh.visible = true;
+      pickupZoneGroup.visible = false;
+      beaconOuterMat.color.setHex(0x22c55e);
+      beaconCoreMat.color.setHex(0xbbf7d0);
+    }
+  }
+
+  return {
+    worldFeaturesGroup,
+    clearWorldFeatures,
+    hideBreakableProp,
+    syncWorldFeatures,
+    updateBeaconVisibility,
+    syncDeliveryMarkers,
+    getStreamedTownCount() {
+      return streamedTowns.size;
+    },
+    getStreamedFarmhouseCount() {
+      return streamedFarmhouses.size;
+    },
+    getStreamedRoadCount() {
+      return streamedRoads.size;
+    },
+    getInstancedPropMeshes() {
+      let n = 0;
+      for (const entry of streamedTowns.values()) n += entry.instancedCount;
+      for (const entry of streamedFarmhouses.values()) n += entry.instancedCount;
+      if (streamedCountrysideEntry) n += streamedCountrysideEntry.instancedCount;
+      if (streamedChunkClutterEntry) n += streamedChunkClutterEntry.instancedCount;
+      if (streamedBreakablesEntry) n += streamedBreakablesEntry.instancedCount;
+      return n;
+    },
+    isBeaconVisible() {
+      return beaconGroup.visible;
+    },
+  };
+}

@@ -1,0 +1,983 @@
+// Simulation & Run lifecycle orchestrator (ticket #114).
+// Pure game-domain seam: zero Three.js or DOM imports. All audiovisual, camera,
+// and UI side effects emit through the semantic feedback router and lifecycle hooks.
+import { resolveGunAimOnSphere } from '../input/aim.js';
+import {
+  abandonRun,
+  closeLevelUp,
+  closeSettings,
+  closeShop,
+  closeSpendStars,
+  endRun,
+  leavePlay,
+  openLevelUp,
+  openSettings,
+  openShop,
+  openSpendStars,
+  pause,
+  resume,
+  resumeRun,
+} from '../ui/menus.js';
+import { createBreakablesState, resolveCarBreakableCollisions } from './breakables.js';
+import {
+  BASE_CAR_STATS,
+  ENTER_RADIUS,
+  createFoundCarOnSphere,
+  exitCarOnSphere,
+  findNearestEnterableCar,
+  stepCarOnSphere,
+  tryEnterCarOnSphere,
+} from './carModel.js';
+import {
+  clearCheckpoint,
+  createCheckpointSnapshot,
+  loadCheckpoint,
+  restoreCarFromCheckpoint,
+  restoreDeliveryFromCheckpoint,
+  saveCheckpoint,
+  shouldSaveCheckpointForDeliveryEvent,
+} from './checkpoint.js';
+import { clearChunkPropStream, createChunkPropStream } from './chunkPropStream.js';
+import { createDeliveryState, stepDelivery } from './delivery.js';
+import {
+  createFoundGunsState,
+  findNearbyFoundGun,
+  resolveFoundGunAction,
+  swapFoundGun,
+} from './foundGuns.js';
+import { buyGarageCar, getGarageOffers, getMechanicOffers, repairCar } from './garage.js';
+import {
+  carVelocityOnSphere,
+  detectHitsOnSphere,
+  resetGunBurst,
+  stepGun,
+  stepGunBurstOnSphere,
+  stepProjectilesOnSphere,
+  tryFireVolleyOnSphere,
+} from './gun.js';
+import {
+  buildRunSummary,
+  buyPassiveUpgrade,
+  createMetaState,
+  earnStars,
+  getPassiveModifiers,
+  recordRunCareer,
+} from './metaProgression.js';
+import { createPlanet } from './planet.js';
+import { isOnRoad } from './planetGenerator.js';
+import { HEARTS_MAX, resetPlayerHearts, stepPlayerOnSphere, stepVertical } from './player.js';
+import {
+  addXp,
+  applyCarHealthPerk,
+  applyCarSpeedPerk,
+  applyExtraHeartPerk,
+  choosePerk,
+  collectCoins,
+  createProgressionState,
+  getPerkModifiers,
+  maybeDropCoin,
+  xpForZombieKill,
+} from './progression.js';
+import {
+  MUZZLE_HEIGHT,
+  createStarterCar,
+  freshSeed,
+  muzzleOriginOnSphere,
+} from './runState.js';
+import { cancelReset, confirmReset } from './settings.js';
+import {
+  applyCarGear,
+  buyShopOffer,
+  createShopState,
+  findStoppedShop,
+  getEquippedGun,
+  getGearModifiers,
+  getShopOffers,
+  resolveGunId,
+} from './shop.js';
+import { greatCircleDistance, localFrame, normalize } from './sphere.js';
+import { resolveCarObstacleCollision, stepCarDamage, stepPlayerHearts } from './survival.js';
+import { resolveCarYardCollision, resolvePlayerYardCollision } from './yard.js';
+import {
+  GUN_BASE_DAMAGE,
+  applyGunHitsToZombies,
+  createZombieSwarm,
+  stepZombies,
+} from './zombies.js';
+
+const FEEDBACK_EVENTS = [
+  'onShot',
+  'onZombieHit',
+  'onZombieKilled',
+  'onExplosion',
+  'onBreakableSmash',
+  'onCarCollision',
+  'onCarWreck',
+  'onHeartLoss',
+  'onHeartRefill',
+  'onCoinPickup',
+  'onDeliveryEvent',
+  'onLevelUp',
+  'onShopOpen',
+  'onJump',
+  'onLand',
+  'onFoundGunSwap',
+  'onScreenChange',
+  'onEquippedGunChange',
+  'onPurchase',
+  'onUiRefresh',
+];
+
+/**
+ * Semantic event router injected into simulation so audio, VFX, camera shake,
+ * UI vignettes, and gamepad rumble subscribe independently without coupling
+ * simulation to Three.js, Web Audio, or DOM modules.
+ * @param {Array<Record<string, (payload: any) => void>>} [initialSubscribers]
+ */
+export function createFeedbackRouter(initialSubscribers = []) {
+  const subscribers = new Set(initialSubscribers);
+
+  function emit(eventName, payload) {
+    for (const sub of subscribers) {
+      const fn = sub?.[eventName];
+      if (typeof fn === 'function') fn(payload);
+    }
+  }
+
+  const router = {
+    emit,
+    subscribe(sub) {
+      subscribers.add(sub);
+      return () => subscribers.delete(sub);
+    },
+  };
+  for (const name of FEEDBACK_EVENTS) {
+    router[name] = (payload) => emit(name, payload);
+  }
+  return router;
+}
+
+/**
+ * Create the gameplay simulation & Run lifecycle coordinator.
+ * @param {{
+ *   state: ReturnType<import('./runState.js').createRunState>,
+ *   feedback?: ReturnType<typeof createFeedbackRouter>,
+ *   onPlanetReset?: Array<(payload: { state: any, anchorPos: any, seed: number, checkpoint: any }) => void>,
+ *   onScreenChange?: Array<(payload: { prev: string, next: string }) => void>,
+ *   getHorizonDist?: () => number,
+ *   ensureTier1BeforePlay?: () => Promise<void>,
+ *   storage?: Storage | null,
+ * }} options
+ */
+export function createSimulation({
+  state,
+  feedback = createFeedbackRouter(),
+  onPlanetReset = [],
+  onScreenChange = [],
+  getHorizonDist = () => 220,
+  ensureTier1BeforePlay = async () => {},
+  storage = globalThis.localStorage,
+}) {
+  const planetResetListeners = new Set(onPlanetReset);
+  const screenChangeListeners = new Set(onScreenChange);
+  let lastMenuScreen = state.menu.screen;
+
+  function notifyScreenChange() {
+    const prev = lastMenuScreen;
+    const next = state.menu.screen;
+    lastMenuScreen = next;
+    if (next !== 'settings' && state.resetConfirm.pending) {
+      cancelReset(state.resetConfirm);
+    }
+    const payload = { prev, next };
+    for (const fn of screenChangeListeners) fn(payload);
+    feedback.emit('onScreenChange', payload);
+  }
+
+  function placeBodiesAtSpawns(playerSpawn, carSpawn) {
+    state.player.pos = { ...playerSpawn.pos };
+    state.player.forward = { ...playerSpawn.forward };
+    state.player.y = 0;
+    state.player.vy = 0;
+    state.player.airborne = false;
+    state.player.pitch = 0;
+    resetPlayerHearts(state.player);
+    const starter = createStarterCar(carSpawn.pos, carSpawn.forward);
+    const found = (state.planet.layout?.foundCars ?? []).map((fc) => createFoundCarOnSphere(fc));
+    state.cars = [starter, ...found];
+    state.activeCar = starter;
+    state.driving = true;
+    state.viewForward = { ...carSpawn.forward };
+  }
+
+  function applyImmediatePerkEffects() {
+    const mods = getPerkModifiers(state.progression);
+    const gearMods = getGearModifiers(state.shopState);
+    const passiveMods = getPassiveModifiers(state.metaState);
+    const combinedCarHealth = {
+      carHealthMultiplier:
+        mods.carHealthMultiplier * gearMods.carHealthMultiplier * passiveMods.carHealthMultiplier,
+    };
+    applyExtraHeartPerk(state.player, HEARTS_MAX, mods);
+    for (const c of state.cars) {
+      const baseMax = c.stats?.maxHealth ?? BASE_CAR_STATS.maxHealth;
+      applyCarHealthPerk(c, baseMax, combinedCarHealth);
+    }
+  }
+
+  function finalizeRunSummary(causeOfDeath) {
+    const delivered = state.deliveryState?.completedCount ?? 0;
+    const starsEarned = state.deliveryState?.stars ?? 0;
+    recordRunCareer(
+      state.metaState,
+      {
+        deliveriesCompleted: delivered,
+        runTime: state.zombieSwarm?.runTime ?? 0,
+        zombiesDestroyed: state.zombieSwarm?.killedCount ?? 0,
+      },
+      storage,
+    );
+    state.lastRunSummary = buildRunSummary({
+      deliveriesCompleted: delivered,
+      distanceDriven: state.runDistanceDriven,
+      zombiesDestroyed: state.zombieSwarm?.killedCount ?? 0,
+      cashEarned: state.runCashEarned,
+      driverLevel: state.progression?.level ?? 1,
+      starsEarned,
+      causeOfDeath,
+    });
+    feedback.emit('onUiRefresh', { kind: 'runOver', summary: state.lastRunSummary });
+  }
+
+  function persistRunCheckpoint() {
+    if (!state.planet || !state.deliveryState || !state.activeCar || !state.zombieSwarm) return false;
+    const snapshot = createCheckpointSnapshot({
+      seed: state.planet.seed,
+      runTime: state.zombieSwarm.runTime,
+      killedCount: state.zombieSwarm.killedCount,
+      runDistanceDriven: state.runDistanceDriven,
+      runCashEarned: state.runCashEarned,
+      driving: state.driving,
+      player: state.player,
+      car: state.activeCar,
+      delivery: state.deliveryState,
+      progression: state.progression,
+      shop: state.shopState,
+      foundGuns: state.foundGunsState,
+    });
+    return saveCheckpoint(snapshot, storage);
+  }
+
+  function applyPlanet(checkpoint = null) {
+    const passiveMods = getPassiveModifiers(state.metaState);
+    state.runDistanceDriven = 0;
+    state.runCashEarned = 0;
+    state.lastHitByZombieType = null;
+    state.lastCarCollision = null;
+    state.zombieSwarm = createZombieSwarm(state.planet.seed);
+    state.liveTargets = state.zombieSwarm.zombies;
+    state.progression = createProgressionState(state.planet.seed, {
+      perkOfferCount: passiveMods.perkOfferCount,
+    });
+    state.breakablesState = createBreakablesState(
+      state.planet.layout?.breakableProps ?? [],
+      state.planet.seed,
+    );
+    state.shopState = createShopState(state.planet.seed);
+    if (checkpoint?.progression) {
+      state.progression.level = checkpoint.progression.level;
+      state.progression.xp = checkpoint.progression.xp;
+      state.progression.totalXp = checkpoint.progression.totalXp;
+      state.progression.xpToNext = checkpoint.progression.xpToNext;
+      state.progression.pendingLevels = checkpoint.progression.pendingLevels;
+      state.progression.perks = { ...(checkpoint.progression.perks ?? {}) };
+    }
+    if (checkpoint?.shop) {
+      state.shopState.gunId = resolveGunId(checkpoint.shop);
+      state.shopState.gear = { ...state.shopState.gear, ...(checkpoint.shop.gear ?? {}) };
+    }
+    resetGunBurst(state.gun);
+    state.lastDrivingSwapSpotId = null;
+    state.shots.length = 0;
+    state.activeChunkBreakables = [];
+    state.activeRoadBreakables = [];
+    clearChunkPropStream(state.chunkPropStream);
+    state.chunkPropStream = createChunkPropStream({
+      seed: state.planet.seed,
+      layout: state.planet.layout,
+      terrain: state.planet.terrain,
+      radius: state.planet.radius,
+    });
+    if (state.planet.layout) {
+      state.planet.layout.chunkPropStream = state.chunkPropStream;
+    }
+    state.foundGunsState = createFoundGunsState(
+      state.planet.layout?.foundGuns ?? [],
+      checkpoint?.foundGunOverrides ?? null,
+    );
+    placeBodiesAtSpawns(state.planet.playerSpawn, state.planet.carSpawn);
+    if (checkpoint) {
+      state.zombieSwarm.runTime = checkpoint.runTime;
+      state.zombieSwarm.killedCount = checkpoint.killedCount ?? 0;
+      state.runDistanceDriven = Math.max(0, Number(checkpoint.runDistanceDriven) || 0);
+      state.runCashEarned = Math.max(0, Number(checkpoint.runCashEarned) || 0);
+      state.player.pos = { ...checkpoint.player.pos };
+      state.player.forward = { ...checkpoint.player.forward };
+      state.player.maxHearts = checkpoint.player.maxHearts;
+      state.player.hearts = checkpoint.player.hearts;
+      const matchedCar = restoreCarFromCheckpoint(checkpoint, state.cars);
+      if (matchedCar) {
+        state.activeCar = matchedCar;
+      }
+      state.driving = Boolean(checkpoint.driving);
+      const fwd = state.driving ? state.activeCar.forward : state.player.forward;
+      state.viewForward = { ...fwd };
+      state.deliveryState = restoreDeliveryFromCheckpoint(
+        checkpoint,
+        state.planet.layout,
+        state.planet.radius,
+      );
+    } else {
+      applyImmediatePerkEffects();
+      state.deliveryState = createDeliveryState(state.planet.layout, state.planet.seed);
+      state.deliveryState.cash = passiveMods.startingCash;
+    }
+    const anchorPos = state.driving ? state.activeCar.pos : state.player.pos;
+    const payload = { state, anchorPos, seed: state.planet.seed, checkpoint };
+    for (const fn of planetResetListeners) fn(payload);
+    feedback.emit('onEquippedGunChange', { gun: getEquippedGun(state.shopState) });
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+  }
+
+  async function startFreshRun(transition) {
+    if (state.runStartPending) return;
+    state.runStartPending = true;
+    try {
+      await ensureTier1BeforePlay();
+      state.menu = transition(state.menu);
+      state.planet = createPlanet({ seed: freshSeed() });
+      applyPlanet();
+      persistRunCheckpoint();
+      notifyScreenChange();
+    } finally {
+      state.runStartPending = false;
+    }
+  }
+
+  async function resumeSavedRun() {
+    if (state.runStartPending) return false;
+    const cp = loadCheckpoint(storage);
+    if (!cp) return false;
+    state.runStartPending = true;
+    try {
+      await ensureTier1BeforePlay();
+      state.menu = resumeRun(state.menu);
+      state.planet = createPlanet({ seed: cp.seed });
+      applyPlanet(cp);
+      notifyScreenChange();
+      return true;
+    } finally {
+      state.runStartPending = false;
+    }
+  }
+
+  function openPauseMenu() {
+    if (state.menu.screen !== 'playing') return;
+    state.menu = pause(state.menu);
+    notifyScreenChange();
+  }
+
+  function resumeFromPause() {
+    if (state.menu.screen !== 'paused') return;
+    state.menu = resume(state.menu);
+    notifyScreenChange();
+  }
+
+  function openSettingsMenu() {
+    state.menu = openSettings(state.menu);
+    cancelReset(state.resetConfirm);
+    notifyScreenChange();
+    feedback.emit('onUiRefresh', { kind: 'resetConfirm' });
+  }
+
+  function closeSettingsMenu() {
+    if (state.menu.screen !== 'settings') return;
+    cancelReset(state.resetConfirm);
+    state.menu = closeSettings(state.menu);
+    notifyScreenChange();
+    feedback.emit('onUiRefresh', { kind: 'resetConfirm' });
+  }
+
+  function abandonCurrentRun() {
+    if (state.menu.screen !== 'paused' && state.menu.screen !== 'playing') return;
+    clearCheckpoint(storage);
+    state.menu = abandonRun(state.menu);
+    finalizeRunSummary('abandoned');
+    notifyScreenChange();
+  }
+
+  function openSpendStarsScreen() {
+    state.menu = openSpendStars(state.menu);
+    feedback.emit('onUiRefresh', { kind: 'spendStars' });
+    notifyScreenChange();
+  }
+
+  function closeSpendStarsScreen() {
+    state.menu = closeSpendStars(state.menu);
+    notifyScreenChange();
+  }
+
+  function leaveToTitle() {
+    state.menu = leavePlay(state.menu);
+    notifyScreenChange();
+  }
+
+  function getActiveShopOffers() {
+    const cash = state.deliveryState?.cash ?? 0;
+    const kind = state.shopState?.activeShop?.kind ?? 'gun-shop';
+    if (kind === 'garage') return getGarageOffers(state.activeCar, cash);
+    if (kind === 'mechanic') return getMechanicOffers(state.activeCar, cash);
+    return getShopOffers(state.shopState, cash, {
+      seed: state.planet?.seed ?? state.shopState?.seed ?? 0,
+    });
+  }
+
+  function openGunShop(shop) {
+    if (!state.shopState || state.menu.screen !== 'playing') return;
+    state.shopState.activeShop = shop;
+    state.menu = openShop(state.menu);
+    feedback.emit('onUiRefresh', { kind: 'shop' });
+    notifyScreenChange();
+    feedback.emit('onShopOpen', { shop });
+  }
+
+  function closeGunShop() {
+    if (state.menu.screen !== 'shop') return;
+    if (state.shopState?.activeShop) {
+      state.shopState.lastClosedShopKey = state.shopState.activeShop.key;
+      state.shopState.activeShop = null;
+    }
+    state.menu = closeShop(state.menu);
+    notifyScreenChange();
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+  }
+
+  function purchaseShopOffer(offerKey) {
+    if (!state.shopState || !state.deliveryState) {
+      return { bought: false, reason: 'unavailable' };
+    }
+    if (typeof offerKey === 'string' && offerKey.startsWith('car:')) {
+      const archetype = offerKey.slice(4);
+      const mods = getPerkModifiers(state.progression);
+      const gearMods = getGearModifiers(state.shopState);
+      const passiveMods = getPassiveModifiers(state.metaState);
+      const result = buyGarageCar(
+        archetype,
+        state.deliveryState,
+        { activeCar: state.activeCar, cars: state.cars },
+        {
+          carHealthMultiplier:
+            mods.carHealthMultiplier * gearMods.carHealthMultiplier * passiveMods.carHealthMultiplier,
+        },
+      );
+      if (!result.bought) return result;
+      state.activeCar = result.car;
+      feedback.emit('onPurchase', { kind: 'car', result });
+      if (state.menu.screen === 'shop') feedback.emit('onUiRefresh', { kind: 'shop' });
+      feedback.emit('onUiRefresh', { kind: 'hud' });
+      return result;
+    }
+    if (offerKey === 'repair:full') {
+      const result = repairCar(state.activeCar, state.deliveryState);
+      if (!result.repaired) return { bought: false, ...result };
+      feedback.emit('onPurchase', { kind: 'repair', result });
+      if (state.menu.screen === 'shop') feedback.emit('onUiRefresh', { kind: 'shop' });
+      feedback.emit('onUiRefresh', { kind: 'hud' });
+      return { bought: true, kind: 'repair', ...result };
+    }
+    const result = buyShopOffer(state.shopState, state.deliveryState, offerKey, {
+      seed: state.planet?.seed ?? state.shopState?.seed ?? 0,
+    });
+    if (!result.bought) return result;
+    if (result.kind === 'gun') {
+      resetGunBurst(state.gun);
+      feedback.emit('onEquippedGunChange', { gun: getEquippedGun(state.shopState) });
+    } else if (result.kind === 'gear' && result.id === 'armor') {
+      applyImmediatePerkEffects();
+    }
+    feedback.emit('onPurchase', { kind: result.kind, result });
+    if (state.menu.screen === 'shop') feedback.emit('onUiRefresh', { kind: 'shop' });
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+    return result;
+  }
+
+  function awardXpAndCheckLevelUp(amount) {
+    if (!state.progression || amount <= 0) return;
+    const passiveMods = getPassiveModifiers(state.metaState);
+    const scaledAmount = Math.max(1, Math.round(amount * passiveMods.xpMultiplier));
+    addXp(state.progression, scaledAmount);
+    if (state.progression.activeOffer && state.menu.screen === 'playing') {
+      state.menu = openLevelUp(state.menu);
+      feedback.emit('onUiRefresh', { kind: 'perk' });
+      notifyScreenChange();
+      feedback.emit('onLevelUp', { level: state.progression.level });
+    }
+  }
+
+  function selectPerk(perkId) {
+    if (!state.progression?.activeOffer) return false;
+    choosePerk(state.progression, perkId);
+    applyImmediatePerkEffects();
+    feedback.emit('onPurchase', { kind: 'perk', perkId });
+    if (state.progression.activeOffer) {
+      feedback.emit('onUiRefresh', { kind: 'perk' });
+    } else if (state.menu.screen === 'levelUp') {
+      state.menu = closeLevelUp(state.menu);
+      notifyScreenChange();
+    }
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+    return true;
+  }
+
+  function buyPassiveUpgradeAction(upgradeId) {
+    const res = buyPassiveUpgrade(state.metaState, upgradeId, storage);
+    if (res.bought) {
+      feedback.emit('onPurchase', { kind: 'passive', upgradeId, result: res });
+    }
+    if (state.menu.screen === 'spendStars') feedback.emit('onUiRefresh', { kind: 'spendStars' });
+    feedback.emit('onUiRefresh', { kind: 'hud' });
+    return res;
+  }
+
+  function resetAllProgress() {
+    confirmReset(state.resetConfirm, storage, () => {
+      clearCheckpoint(storage);
+      const freshMeta = createMetaState();
+      state.metaState.stars = freshMeta.stars;
+      state.metaState.upgrades = freshMeta.upgrades;
+      state.metaState.career = freshMeta.career;
+      if (state.deliveryState) state.deliveryState.stars = 0;
+      feedback.emit('onUiRefresh', { kind: 'spendStars' });
+      feedback.emit('onUiRefresh', { kind: 'hud' });
+    });
+    feedback.emit('onUiRefresh', { kind: 'resetConfirm' });
+  }
+
+  function handleKilledZombies(killedList, cause, passiveMods) {
+    for (let i = 0; i < killedList.length; i++) {
+      const z = killedList[i];
+      feedback.emit('onZombieKilled', {
+        zombie: z,
+        pos: z.pos,
+        cause,
+        batchIndex: i,
+        batchSize: killedList.length,
+      });
+      maybeDropCoin(state.progression, z, {
+        dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
+        valueMultiplier: passiveMods.coinValueMultiplier,
+      });
+      awardXpAndCheckLevelUp(xpForZombieKill(z.type));
+    }
+  }
+
+  /**
+   * Advance one fixed-timestep simulation tick.
+   * Returns `{ halted: true }` whenever a state transition leaves `playing`,
+   * signaling the outer rAF loop to execute `acc = 0; break;` immediately.
+   */
+  function stepSimulation(cmd, dt, { activeBackend, clearAction, clearJump }) {
+    if (state.menu.screen !== 'playing') return { halted: true };
+
+    const perkMods = getPerkModifiers(state.progression);
+    const gearMods = getGearModifiers(state.shopState);
+    const passiveMods = getPassiveModifiers(state.metaState);
+    const equippedGun = getEquippedGun(state.shopState);
+
+    if (state.driving) {
+      const prevCarPos = {
+        x: state.activeCar.pos.x,
+        y: state.activeCar.pos.y,
+        z: state.activeCar.pos.z,
+      };
+      const onRoad = isOnRoad(state.planet.layout, state.activeCar.pos, state.planet.radius);
+      const effectiveCarStats = applyCarSpeedPerk(
+        applyCarGear(state.activeCar.stats, gearMods),
+        perkMods,
+      );
+      stepCarOnSphere(
+        state.activeCar,
+        cmd.drive,
+        dt,
+        effectiveCarStats,
+        state.planet.radius,
+        state.planet.terrain,
+        { onRoad },
+      );
+      resolveCarYardCollision(state.activeCar, state.planet.layout.customers, state.planet.radius);
+      const obsCol = resolveCarObstacleCollision(
+        state.activeCar,
+        state.planet.layout,
+        state.planet.radius,
+      );
+      if (obsCol.collided) {
+        state.lastCarCollision = {
+          kind: obsCol.kind,
+          count: obsCol.count ?? 1,
+          passes: obsCol.passes ?? 1,
+          time: state.zombieSwarm?.runTime ?? 0,
+          vf: state.activeCar.vf,
+          vl: state.activeCar.vl,
+        };
+        feedback.emit('onCarCollision', {
+          kind: obsCol.kind,
+          speed: Math.hypot(state.activeCar.vf, state.activeCar.vl),
+          cancelledDrift: false,
+        });
+      }
+      const breakRes = resolveCarBreakableCollisions(state.activeCar, state.breakablesState, {
+        planetRadius: state.planet.radius,
+        progression: state.progression,
+        chunkPropStream: state.chunkPropStream,
+        extraProps: state.activeRoadBreakables,
+        dropChanceMultiplier: passiveMods.coinDropChanceMultiplier,
+        valueMultiplier: passiveMods.coinValueMultiplier,
+      });
+      if (breakRes.broken.length > 0) {
+        feedback.emit('onBreakableSmash', {
+          broken: breakRes.broken,
+          prop: breakRes.broken[0].prop,
+          tint: breakRes.broken[0].tint,
+        });
+      }
+      state.runDistanceDriven += greatCircleDistance(
+        prevCarPos,
+        state.activeCar.pos,
+        state.planet.radius,
+      );
+    } else {
+      stepPlayerOnSphere(state.player, cmd.walk, dt, state.viewForward, state.planet.radius, {
+        speedMultiplier: perkMods.onFootSpeedMultiplier,
+      });
+      resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
+      const jumpNow = cmd.jump;
+      clearJump();
+      stepVertical(state.player, dt, { jumpPressed: jumpNow });
+      if (state.player.justLaunched) feedback.emit('onJump', { pos: state.player.pos });
+      if (state.player.justLanded) feedback.emit('onLand', { pos: state.player.pos });
+    }
+
+    const body = state.driving ? state.activeCar : state.player;
+
+    stepGun(state.gun, dt);
+    const aim = resolveGunAimOnSphere(
+      cmd,
+      body,
+      body.pos,
+      state.liveTargets,
+      state.viewForward,
+      state.planet.radius,
+    );
+    if (!state.driving && aim.source !== 'heading') {
+      state.player.forward = localFrame(state.player.pos, aim.dir).forward;
+    }
+    const muzzlePos = state.driving
+      ? body.pos
+      : muzzleOriginOnSphere(state.player, state.planet.radius);
+    state.carGunYawOffset = state.driving ? aim.turretYawOffset : 0;
+    const fireOpts = {
+      ...perkMods,
+      cooldown: equippedGun.cooldown,
+      burstCount: equippedGun.burstCount,
+      burstInterval: equippedGun.burstInterval,
+      projectiles: equippedGun.projectiles,
+      spreadRad: equippedGun.spreadRad,
+      lateralOffset: equippedGun.lateralOffset,
+      jitterRad: equippedGun.jitterRad,
+      piercing: equippedGun.piercing,
+      extraPiercing: perkMods.piercing,
+      speed: equippedGun.speed,
+      range: equippedGun.range,
+      rangeMultiplier: equippedGun.rangeMultiplier,
+      damage: equippedGun.damage,
+      splashRadius: equippedGun.splashRadius,
+      splashDamage: equippedGun.splashDamage,
+      carVelocity: state.driving ? carVelocityOnSphere(state.activeCar) : null,
+      originPos: body.pos,
+      planetRadius: state.planet.radius,
+    };
+    const burstFired = stepGunBurstOnSphere(state.gun, muzzlePos, aim.dir, fireOpts);
+    const triggerFired = aim.fire ? tryFireVolleyOnSphere(state.gun, muzzlePos, aim.dir, fireOpts) : [];
+    const fired =
+      burstFired.length > 0 || triggerFired.length > 0 ? [...burstFired, ...triggerFired] : [];
+    if (fired.length > 0) {
+      state.shots.push(...fired);
+      feedback.emit('onShot', {
+        driving: state.driving,
+        gun: equippedGun,
+        origin: muzzlePos,
+        shots: fired,
+      });
+    }
+
+    stepProjectilesOnSphere(state.shots, dt, state.planet.radius);
+    if (state.shots.length > 0 && state.liveTargets.length > 0) {
+      const { hits, hitDetails, remaining, splashHits, explosions } = detectHitsOnSphere(
+        state.shots,
+        state.liveTargets,
+        undefined,
+        state.planet.radius,
+      );
+      if (hits.length > 0) {
+        state.shots.length = 0;
+        state.shots.push(...remaining);
+        const damageMult =
+          GUN_BASE_DAMAGE * perkMods.gunDamageMultiplier * passiveMods.gunDamageMultiplier;
+        const directEntries = hitDetails.map((hd) => ({
+          target: hd.target,
+          damage: (hd.damage ?? equippedGun.damage) * damageMult,
+        }));
+        const { killed } = applyGunHitsToZombies(
+          state.zombieSwarm,
+          directEntries,
+          equippedGun.damage * damageMult,
+        );
+        for (let i = 0; i < hits.length; i++) {
+          const hd = hitDetails[i];
+          feedback.emit('onZombieHit', {
+            zombie: hd?.target ?? null,
+            pos: hits[i].pos,
+            altitude: MUZZLE_HEIGHT,
+            damage: (hd?.damage ?? equippedGun.damage) * damageMult,
+            isSplash: false,
+          });
+        }
+        if (splashHits.length > 0) {
+          const splashEntries = splashHits.map((sh) => ({
+            target: sh.target,
+            damage: (sh.damage ?? equippedGun.splashDamage ?? equippedGun.damage) * damageMult,
+          }));
+          const splashRes = applyGunHitsToZombies(state.zombieSwarm, splashEntries);
+          killed.push(...splashRes.killed);
+          for (const sh of splashHits) {
+            feedback.emit('onZombieHit', {
+              zombie: sh.target,
+              pos: sh.target.pos,
+              altitude: MUZZLE_HEIGHT,
+              damage: (sh.damage ?? equippedGun.splashDamage ?? equippedGun.damage) * damageMult,
+              isSplash: true,
+            });
+          }
+        }
+        for (const exp of explosions) {
+          feedback.emit('onExplosion', { pos: exp.pos, radius: exp.radius });
+        }
+        handleKilledZombies(killed, 'gun', passiveMods);
+        if (state.menu.screen !== 'playing') return { halted: true };
+      }
+    }
+
+    let travelForward = state.activeCar.forward;
+    if (!state.driving) {
+      const camFrame = localFrame(state.player.pos, state.viewForward);
+      const walkLen = Math.hypot(cmd.walk.moveX, cmd.walk.moveZ);
+      if (walkLen > 0.05) {
+        travelForward = normalize({
+          x: camFrame.right.x * cmd.walk.moveX + camFrame.forward.x * cmd.walk.moveZ,
+          y: camFrame.right.y * cmd.walk.moveX + camFrame.forward.y * cmd.walk.moveZ,
+          z: camFrame.right.z * cmd.walk.moveX + camFrame.forward.z * cmd.walk.moveZ,
+        });
+      } else {
+        travelForward = camFrame.forward;
+      }
+    }
+    const zombieEvents = stepZombies(state.zombieSwarm, dt, {
+      driving: state.driving,
+      car: state.activeCar,
+      playerPos: state.player.pos,
+      travelForward,
+      horizonDist: getHorizonDist(),
+      customers: state.planet.layout?.customers,
+      layout: state.planet.layout,
+      radius: state.planet.radius,
+    });
+    for (const z of zombieEvents.rammed) {
+      feedback.emit('onZombieHit', {
+        zombie: z,
+        pos: z.pos,
+        altitude: 0.9,
+        damage: z.maxHealth ?? 0,
+        isSplash: false,
+      });
+    }
+    handleKilledZombies(zombieEvents.rammed, 'ram', passiveMods);
+    if (state.menu.screen !== 'playing') return { halted: true };
+
+    const coinPickup = collectCoins(state.progression, body.pos, state.planet.radius);
+    if (coinPickup.cashEarned > 0 && state.deliveryState) {
+      state.deliveryState.cash += coinPickup.cashEarned;
+      state.runCashEarned += coinPickup.cashEarned;
+      feedback.emit('onCoinPickup', { pos: body.pos, amount: coinPickup.cashEarned });
+    }
+
+    const carDamage = stepCarDamage(state.activeCar, state.player, state.zombieSwarm.zombies, dt, {
+      driving: state.driving,
+      radius: state.planet.radius,
+    });
+    if (carDamage.wrecked) {
+      state.driving = false;
+      resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
+      feedback.emit('onCarWreck', { car: state.activeCar, pos: state.activeCar.pos });
+    }
+
+    const prevHearts = state.player.hearts;
+    const heartEvent = stepPlayerHearts(state.player, state.zombieSwarm.zombies, dt, {
+      driving: state.driving,
+      radius: state.planet.radius,
+    });
+    if (heartEvent.hit) {
+      if (heartEvent.attackerType) state.lastHitByZombieType = heartEvent.attackerType;
+      feedback.emit('onHeartLoss', {
+        attackerType: heartEvent.attackerType,
+        heartsRemaining: state.player.hearts,
+        pos: state.player.pos,
+      });
+    } else if (state.player.hearts > prevHearts) {
+      feedback.emit('onHeartRefill', {
+        hearts: state.player.hearts,
+        maxHearts: state.player.maxHearts,
+      });
+    }
+    if (heartEvent.died) {
+      clearCheckpoint(storage);
+      state.menu = endRun(state.menu);
+      finalizeRunSummary(heartEvent.attackerType ?? state.lastHitByZombieType);
+      notifyScreenChange();
+      return { halted: true };
+    }
+
+    if (cmd.action) {
+      clearAction();
+      const nearbyFoundGun = findNearbyFoundGun(
+        state.foundGunsState,
+        { driving: state.driving, player: state.player, car: state.activeCar },
+        { planetRadius: state.planet.radius },
+      );
+      const nearEnterableCar = !state.driving
+        ? findNearestEnterableCar(state.player, state.cars, ENTER_RADIUS, state.planet.radius)
+        : null;
+      const decision = resolveFoundGunAction({
+        driving: state.driving,
+        nearbyFoundGun,
+        shopState: state.shopState,
+        nearEnterableCar: Boolean(nearEnterableCar),
+        lastDrivingSwapSpotId: state.lastDrivingSwapSpotId,
+        backend: activeBackend,
+      });
+      state.lastDrivingSwapSpotId = decision.nextLastDrivingSwapSpotId;
+      if (decision.action === 'swap' && nearbyFoundGun) {
+        const swapRes = swapFoundGun(state.foundGunsState, state.shopState, nearbyFoundGun.spot.id);
+        if (swapRes.swapped) {
+          resetGunBurst(state.gun);
+          if (state.driving) state.lastDrivingSwapSpotId = nearbyFoundGun.spot.id;
+          feedback.emit('onEquippedGunChange', { gun: getEquippedGun(state.shopState) });
+          feedback.emit('onFoundGunSwap', { spot: nearbyFoundGun.spot });
+          feedback.emit('onUiRefresh', { kind: 'hud' });
+        }
+      } else if (decision.action === 'exit') {
+        exitCarOnSphere(state.player, state.activeCar, state.planet.radius);
+        resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
+        state.driving = false;
+        state.lastDrivingSwapSpotId = null;
+      } else if (decision.action === 'enter' && nearEnterableCar) {
+        if (tryEnterCarOnSphere(state.player, nearEnterableCar, state.planet.radius)) {
+          state.activeCar = nearEnterableCar;
+          state.driving = true;
+          state.lastDrivingSwapSpotId = null;
+        }
+      }
+    }
+
+    const deliveryEvent = stepDelivery(
+      state.deliveryState,
+      {
+        driving: state.driving,
+        carPos: state.activeCar.pos,
+        playerPos: state.player.pos,
+        dt,
+        freshnessDecayMultiplier:
+          perkMods.freshnessDecayMultiplier *
+          gearMods.freshnessDecayMultiplier *
+          passiveMods.freshnessDecayMultiplier,
+        cashMultiplier: perkMods.cashMultiplier * passiveMods.deliveryPayMultiplier,
+      },
+      state.planet.layout,
+    );
+    if (deliveryEvent.event) {
+      const isPickup = deliveryEvent.event === 'pickup';
+      const anchorPos = isPickup ? state.activeCar.pos : state.player.pos;
+      feedback.emit('onDeliveryEvent', {
+        event: deliveryEvent.event,
+        payout: deliveryEvent.payout ?? null,
+        pos: anchorPos,
+      });
+      if (!isPickup && deliveryEvent.payout) {
+        if (deliveryEvent.payout.cash) state.runCashEarned += deliveryEvent.payout.cash;
+        if (deliveryEvent.payout.stars) earnStars(state.metaState, deliveryEvent.payout.stars, storage);
+        if (deliveryEvent.payout.xp) awardXpAndCheckLevelUp(deliveryEvent.payout.xp);
+      }
+      if (shouldSaveCheckpointForDeliveryEvent(deliveryEvent.event)) {
+        persistRunCheckpoint();
+      }
+    }
+    if (state.driving && state.menu.screen === 'playing') {
+      const stoppedShop = findStoppedShop(
+        state.activeCar,
+        state.planet.layout,
+        state.shopState,
+        state.planet.radius,
+      );
+      if (stoppedShop) {
+        openGunShop(stoppedShop);
+      }
+    }
+    if (state.menu.screen !== 'playing') return { halted: true };
+    return { halted: false };
+  }
+
+  return {
+    applyPlanet,
+    placeBodiesAtSpawns,
+    stepSimulation,
+    startFreshRun,
+    resumeSavedRun,
+    persistRunCheckpoint,
+    finalizeRunSummary,
+    openPauseMenu,
+    resumeFromPause,
+    openSettingsMenu,
+    closeSettingsMenu,
+    abandonCurrentRun,
+    openSpendStarsScreen,
+    closeSpendStarsScreen,
+    leaveToTitle,
+    applyImmediatePerkEffects,
+    getActiveShopOffers,
+    openGunShop,
+    closeGunShop,
+    purchaseShopOffer,
+    awardXpAndCheckLevelUp,
+    selectPerk,
+    buyPassiveUpgradeAction,
+    resetAllProgress,
+    notifyScreenChange,
+    onPlanetReset(fn) {
+      planetResetListeners.add(fn);
+      return () => planetResetListeners.delete(fn);
+    },
+    onScreenChange(fn) {
+      screenChangeListeners.add(fn);
+      return () => screenChangeListeners.delete(fn);
+    },
+  };
+}

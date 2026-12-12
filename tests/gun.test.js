@@ -9,7 +9,7 @@ import {
   COOLDOWN,
   RELOAD_TIME,
   PROJECTILE_SPEED,
-} from '../src/gun.js';
+} from '../src/game/gun.js';
 
 describe('gun state', () => {
   it('starts full and ready', () => {

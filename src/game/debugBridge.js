@@ -1,0 +1,375 @@
+// Debug handle (`window.__game` and `window.__gameDebug`) for automated browser
+// tests and manual inspection (ticket #114). Preserves 100% contract parity.
+import { countActiveBreakables } from './breakables.js';
+import { activeDeliveryTarget, deliveryHudText } from './delivery.js';
+import { findNearbyFoundGun, formatFoundGunPrompt } from './foundGuns.js';
+import { formatNearbyCarPrompt, getGarageOffers, getRepairCost } from './garage.js';
+import { getPassiveModifiers } from './metaProgression.js';
+import { isOnRoad } from './planetGenerator.js';
+import { formatLevelHud, getPerkModifiers, spawnCoin } from './progression.js';
+import { formatGunHud, getEquippedGun, getGearModifiers, getShopOffers } from './shop.js';
+import { greatCircleDistance } from './sphere.js';
+import { formatHealthHud } from './survival.js';
+import { sampleTerrainHeight } from './terrain.js';
+import { isInDropOffZone } from './yard.js';
+import { spawnZombie } from './zombies.js';
+
+export function installDebugBridge(
+  target,
+  {
+    state,
+    sim,
+    inputManager,
+    sceneRig,
+    terrainRenderer,
+    worldRenderer,
+    combatRenderer,
+    hud,
+    modals,
+  },
+) {
+  target.__game = {
+    player: state.player,
+    get car() {
+      return state.activeCar;
+    },
+    get cars() {
+      return state.cars;
+    },
+    get planet() {
+      return state.planet;
+    },
+    gun: state.gun,
+    shots: state.shots,
+    desktopState: inputManager.desktopState,
+    touchState: inputManager.touchState,
+    camera: sceneRig.camera,
+    get screen() {
+      return state.menu.screen;
+    },
+    get menu() {
+      return state.menu;
+    },
+    get driving() {
+      return state.driving;
+    },
+    get onRoad() {
+      return isOnRoad(
+        state.planet.layout,
+        (state.driving ? state.activeCar : state.player).pos,
+        state.planet.radius,
+      );
+    },
+    get activeBackend() {
+      return inputManager.getActiveBackend();
+    },
+    get controlsSetting() {
+      return inputManager.getControlsSetting();
+    },
+    setControlsSetting: inputManager.applyControlsSetting,
+    get targets() {
+      return state.liveTargets;
+    },
+    get zombies() {
+      return state.zombieSwarm.zombies;
+    },
+    get zombieCount() {
+      return state.zombieSwarm.zombies.length;
+    },
+    get zombiesKilled() {
+      return state.zombieSwarm.killedCount;
+    },
+    get runTime() {
+      return state.zombieSwarm.runTime;
+    },
+    get radarBlips() {
+      return hud.getLatestRadarBlips();
+    },
+    get zombieMeshCount() {
+      return combatRenderer.getZombieMeshCount();
+    },
+    get hearts() {
+      return state.player.hearts;
+    },
+    get maxHearts() {
+      return state.player.maxHearts;
+    },
+    get playerDead() {
+      return state.player.dead;
+    },
+    get carHealth() {
+      return state.activeCar.health;
+    },
+    get carMaxHealth() {
+      return state.activeCar.maxHealth;
+    },
+    get carWrecked() {
+      return state.activeCar.wrecked;
+    },
+    get wreckCount() {
+      return state.cars.filter((c) => c.wrecked).length;
+    },
+    get healthHud() {
+      return formatHealthHud({
+        driving: state.driving,
+        player: state.player,
+        car: state.activeCar,
+      });
+    },
+    spawnZombie: (type, pos, opts) => spawnZombie(state.zombieSwarm, type, pos, opts),
+    get carGunYawOffset() {
+      return state.carGunYawOffset;
+    },
+    get viewForward() {
+      return state.viewForward;
+    },
+    get horizonDistance() {
+      return sceneRig.getHorizonDistance();
+    },
+    get seed() {
+      return state.planet.seed;
+    },
+    get chunkCount() {
+      return terrainRenderer.getChunkCount();
+    },
+    get activeChunkIds() {
+      return terrainRenderer.getActiveChunkIds();
+    },
+    get townCount() {
+      return state.planet.layout.towns.length;
+    },
+    get roadCount() {
+      return state.planet.layout.roads.length;
+    },
+    get foundCarCount() {
+      return state.planet.layout.foundCars.length;
+    },
+    get customerCount() {
+      return state.planet.layout.customers.length;
+    },
+    get farmhouseCount() {
+      return state.planet.layout.farmhouses.length;
+    },
+    get streamedTownCount() {
+      return worldRenderer.getStreamedTownCount();
+    },
+    get streamedFarmhouseCount() {
+      return worldRenderer.getStreamedFarmhouseCount();
+    },
+    get streamedRoadCount() {
+      return worldRenderer.getStreamedRoadCount();
+    },
+    get inDropOffZone() {
+      if (state.driving) return false;
+      return state.planet.layout.customers.some((c) =>
+        isInDropOffZone(state.player.pos, c, state.planet.radius),
+      );
+    },
+    get delivery() {
+      return state.deliveryState?.current ?? null;
+    },
+    get carryingFood() {
+      return Boolean(state.deliveryState?.carryingFood);
+    },
+    get deliveriesCompleted() {
+      return state.deliveryState?.completedCount ?? 0;
+    },
+    get cash() {
+      return state.deliveryState?.cash ?? 0;
+    },
+    get stars() {
+      return state.metaState.stars;
+    },
+    get runStars() {
+      return state.deliveryState?.stars ?? 0;
+    },
+    get metaState() {
+      return state.metaState;
+    },
+    get passiveModifiers() {
+      return getPassiveModifiers(state.metaState);
+    },
+    get lastRunSummary() {
+      return state.lastRunSummary;
+    },
+    buyPassiveUpgrade: (upgradeId) => sim.buyPassiveUpgradeAction(upgradeId),
+    get xp() {
+      return state.progression?.totalXp ?? 0;
+    },
+    get driverLevel() {
+      return state.progression?.level ?? 1;
+    },
+    get driverXp() {
+      return state.progression?.xp ?? 0;
+    },
+    get driverXpToNext() {
+      return state.progression?.xpToNext ?? 100;
+    },
+    get perkOffer() {
+      return state.progression?.activeOffer ?? null;
+    },
+    get perks() {
+      return state.progression ? { ...state.progression.perks } : {};
+    },
+    get perkModifiers() {
+      return getPerkModifiers(state.progression);
+    },
+    get levelHud() {
+      return formatLevelHud(state.progression);
+    },
+    get gunHud() {
+      return formatGunHud(state.shopState);
+    },
+    get equippedGun() {
+      return getEquippedGun(state.shopState);
+    },
+    get gear() {
+      return state.shopState ? { ...state.shopState.gear } : {};
+    },
+    get gearModifiers() {
+      return getGearModifiers(state.shopState);
+    },
+    get shopOffers() {
+      return getShopOffers(state.shopState, state.deliveryState?.cash ?? 0, {
+        seed: state.planet?.seed ?? state.shopState?.seed ?? 0,
+      });
+    },
+    get garageOffers() {
+      return getGarageOffers(state.activeCar, state.deliveryState?.cash ?? 0);
+    },
+    get repairCost() {
+      return getRepairCost(state.activeCar);
+    },
+    get nearbyCarPrompt() {
+      return formatNearbyCarPrompt(state.player, state.cars, {
+        planetRadius: state.planet.radius,
+      });
+    },
+    get foundGuns() {
+      return state.foundGunsState;
+    },
+    get nearbyFoundGunPrompt() {
+      const nearby = findNearbyFoundGun(
+        state.foundGunsState,
+        { driving: state.driving, player: state.player, car: state.activeCar },
+        { planetRadius: state.planet.radius },
+      );
+      return formatFoundGunPrompt(nearby, state.shopState, {
+        backend: inputManager.getActiveBackend(),
+      });
+    },
+    buyShopOffer: (offerKey) => sim.purchaseShopOffer(offerKey),
+    openShop: (shop = { key: 'debug:gun-shop', kind: 'gun-shop' }) => sim.openGunShop(shop),
+    closeShop: () => sim.closeGunShop(),
+    addCash: (amount) => {
+      if (!state.deliveryState) return 0;
+      state.deliveryState.cash = Math.max(0, (state.deliveryState.cash ?? 0) + amount);
+      if (state.menu.screen === 'shop') modals.renderShopModal();
+      hud.updateHud(state);
+      return state.deliveryState.cash;
+    },
+    get coins() {
+      return state.progression?.coins ?? [];
+    },
+    get coinCount() {
+      return state.progression?.coins?.length ?? 0;
+    },
+    get coinsCollected() {
+      return state.progression?.coinsCollected ?? 0;
+    },
+    addXp: (amount) => sim.awardXpAndCheckLevelUp(amount),
+    choosePerk: (perkId) => sim.selectPerk(perkId),
+    spawnCoin: (pos, value = 2) => {
+      if (!state.progression) return null;
+      const coin = spawnCoin(state.progression, pos, value);
+      combatRenderer.updateCoinMesh(state);
+      return coin;
+    },
+    get freshness() {
+      return state.deliveryState?.current?.freshness ?? 1;
+    },
+    get lastPayout() {
+      return state.deliveryState?.lastPayout ?? null;
+    },
+    get deliveryTarget() {
+      return activeDeliveryTarget(state.deliveryState?.current ?? null);
+    },
+    get deliveryHudText() {
+      return deliveryHudText(state.deliveryState?.current ?? null);
+    },
+    get compass() {
+      return hud.getLatestCompass();
+    },
+    get beaconVisible() {
+      return worldRenderer.isBeaconVisible();
+    },
+    get hqRestaurant() {
+      return state.planet.layout?.towns?.[0]?.restaurant ?? null;
+    },
+    get breakableProps() {
+      return [
+        ...(state.planet.layout?.breakableProps ?? []),
+        ...state.activeChunkBreakables,
+        ...state.activeRoadBreakables,
+      ];
+    },
+    get breakableCount() {
+      return countActiveBreakables(state.breakablesState, [
+        ...state.activeChunkBreakables,
+        ...state.activeRoadBreakables,
+      ]);
+    },
+    get brokenBreakableCount() {
+      return state.breakablesState?.brokenCount ?? 0;
+    },
+    get chunkPropStream() {
+      return state.chunkPropStream;
+    },
+    get instancedPropMeshes() {
+      return worldRenderer.getInstancedPropMeshes();
+    },
+    sampleHeight: (pos) => sampleTerrainHeight(state.planet.terrain, pos),
+    get distFromStart() {
+      return greatCircleDistance(
+        state.planet.startPos,
+        state.driving ? state.activeCar.pos : state.player.pos,
+        state.planet.radius,
+      );
+    },
+    get drawCalls() {
+      return sceneRig.getDrawCalls();
+    },
+    scene: sceneRig.scene,
+  };
+
+  target.__gameDebug = {
+    get held() {
+      return inputManager.getDesktopHandle().getHeldKeys();
+    },
+    get desktopState() {
+      return {
+        throttle: inputManager.desktopState.throttle,
+        steerTarget: inputManager.desktopState.steerTarget,
+        steer: inputManager.desktopState.steer,
+        handbrake: inputManager.desktopState.handbrake,
+        action: inputManager.desktopState.action,
+      };
+    },
+    get activeBackend() {
+      return inputManager.getActiveBackend();
+    },
+    get menu() {
+      return { screen: state.menu.screen };
+    },
+    get car() {
+      return {
+        vf: state.activeCar?.vf ?? 0,
+        vl: state.activeCar?.vl ?? 0,
+        speed: Math.hypot(state.activeCar?.vf ?? 0, state.activeCar?.vl ?? 0),
+      };
+    },
+    get lastCollision() {
+      return state.lastCarCollision ? { ...state.lastCarCollision } : null;
+    },
+  };
+}

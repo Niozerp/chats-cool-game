@@ -7,7 +7,7 @@ import {
   greatCircleDistance,
   localFrame,
   tangentDirection,
-} from './sphere.js';
+} from '../game/sphere.js';
 
 /** Height of the target Beacon light column above local ground, in meters. */
 export const BEACON_HEIGHT = 200;

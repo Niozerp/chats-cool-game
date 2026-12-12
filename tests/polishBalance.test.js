@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
-import { createSoundEngine } from '../src/audio.js';
-import { createParticleSystem } from '../src/effects.js';
-import { ZOMBIE_CAP, spawnRateForTime, healthScaleForTime } from '../src/zombies.js';
+import { createSoundEngine } from '../src/audio/audio.js';
+import { createParticleSystem } from '../src/render/effects.js';
+import { ZOMBIE_CAP, spawnRateForTime, healthScaleForTime } from '../src/game/zombies.js';
 
 function makeFakeAudioContext() {
   const oscCalls = [];

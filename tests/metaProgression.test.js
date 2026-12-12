@@ -13,11 +13,11 @@ import {
   formatCareerLine,
   buildRunSummary,
   formatCauseOfDeath,
-} from '../src/metaProgression.js';
-import { createMenuState, endRun, openSpendStars, closeSpendStars, driveAgain } from '../src/menus.js';
-import { createProgressionState, addXp, maybeDropCoin } from '../src/progression.js';
-import { stepPlayerHearts } from '../src/survival.js';
-import { createPlayerOnSphere } from '../src/player.js';
+} from '../src/game/metaProgression.js';
+import { createMenuState, endRun, openSpendStars, closeSpendStars, driveAgain } from '../src/ui/menus.js';
+import { createProgressionState, addXp, maybeDropCoin } from '../src/game/progression.js';
+import { stepPlayerHearts } from '../src/game/survival.js';
+import { createPlayerOnSphere } from '../src/game/player.js';
 
 describe('Passive Upgrades catalog and purchasing', () => {
   it('defines 8 Passive Upgrades with 5 ranks each at 5, 10, 15, 20, and 25 Stars', () => {

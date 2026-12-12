@@ -13,7 +13,7 @@ import {
   applyCarGear,
   GEAR_MAX_TIER,
   getGearModifiers,
-} from '../src/shop.js';
+} from '../src/game/shop.js';
 import {
   createGunState,
   stepGun,
@@ -22,21 +22,21 @@ import {
   stepGunBurstOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
-} from '../src/gun.js';
+} from '../src/game/gun.js';
 import {
   CHECKPOINT_STORAGE_KEY,
   createCheckpointSnapshot,
   saveCheckpoint,
   loadCheckpoint,
-} from '../src/checkpoint.js';
-import { PLANET_RADIUS, greatCircleDistance, moveOnSphere } from '../src/sphere.js';
-import { CAR_VARIANTS } from '../src/carModel.js';
+} from '../src/game/checkpoint.js';
+import { PLANET_RADIUS, greatCircleDistance, moveOnSphere } from '../src/game/sphere.js';
+import { CAR_VARIANTS } from '../src/game/carModel.js';
 import {
   applyCarSpeedPerk,
   createProgressionState,
   PERK_MAX_LEVEL,
   getPerkModifiers,
-} from '../src/progression.js';
+} from '../src/game/progression.js';
 
 const NORTH = { x: 0, y: 1, z: 0 };
 const FORWARD = { x: 0, y: 0, z: 1 };

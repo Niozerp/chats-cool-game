@@ -14,9 +14,9 @@ import {
   CHUNKS_PER_FACE,
   CHUNK_LOAD_RADIUS,
   CHUNK_DROP_RADIUS,
-} from '../src/terrain.js';
-import { sampleBiome, sampleBiomeGroundColor } from '../src/biomes.js';
-import { PLANET_RADIUS, localFrame, moveOnSphere, greatCircleDistance, horizonDistance } from '../src/sphere.js';
+} from '../src/game/terrain.js';
+import { sampleBiome, sampleBiomeGroundColor } from '../src/game/biomes.js';
+import { PLANET_RADIUS, localFrame, moveOnSphere, greatCircleDistance, horizonDistance } from '../src/game/sphere.js';
 
 function sampleSpherePoints(count) {
   // Golden-angle Fibonacci spiral for uniform deterministic coverage of the sphere.

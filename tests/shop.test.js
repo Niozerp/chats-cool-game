@@ -14,17 +14,17 @@ import {
   buyShopOffer,
   findStoppedShop,
   formatGunHud,
-} from '../src/shop.js';
+} from '../src/game/shop.js';
 import {
   createGunState,
   stepGun,
   tryFireVolleyOnSphere,
   detectHitsOnSphere,
-} from '../src/gun.js';
-import { BASE_CAR_STATS } from '../src/carModel.js';
-import { applyCarHealthPerk } from '../src/progression.js';
-import { stepDelivery } from '../src/delivery.js';
-import { PLANET_RADIUS, advanceOnSphere } from '../src/sphere.js';
+} from '../src/game/gun.js';
+import { BASE_CAR_STATS } from '../src/game/carModel.js';
+import { applyCarHealthPerk } from '../src/game/progression.js';
+import { stepDelivery } from '../src/game/delivery.js';
+import { PLANET_RADIUS, advanceOnSphere } from '../src/game/sphere.js';
 
 describe('Guns (tickets #52, #81)', () => {
   it('defines the 10-Gun catalog including Dart, Repeater, Scatter, and Heavy Piercer with Kenney blaster assets', () => {

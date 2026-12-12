@@ -9,14 +9,14 @@ import {
   repairCar,
   FOUND_CAR_PROMPT_RADIUS,
   formatNearbyCarPrompt,
-} from '../src/garage.js';
+} from '../src/game/garage.js';
 import {
   BASE_CAR_STATS,
   CAR_VARIANTS,
   createCarOnSphere,
   createFoundCarOnSphere,
   stepCarOnSphere,
-} from '../src/carModel.js';
+} from '../src/game/carModel.js';
 import {
   createShopState,
   buyShopOffer,
@@ -24,8 +24,8 @@ import {
   getGearModifiers,
   applyCarGear,
   findStoppedShop,
-} from '../src/shop.js';
-import { createPlanet } from '../src/planet.js';
+} from '../src/game/shop.js';
+import { createPlanet } from '../src/game/planet.js';
 
 describe('Garage stock and Car handling (ticket #53)', () => {
   it('lists fast, heavy, and drifty Cars at 800, 1500, and 3000 Cash using glossary health wording', () => {

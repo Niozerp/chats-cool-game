@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computePixelRatio, MAX_PIXEL_RATIO } from '../src/mobile.js';
+import { computePixelRatio, MAX_PIXEL_RATIO } from '../src/render/mobile.js';
 
 describe('computePixelRatio', () => {
   it('caps device pixel ratio at MAX_PIXEL_RATIO', () => {

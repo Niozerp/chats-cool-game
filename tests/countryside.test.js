@@ -8,13 +8,13 @@ import {
   ROAD_WIDTH,
   distanceToRoadSegment,
   generatePlanetLayout,
-} from '../src/planetGenerator.js';
-import { createAssetIndex } from '../src/assetIndex.js';
-import { createTerrain } from '../src/terrain.js';
-import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/sphere.js';
-import { createCarOnSphere } from '../src/carModel.js';
-import { resolveCarObstacleCollision, CAR_OBSTACLE_BODY_RADIUS } from '../src/survival.js';
-import { createZombieSwarm, spawnZombie, stepZombies, ZOMBIE_BODY_RADIUS } from '../src/zombies.js';
+} from '../src/game/planetGenerator.js';
+import { createAssetIndex } from '../src/assets/assetIndex.js';
+import { createTerrain } from '../src/game/terrain.js';
+import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/game/sphere.js';
+import { createCarOnSphere } from '../src/game/carModel.js';
+import { resolveCarObstacleCollision, CAR_OBSTACLE_BODY_RADIUS } from '../src/game/survival.js';
+import { createZombieSwarm, spawnZombie, stepZombies, ZOMBIE_BODY_RADIUS } from '../src/game/zombies.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));

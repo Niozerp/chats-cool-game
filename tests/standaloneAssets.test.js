@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectUsedAssetNames } from '../scripts/standaloneAssets.mjs';
-import { BIOME_ASSETS, DRESSING_ASSETS } from '../src/biomeAssets.js';
-import { BREAKABLE_PROP_ASSETS } from '../src/breakables.js';
-import { CAR_MODELS } from '../src/carModels.js';
-import { FOUND_GUN_PEDESTAL_ASSET } from '../src/foundGuns.js';
-import { COUNTRYSIDE_PROP_ASSETS, TOWN_BUILDING_ASSETS } from '../src/planetGenerator.js';
-import { GUN_CATALOG } from '../src/shop.js';
+import { BIOME_ASSETS, DRESSING_ASSETS } from '../src/assets/biomeAssets.js';
+import { BREAKABLE_PROP_ASSETS } from '../src/game/breakables.js';
+import { CAR_MODELS } from '../src/assets/carModels.js';
+import { FOUND_GUN_PEDESTAL_ASSET } from '../src/game/foundGuns.js';
+import { COUNTRYSIDE_PROP_ASSETS, TOWN_BUILDING_ASSETS } from '../src/game/planetGenerator.js';
+import { GUN_CATALOG } from '../src/game/shop.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const MANIFEST = JSON.parse(

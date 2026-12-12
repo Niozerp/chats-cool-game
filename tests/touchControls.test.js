@@ -4,8 +4,8 @@ import {
   touchBackend,
   handbrakeButtonBackend,
   touchToCommands,
-} from '../src/touchControls.js';
-import { createCarState, stepCar } from '../src/carModel.js';
+} from '../src/input/touchControls.js';
+import { createCarState, stepCar } from '../src/game/carModel.js';
 import { fakeWindow } from './helpers.js';
 
 function fakeStick() {

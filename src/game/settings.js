@@ -2,7 +2,7 @@
 // shake state, and confirmed Reset progress (ticket #56). Pure - no three.js
 // and no DOM.
 
-import { loadControlsSetting, saveControlsSetting } from './input.js';
+import { loadControlsSetting, saveControlsSetting } from '../input/input.js';
 import { META_STORAGE_KEY } from './metaProgression.js';
 import { CHECKPOINT_STORAGE_KEY } from './checkpoint.js';
 

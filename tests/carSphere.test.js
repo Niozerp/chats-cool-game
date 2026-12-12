@@ -13,8 +13,8 @@ import {
   MAX_REVERSE,
   ENTER_RADIUS,
   OFF_ROAD_SPEED_FACTOR,
-} from '../src/carModel.js';
-import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/player.js';
+} from '../src/game/carModel.js';
+import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/game/player.js';
 import {
   PLANET_RADIUS,
   PLANET_CIRCUMFERENCE,
@@ -23,7 +23,7 @@ import {
   rotateInTangentPlane,
   localFrame,
   normalize,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 
 const DT = 1 / 60;
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;

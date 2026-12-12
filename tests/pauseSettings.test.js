@@ -7,7 +7,7 @@ import {
   abandonRun,
   openSettings,
   closeSettings,
-} from '../src/menus.js';
+} from '../src/ui/menus.js';
 import {
   SOUND_SETTING_KEY,
   CAMERA_SHAKE_SETTING_KEY,
@@ -23,11 +23,11 @@ import {
   cancelReset,
   confirmReset,
   resetProgress,
-} from '../src/settings.js';
-import { CONTROLS_SETTING_KEY } from '../src/input.js';
-import { META_STORAGE_KEY } from '../src/metaProgression.js';
-import { CHECKPOINT_STORAGE_KEY } from '../src/checkpoint.js';
-import { createSoundEngine } from '../src/audio.js';
+} from '../src/game/settings.js';
+import { CONTROLS_SETTING_KEY } from '../src/input/input.js';
+import { META_STORAGE_KEY } from '../src/game/metaProgression.js';
+import { CHECKPOINT_STORAGE_KEY } from '../src/game/checkpoint.js';
+import { createSoundEngine } from '../src/audio/audio.js';
 
 describe('Pause and Settings menu transitions (ticket #56)', () => {
   it('pauses from playing and resumes back to playing', () => {

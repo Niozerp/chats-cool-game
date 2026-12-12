@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { reticleWorldPoint, rayTargetHit, RETICLE_DISTANCE } from '../src/reticle.js';
-import { HIT_RADIUS } from '../src/gun.js';
+import { reticleWorldPoint, rayTargetHit, RETICLE_DISTANCE } from '../src/ui/reticle.js';
+import { HIT_RADIUS } from '../src/game/gun.js';
 
 describe('reticleWorldPoint', () => {
   it('projects RETICLE_DISTANCE meters along the yaw', () => {

@@ -2,7 +2,7 @@
 // daytime toy-box ground palettes (spec #86, ticket #88).
 // Pure, zero three.js or DOM dependencies.
 
-import { BIOME_IDS } from './biomeAssets.js';
+import { BIOME_IDS } from '../assets/biomeAssets.js';
 import { PLANET_RADIUS, localFrame, normalize } from './sphere.js';
 import { mulberry32 } from './terrain.js';
 
