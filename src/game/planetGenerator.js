@@ -25,8 +25,9 @@ import {
   BREAKABLE_PROP_SPECS,
 } from './breakables.js';
 import { GUN_CATALOG, DEFAULT_GUN_ID } from './shop.js';
+import { BIOME_IDS } from '../assets/biomeAssets.js';
 import { FOUND_GUN_PEDESTAL_ASSET } from './foundGuns.js';
-import { sampleBiome } from './biomes.js';
+import { getBiomeIdentity, sampleBiome } from './biomes.js';
 
 export const TOWN_COUNT = 10;
 export const TOWN_MIN_SPACING = 1100; // meters great-circle
@@ -48,6 +49,40 @@ export const ROAD_SHOULDER_MIN_SPACING = 14; // meters minimum spacing along int
 export const ROAD_SHOULDER_MAX_SPACING = 24; // meters maximum spacing along inter-Town Road shoulders
 export const RESTAURANT_PICKUP_OFFSET = 10; // meters in front of Restaurant entrance
 export const RESTAURANT_PICKUP_RADIUS = 7.5; // meters drive-through pickup zone radius
+export const STORY2_DECK_HEIGHT = 5.6; // meters above ground (lookdev Story 2 expressway)
+export const STORY2_DECK_WIDTH = 6.4; // meters expressway deck width
+export const STORY2_DECK_LENGTH = 52.0; // meters expressway span length
+export const STORY3_ROOFTOP_HEIGHT = 8.6; // meters Story 3 building-d rooftop pad
+
+export const SHOP_FRONT_SPECS = Object.freeze({
+  'gun-shop': Object.freeze({
+    style: 'gun-shop',
+    label: 'BLASTER ARMORY',
+    accentColor: 0xff6b4a,
+    trimColor: 0xffb703,
+    signAsset: 'blaster-e',
+    signHeight: 1.1,
+    facadeAsset: 'billboardLow',
+  }),
+  garage: Object.freeze({
+    style: 'garage',
+    label: 'ORBIT GARAGE',
+    accentColor: 0x38bdf8,
+    trimColor: 0xfef08a,
+    signAsset: 'flagCheckers',
+    signHeight: 3.0,
+    facadeAsset: 'gate-finish',
+  }),
+  mechanic: Object.freeze({
+    style: 'mechanic',
+    label: 'PIT MECHANIC',
+    accentColor: 0x3ddc84,
+    trimColor: 0xffd23f,
+    signAsset: 'bannerTowerGreen',
+    signHeight: 3.2,
+    facadeAsset: 'item-cone',
+  }),
+});
 
 // Curated Kenney assets (all verified in asset-index.json).
 export const TOWN_BUILDING_ASSETS = {
@@ -143,6 +178,8 @@ const BREAKABLES_SEED_SALT = 0x7c29f15b;
 const FOUND_GUN_SEED_SALT = 0x3a91e5c7;
 const ROAD_SHOULDER_SEED_SALT = 0x91e4c2a3;
 const TOWN_DRESSING_SEED_SALT = 0x5c81a4f7;
+const VERTICAL_LANDMARK_SEED_SALT = 0x4e7b1c93;
+const BIOME_LANDMARK_SEED_SALT = 0x8d3a6f21;
 const COUNTRYSIDE_ROAD_MARGIN = 3.5; // meters beyond ROAD_WIDTH/2 + prop.radius
 const COUNTRYSIDE_TOWN_MARGIN = 14; // meters beyond town.padRadius + prop.radius
 const COUNTRYSIDE_FARM_MARGIN = 14; // meters beyond farm.padRadius + prop.radius
@@ -243,10 +280,28 @@ function minDistToRoads(pos, roads, radius) {
   return best;
 }
 
-function buildTown(index, center, incidentRoads, terrain, rand, radius) {
+function sampleYardCenterBiome(seed, gatePos, gateForward, gateToDoor, radius) {
+  const halfDepth = (gateToDoor + 1.5) * 0.5;
+  const gFrame = localFrame(gatePos, gateForward);
+  const moved = advanceOnSphere(
+    gFrame.up,
+    {
+      x: -gFrame.forward.x * halfDepth,
+      y: -gFrame.forward.y * halfDepth,
+      z: -gFrame.forward.z * halfDepth,
+    },
+    [gFrame.forward],
+    radius,
+  );
+  return sampleBiome(seed, moved.pos).primary;
+}
+
+function buildTown(index, center, incidentRoads, terrain, rand, radius, seed = 0) {
   const baseFrame = localFrame(center);
   const baseYaw = index === 0 ? 0 : rand() * Math.PI * 2;
   const padHeight = sampleTerrainHeight(terrain, center);
+  const biome = sampleBiome(seed, center).primary;
+  const biomeIdentity = getBiomeIdentity(biome);
 
   // Pick a yaw (starting at baseYaw) whose 4 central landmarks stay clear of
   // every incoming inter-Town Road.
@@ -357,17 +412,30 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
   const restaurant = {
     id: `restaurant-${townId}`,
     townId,
+    biome,
     kind: 'restaurant',
     asset: TOWN_BUILDING_ASSETS.restaurant,
     isHQ: index === 0,
     ...restaurantPose,
     pickupPos,
     pickupRadius: RESTAURANT_PICKUP_RADIUS,
+    rooftopSign: {
+      asset: index === 0 ? 'pizza' : biomeIdentity.restaurantSignAsset,
+      targetMaxDim: 3.4,
+      heightOffset: 10.2,
+      spinSpeed: 0.75,
+      tiltX: 0.32,
+      isHQ: index === 0,
+    },
+    marquee: {
+      text: index === 0 ? 'ORBIT EATS HQ' : biomeIdentity.restaurantMarquee,
+      isHQ: index === 0,
+    },
   };
   const shops = [
-    { kind: 'gun-shop', asset: TOWN_BUILDING_ASSETS.gunShop, ...gunShopPose },
-    { kind: 'garage', asset: TOWN_BUILDING_ASSETS.garage, ...garagePose },
-    { kind: 'mechanic', asset: TOWN_BUILDING_ASSETS.mechanic, ...mechanicPose },
+    { kind: 'gun-shop', asset: TOWN_BUILDING_ASSETS.gunShop, shopFront: SHOP_FRONT_SPECS['gun-shop'], ...gunShopPose },
+    { kind: 'garage', asset: TOWN_BUILDING_ASSETS.garage, shopFront: SHOP_FRONT_SPECS.garage, ...garagePose },
+    { kind: 'mechanic', asset: TOWN_BUILDING_ASSETS.mechanic, shopFront: SHOP_FRONT_SPECS.mechanic, ...mechanicPose },
   ];
   const landmarks = [restaurant, ...shops];
 
@@ -406,10 +474,12 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
     const gateToDoor = 11.5 + Math.floor(rand() * 5) * 0.5; // 11.5 - 13.5 m (strictly inside 10-20 m)
     const houseAsset = TOWN_BUILDING_ASSETS.houses[Math.floor(rand() * TOWN_BUILDING_ASSETS.houses.length)];
     const customerAsset = TOWN_BUILDING_ASSETS.customers[Math.floor(rand() * TOWN_BUILDING_ASSETS.customers.length)];
+    const yardBiome = sampleYardCenterBiome(seed, gatePose.pos, gatePose.forward, gateToDoor, radius);
     const yard = createYardSpec({
       id: `customer-${townId}-${customers.length}`,
       location: 'town',
       townId,
+      biome: yardBiome,
       gatePos: gatePose.pos,
       gateForward: gatePose.forward,
       gateToDoor,
@@ -497,6 +567,7 @@ function buildTown(index, center, incidentRoads, terrain, rand, radius) {
     id: townId,
     index,
     isHQ: index === 0,
+    biome,
     center,
     forward: frame.forward,
     padRadius: TOWN_PAD_RADIUS,
@@ -693,10 +764,10 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS, opts
   const roads = buildRoadGraph(centers, rand, radius);
   const towns = centers.map((c, idx) => {
     const incident = roads.filter((r) => r.from === idx || r.to === idx);
-    return buildTown(idx, c, incident, terrain, rand, radius);
+    return buildTown(idx, c, incident, terrain, rand, radius, normalizedSeed);
   });
   const foundCars = buildFoundCars(towns, roads, rand, radius, opts);
-  const farmhouses = buildFarmhouses(towns, roads, foundCars, terrain, rand, radius);
+  const farmhouses = buildFarmhouses(towns, roads, foundCars, terrain, rand, radius, normalizedSeed);
   const customers = [...towns.flatMap((t) => t.customers), ...farmhouses];
   const pads = [
     ...towns.map((t) => ({
@@ -789,6 +860,60 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS, opts
     radius,
   );
 
+  // Multi-story procedural vertical landmarks (Story 2 expressways + merge ramps + Story 3 rooftop pads)
+  // and signature Biome landmarks across all 5 Biomes (ticket #118).
+  const verticalRand = mulberry32((normalizedSeed ^ VERTICAL_LANDMARK_SEED_SALT) >>> 0);
+  const verticalLandmarks = buildVerticalLandmarks(
+    normalizedSeed,
+    towns,
+    roads,
+    farmhouses,
+    customers,
+    foundCars,
+    foundGuns,
+    hqStart,
+    countrysideLandmarks,
+    breakableProps,
+    roadShoulderProps,
+    terrain,
+    verticalRand,
+    radius,
+  );
+  for (const vl of verticalLandmarks) {
+    pads.push({
+      center: vl.center,
+      radius: vl.padRadius,
+      blendRadius: vl.blendRadius,
+      height: vl.padHeight,
+    });
+    for (const p of vl.props) {
+      if (p.solid && (p.yOffset ?? 0) < 1.0) solidProps.push(p);
+    }
+  }
+
+  const biomeLandmarkRand = mulberry32((normalizedSeed ^ BIOME_LANDMARK_SEED_SALT) >>> 0);
+  const biomeLandmarks = buildBiomeLandmarks(
+    normalizedSeed,
+    towns,
+    roads,
+    farmhouses,
+    customers,
+    foundCars,
+    foundGuns,
+    hqStart,
+    countrysideLandmarks,
+    breakableProps,
+    roadShoulderProps,
+    verticalLandmarks,
+    biomeLandmarkRand,
+    radius,
+  );
+  for (const bl of biomeLandmarks) {
+    for (const p of bl.props) {
+      if (p.solid && (p.yOffset ?? 0) < 1.0) solidProps.push(p);
+    }
+  }
+
   return {
     seed: normalizedSeed,
     radius,
@@ -802,6 +927,8 @@ export function generatePlanetLayout(seed, terrain, radius = PLANET_RADIUS, opts
     foundGuns,
     countrysideClusters,
     countrysideLandmarks,
+    verticalLandmarks,
+    biomeLandmarks,
     solidProps,
     breakableProps,
     roadShoulderProps,
@@ -1943,7 +2070,7 @@ function buildBreakableProps(clusters, towns, roads, farmhouses, foundCars, rand
  * Yard whose gate opens directly onto the Road, a flat terrain pad, and a few
  * countryside trees (ticket #46).
  */
-function buildFarmhouses(towns, roads, foundCars, terrain, rand, radius) {
+function buildFarmhouses(towns, roads, foundCars, terrain, rand, radius, seed = 0) {
   const farmhouses = [];
   let nextId = 0;
   const gateOffset = ROAD_WIDTH * 0.5 + 1.5; // 7.5 m from Road centerline
@@ -1986,10 +2113,12 @@ function buildFarmhouses(towns, roads, foundCars, terrain, rand, radius) {
       const gateToDoor = 12 + Math.floor(rand() * 7); // 12 - 18 m (strictly inside 10-20 m)
       const houseAsset = TOWN_BUILDING_ASSETS.farmhouses[Math.floor(rand() * TOWN_BUILDING_ASSETS.farmhouses.length)];
       const customerAsset = TOWN_BUILDING_ASSETS.customers[Math.floor(rand() * TOWN_BUILDING_ASSETS.customers.length)];
+      const farmBiome = sampleYardCenterBiome(seed, gateMoved.pos, gateMoved.vectors[0], gateToDoor, radius);
       const yard = createYardSpec({
         id: `customer-farmhouse-${nextId}`,
         location: 'farmhouse',
         roadId: road.id,
+        biome: farmBiome,
         gatePos: gateMoved.pos,
         gateForward: gateMoved.vectors[0],
         gateToDoor,
@@ -2313,4 +2442,588 @@ export function buildTownStreetsData(terrain, town, opts = {}) {
     ewRibbon,
     { positions: plazaPositions, normals: plazaNormals, uvs: plazaUvs, indices: plazaIndices },
   ]);
+}
+
+function isExternalLandmarkPointClear(
+  pos,
+  propRadius,
+  towns,
+  roads,
+  farmhouses,
+  customers,
+  foundCars,
+  foundGuns,
+  hqStart,
+  countrysideLandmarks,
+  breakableProps,
+  roadShoulderProps,
+  placedLandmarks,
+  radius,
+) {
+  if (minDistToRoads(pos, roads, radius) < ROAD_WIDTH * 0.5 + propRadius + 3.5) {
+    return false;
+  }
+  if (hqStart && withinChordDistance(pos, hqStart.pos, propRadius + 14, radius)) {
+    return false;
+  }
+  for (let i = 0; i < towns.length; i++) {
+    const t = towns[i];
+    if (withinChordDistance(pos, t.center, t.padRadius + propRadius + 12, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < farmhouses.length; i++) {
+    const fh = farmhouses[i];
+    if (withinChordDistance(pos, fh.center, fh.padRadius + propRadius + 14, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < customers.length; i++) {
+    const cy = customers[i];
+    if (withinChordDistance(pos, cy.center, 45, radius) && overlapsYardFootprint(cy, pos, propRadius + 2.5, radius)) {
+      return false;
+    }
+    if (cy.gatePos && withinChordDistance(pos, cy.gatePos, propRadius + 13.0, radius)) {
+      return false;
+    }
+    if (cy.roadApproachPos && withinChordDistance(pos, cy.roadApproachPos, propRadius + 8.5, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundCars.length; i++) {
+    if (withinChordDistance(pos, foundCars[i].pos, propRadius + 9.0, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < foundGuns.length; i++) {
+    if (withinChordDistance(pos, foundGuns[i].pos, propRadius + 7.5, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < (countrysideLandmarks ?? []).length; i++) {
+    const lm = countrysideLandmarks[i];
+    if (!withinChordDistance(pos, lm.center, (lm.radius ?? 10) + propRadius + 12, radius)) continue;
+    for (const lp of lm.props ?? []) {
+      if (withinChordDistance(pos, lp.pos, propRadius + (lp.radius ?? 1.5) + 4.5, radius)) {
+        return false;
+      }
+    }
+  }
+  for (let i = 0; i < (breakableProps ?? []).length; i++) {
+    const bp = breakableProps[i];
+    if (withinChordDistance(pos, bp.pos, propRadius + (bp.radius ?? 0.85) + 2.5, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < (roadShoulderProps ?? []).length; i++) {
+    const sp = roadShoulderProps[i];
+    if (withinChordDistance(pos, sp.pos, propRadius + (sp.radius ?? 1.0) + 3.0, radius)) {
+      return false;
+    }
+  }
+  for (let i = 0; i < (placedLandmarks ?? []).length; i++) {
+    const prev = placedLandmarks[i];
+    const minSep = (prev.exclusionRadius ?? 18) + propRadius + 16;
+    if (withinChordDistance(pos, prev.center, minSep, radius)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const VERTICAL_COMPLEX_BLUEPRINT = [
+  // Story 2 structural piers (clear 21 m underpass span across lx = 0)
+  { asset: 'supports-wide', lx: -22.0, lz: 0.0, yaw: Math.PI / 2, yOffset: 0, radius: 1.6, scale: 1.22, solid: true, kind: 'structure' },
+  { asset: 'supports-wide', lx: -10.5, lz: 0.0, yaw: Math.PI / 2, yOffset: 0, radius: 1.6, scale: 1.22, solid: true, kind: 'structure' },
+  { asset: 'supports-wide', lx: 10.5, lz: 0.0, yaw: Math.PI / 2, yOffset: 0, radius: 1.6, scale: 1.22, solid: true, kind: 'structure' },
+  { asset: 'supports-wide', lx: 22.0, lz: 0.0, yaw: Math.PI / 2, yOffset: 0, radius: 1.6, scale: 1.22, solid: true, kind: 'structure' },
+  // Merge landing support + diagonal ramp support
+  { asset: 'supports-wide', lx: 8.2, lz: 5.0, yaw: 0, yOffset: 0, radius: 1.4, scale: 1.22, solid: true, kind: 'structure' },
+  { asset: 'supports-wide-diagonal', lx: 15.0, lz: 5.0, yaw: Math.PI / 2, yOffset: 0, radius: 1.3, scale: 0.72, solid: true, kind: 'structure' },
+  // Overhead lights gantry mounted atop Story 2 expressway deck
+  { asset: 'overheadLights', lx: 0.0, lz: 0.0, yaw: Math.PI / 2, yOffset: STORY2_DECK_HEIGHT, radius: 1.2, scale: 0.45, solid: false, kind: 'structure' },
+  // Story 3 flat-roof pad warehouse + rooftop solar panel array
+  { asset: 'building-d', lx: -14.0, lz: 9.0, yaw: 0, yOffset: 0, radius: 4.5, scale: 1.0, solid: true, kind: 'structure' },
+  { asset: 'solar-panel-landscape-group', lx: -15.4, lz: 10.2, yaw: 0, yOffset: STORY3_ROOFTOP_HEIGHT, radius: 1.2, scale: 0.52, solid: false, kind: 'structure' },
+  // 3-tier stacked Pit Complex (pitsGarage -> pitsOffice -> pitsOfficeRoof)
+  { asset: 'pitsGarage', lx: 16.5, lz: -11.0, yaw: -Math.PI / 2, yOffset: 0, radius: 3.6, scale: 0.42, solid: true, kind: 'structure' },
+  { asset: 'pitsOffice', lx: 16.5, lz: -11.0, yaw: -Math.PI / 2, yOffset: 3.4, radius: 3.2, scale: 0.45, solid: false, kind: 'structure' },
+  { asset: 'pitsOfficeRoof', lx: 16.5, lz: -11.0, yaw: -Math.PI / 2, yOffset: 6.3, radius: 3.0, scale: 0.35, solid: false, kind: 'structure' },
+  // Grandstand, water-tower, spinning windmill, and stacked freight containers
+  { asset: 'grandStandCovered', lx: 1.5, lz: -13.0, yaw: 0, yOffset: 0, radius: 3.6, scale: 0.4, solid: true, kind: 'structure' },
+  { asset: 'water-tower', lx: -16.0, lz: -13.0, yaw: 0, yOffset: 0, radius: 2.5, scale: 0.85, solid: true, kind: 'structure' },
+  { asset: 'windmill', lx: -25.0, lz: -11.0, yaw: -0.45, yOffset: 0, radius: 2.2, scale: 0.92, solid: true, kind: 'structure', spinning: true },
+  { asset: 'shipping-container-a', lx: -3.5, lz: 11.5, yaw: Math.PI / 2, yOffset: 0, radius: 2.2, scale: 0.82, solid: true, kind: 'structure' },
+  { asset: 'shipping-container-b', lx: -3.5, lz: 11.5, yaw: Math.PI / 2, yOffset: 2.35, radius: 2.0, scale: 0.82, solid: false, kind: 'structure' },
+];
+
+function buildVerticalLandmarks(
+  seed,
+  towns,
+  roads,
+  farmhouses,
+  customers,
+  foundCars,
+  foundGuns,
+  hqStart,
+  countrysideLandmarks,
+  breakableProps,
+  roadShoulderProps,
+  terrain,
+  rand,
+  radius,
+) {
+  const landmarks = [];
+  const targetCount = 5;
+  const exclusionRadius = 32;
+  const padRadius = 34;
+  const blendRadius = 50;
+
+  // Prioritize corridors near HQ (Town 0) first, then distribute across inter-Town Roads.
+  const orderedRoads = [...roads].sort((a, b) => {
+    const aHq = a.from === 0 || a.to === 0 ? 0 : 1;
+    const bHq = b.from === 0 || b.to === 0 ? 0 : 1;
+    return aHq - bHq;
+  });
+
+  const tryPlaceAtAnchor = (anchorPos, anchorForward, roadId) => {
+    const frame = localFrame(anchorPos, anchorForward);
+    const candidateProps = [];
+    const id = `vertical-landmark-${landmarks.length}`;
+    for (let i = 0; i < VERTICAL_COMPLEX_BLUEPRINT.length; i++) {
+      const spec = VERTICAL_COMPLEX_BLUEPRINT[i];
+      const pose = placeInTown(anchorPos, frame, spec.lx, spec.lz, spec.yaw, radius);
+      if (
+        spec.yOffset < 1.0 &&
+        !isExternalLandmarkPointClear(
+          pose.pos,
+          spec.radius,
+          towns,
+          roads,
+          farmhouses,
+          customers,
+          foundCars,
+          foundGuns,
+          hqStart,
+          countrysideLandmarks,
+          breakableProps,
+          roadShoulderProps,
+          landmarks,
+          radius,
+        )
+      ) {
+        return false;
+      }
+      candidateProps.push({
+        id: `${id}-prop-${i}`,
+        landmarkId: id,
+        asset: spec.asset,
+        kind: spec.kind,
+        pos: pose.pos,
+        forward: pose.forward,
+        localX: spec.lx,
+        localZ: spec.lz,
+        yOffset: spec.yOffset,
+        radius: spec.radius,
+        scale: spec.scale,
+        solid: spec.solid,
+        spinning: Boolean(spec.spinning),
+      });
+    }
+
+    // Also verify the elevated deck centerline and ramp entry stay well clear of all Roads/Yards.
+    const rampStart = placeInTown(anchorPos, frame, 22.0, 5.0, -Math.PI / 2, radius);
+    const rampMid = placeInTown(anchorPos, frame, 16.25, 5.0, -Math.PI / 2, radius);
+    const rampEnd = placeInTown(anchorPos, frame, 10.5, 5.0, -Math.PI / 2, radius);
+    const roofPose = placeInTown(anchorPos, frame, -14.0, 9.0, 0, radius);
+    const deckLeft = placeInTown(anchorPos, frame, -26.0, 0.0, 0, radius);
+    const deckRight = placeInTown(anchorPos, frame, 26.0, 0.0, 0, radius);
+    for (const checkPos of [anchorPos, rampStart.pos, rampMid.pos, rampEnd.pos, roofPose.pos, deckLeft.pos, deckRight.pos]) {
+      if (
+        !isExternalLandmarkPointClear(
+          checkPos,
+          3.2,
+          towns,
+          roads,
+          farmhouses,
+          customers,
+          foundCars,
+          foundGuns,
+          hqStart,
+          countrysideLandmarks,
+          breakableProps,
+          roadShoulderProps,
+          landmarks,
+          radius,
+        )
+      ) {
+        return false;
+      }
+    }
+
+    const padHeight = sampleTerrainHeight(terrain, anchorPos);
+    const biome = sampleBiome(seed, anchorPos).primary;
+    landmarks.push({
+      id,
+      roadId,
+      biome,
+      center: anchorPos,
+      forward: frame.forward,
+      padHeight,
+      padRadius,
+      blendRadius,
+      exclusionRadius,
+      deck: {
+        pos: anchorPos,
+        forward: frame.forward,
+        length: STORY2_DECK_LENGTH,
+        width: STORY2_DECK_WIDTH,
+        heightOffset: STORY2_DECK_HEIGHT,
+        minX: -26.0,
+        maxX: 26.0,
+        minZ: -3.2,
+        maxZ: 3.2,
+      },
+      ramp: {
+        startPos: rampStart.pos,
+        midPos: rampMid.pos,
+        endPos: rampEnd.pos,
+        forward: rampStart.forward,
+        startX: 22.0,
+        endX: 10.5,
+        z: 5.0,
+        width: 3.4,
+        startHeight: 0,
+        endHeight: STORY2_DECK_HEIGHT,
+        mergeMinX: 6.0,
+        mergeMaxX: 10.5,
+      },
+      skyRamp: {
+        x: -14.0,
+        width: 3.6,
+        startZ: 3.2,
+        endZ: 6.0,
+        startHeight: STORY2_DECK_HEIGHT,
+        endHeight: STORY3_ROOFTOP_HEIGHT,
+      },
+      rooftopPad: {
+        asset: 'building-d',
+        pos: roofPose.pos,
+        forward: roofPose.forward,
+        localX: -14.0,
+        localZ: 9.0,
+        halfWidth: 3.6,
+        halfDepth: 3.6,
+        heightOffset: STORY3_ROOFTOP_HEIGHT,
+      },
+      props: candidateProps,
+    });
+    return true;
+  };
+
+  for (let rIdx = 0; rIdx < orderedRoads.length && landmarks.length < targetCount; rIdx++) {
+    const road = orderedRoads[rIdx];
+    const dir = tangentDirection(road.startPos, road.endPos);
+    if (!dir) continue;
+    const isHqRoad = road.from === 0 || road.to === 0;
+    const baseDist = isHqRoad
+      ? (road.from === 0 ? 195 + rand() * 55 : road.length - (195 + rand() * 55))
+      : road.length * (0.32 + rand() * 0.36);
+    const candidateDists = [baseDist, road.length * 0.5, road.length * 0.25, road.length * 0.75];
+    let placed = false;
+    for (let dIdx = 0; dIdx < candidateDists.length && !placed; dIdx++) {
+      const distAlong = Math.max(TOWN_PAD_RADIUS + 85, Math.min(road.length - TOWN_PAD_RADIUS - 85, candidateDists[dIdx]));
+      const along = advanceOnSphere(
+        road.startPos,
+        { x: dir.x * distAlong, y: dir.y * distAlong, z: dir.z * distAlong },
+        [dir],
+        radius,
+      );
+      const rFrame = localFrame(along.pos, along.vectors[0]);
+      const firstSide = rand() < 0.5 ? 1 : -1;
+      for (const sideSign of [firstSide, -firstSide]) {
+        const offset = 58 + rand() * 14;
+        const moved = advanceOnSphere(
+          along.pos,
+          {
+            x: rFrame.right.x * offset * sideSign,
+            y: rFrame.right.y * offset * sideSign,
+            z: rFrame.right.z * offset * sideSign,
+          },
+          [rFrame.forward],
+          radius,
+        );
+        if (tryPlaceAtAnchor(moved.pos, moved.vectors[0], road.id)) {
+          placed = true;
+          break;
+        }
+      }
+    }
+  }
+
+  return landmarks;
+}
+
+const BIOME_LANDMARK_RECIPES = {
+  'pine-forest': {
+    theme: 'ranger-lookout',
+    exclusionRadius: 16,
+    items: [
+      { asset: 'tent_smallClosed', lx: 0, lz: 0, yaw: 0, radius: 2.4, scale: 1.1, solid: true, kind: 'structure' },
+      { asset: 'campfire_stones', lx: 0, lz: 4.6, yaw: 0, radius: 0.9, scale: 1.25, solid: false, kind: 'clutter' },
+      { asset: 'tree_pineTallA', lx: -6.8, lz: -4.2, yaw: 0.4, radius: 1.5, scale: 1.15, solid: true, kind: 'tree' },
+      { asset: 'tree_pineTallA', lx: 7.2, lz: -3.5, yaw: 2.1, radius: 1.5, scale: 1.1, solid: true, kind: 'tree' },
+      { asset: 'log_stack', lx: 6.4, lz: 4.0, yaw: 0.6, radius: 1.2, scale: 1.05, solid: true, kind: 'structure' },
+    ],
+  },
+  'rocky-highlands': {
+    theme: 'canyon-arch',
+    exclusionRadius: 16,
+    items: [
+      { asset: 'rock_tallA', lx: -5.5, lz: 0, yaw: 0.2, radius: 2.2, scale: 1.25, solid: true, kind: 'rock' },
+      { asset: 'rock_tallB', lx: 5.5, lz: 0, yaw: 1.4, radius: 2.2, scale: 1.25, solid: true, kind: 'rock' },
+      { asset: 'stone_tallA', lx: 0, lz: -6.5, yaw: 0.8, radius: 2.0, scale: 1.2, solid: true, kind: 'rock' },
+      { asset: 'bridge_stone', lx: 0, lz: 6.2, yaw: 0, radius: 2.2, scale: 1.05, solid: true, kind: 'structure' },
+    ],
+  },
+  'managed-farmland': {
+    theme: 'windmill-farm',
+    exclusionRadius: 18,
+    items: [
+      { asset: 'windmill', lx: 0, lz: -2.0, yaw: 0.3, radius: 2.4, scale: 0.92, solid: true, kind: 'structure', spinning: true },
+      { asset: 'windmill-low', lx: 8.2, lz: 2.0, yaw: -0.4, radius: 2.2, scale: 0.95, solid: true, kind: 'structure' },
+      { asset: 'crop_pumpkin', lx: -5.5, lz: 4.5, yaw: 0.2, radius: 0.8, scale: 1.2, solid: false, kind: 'clutter' },
+      { asset: 'crops_cornStageD', lx: -3.2, lz: 5.8, yaw: 0, radius: 0.8, scale: 1.2, solid: false, kind: 'clutter' },
+      { asset: 'crops_cornStageD', lx: 2.8, lz: 5.8, yaw: 0, radius: 0.8, scale: 1.2, solid: false, kind: 'clutter' },
+    ],
+  },
+  'suburban-outskirts': {
+    theme: 'pocket-park',
+    exclusionRadius: 18,
+    items: [
+      { asset: 'grandStandCovered', lx: 0, lz: -4.5, yaw: 0, radius: 3.6, scale: 0.38, solid: true, kind: 'structure' },
+      { asset: 'tree-large', lx: -8.0, lz: 2.5, yaw: 0.5, radius: 1.4, scale: 1.1, solid: true, kind: 'tree' },
+      { asset: 'tree-large', lx: 8.0, lz: 2.5, yaw: 1.8, radius: 1.4, scale: 1.1, solid: true, kind: 'tree' },
+      { asset: 'bench', lx: -3.2, lz: 5.0, yaw: 0, radius: 0.85, scale: 1.1, solid: false, kind: 'clutter' },
+      { asset: 'planter', lx: 3.2, lz: 5.0, yaw: 0, radius: 0.85, scale: 1.05, solid: false, kind: 'clutter' },
+      { asset: 'lantern', lx: 0, lz: 6.0, yaw: 0, radius: 0.55, scale: 1.1, solid: false, kind: 'clutter' },
+    ],
+  },
+  'industrial-yard': {
+    theme: 'industrial-expressway',
+    exclusionRadius: 20,
+    items: [
+      { asset: 'building-d', lx: 0, lz: -2.0, yaw: 0, radius: 4.5, scale: 0.95, solid: true, kind: 'structure' },
+      { asset: 'water-tower', lx: -10.5, lz: -2.0, yaw: 0, radius: 2.5, scale: 0.85, solid: true, kind: 'structure' },
+      { asset: 'chimney-large', lx: 10.5, lz: -2.0, yaw: 0, radius: 2.4, scale: 0.95, solid: true, kind: 'structure' },
+      { asset: 'shipping-container-a', lx: -6.0, lz: 8.0, yaw: Math.PI / 2, radius: 2.2, scale: 0.85, solid: true, kind: 'structure' },
+      { asset: 'shipping-container-b', lx: -6.0, lz: 8.0, yaw: Math.PI / 2, yOffset: 2.35, radius: 2.0, scale: 0.85, solid: false, kind: 'structure' },
+      { asset: 'shipping-container-c', lx: 6.0, lz: 8.0, yaw: Math.PI / 2, radius: 2.2, scale: 0.85, solid: true, kind: 'structure' },
+    ],
+  },
+};
+
+function buildBiomeLandmarks(
+  seed,
+  towns,
+  roads,
+  farmhouses,
+  customers,
+  foundCars,
+  foundGuns,
+  hqStart,
+  countrysideLandmarks,
+  breakableProps,
+  roadShoulderProps,
+  verticalLandmarks,
+  rand,
+  radius,
+) {
+  const landmarks = [];
+  const countsByBiome = Object.fromEntries(BIOME_IDS.map((b) => [b, 0]));
+  const perBiomeTarget = 2;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const spinOffset = rand() * Math.PI * 2;
+  const maxSamples = 260;
+  const placedAll = [...(verticalLandmarks ?? [])];
+
+  for (let s = 0; s < maxSamples; s++) {
+    if (BIOME_IDS.every((b) => countsByBiome[b] >= perBiomeTarget)) break;
+    const y = 1 - ((s + 0.5) / maxSamples) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = golden * s + spinOffset;
+    const center = normalize({ x: Math.cos(theta) * r, y, z: Math.sin(theta) * r });
+    const biome = sampleBiome(seed, center).primary;
+    if (countsByBiome[biome] >= perBiomeTarget) continue;
+
+    const recipe = BIOME_LANDMARK_RECIPES[biome];
+    if (!recipe) continue;
+    const baseFrame = localFrame(center);
+    const yaw = rand() * Math.PI * 2;
+    const forward = rotateInTangentPlane(baseFrame.forward, baseFrame.up, yaw);
+    const frame = localFrame(center, forward);
+
+    const id = `biome-landmark-${biome}-${countsByBiome[biome]}`;
+    const props = [];
+    let ok = true;
+    for (let i = 0; i < recipe.items.length; i++) {
+      const item = recipe.items[i];
+      const pose = placeInTown(center, frame, item.lx, item.lz, item.yaw, radius);
+      const yOffset = item.yOffset ?? 0;
+      if (
+        yOffset < 1.0 &&
+        !isExternalLandmarkPointClear(
+          pose.pos,
+          item.radius,
+          towns,
+          roads,
+          farmhouses,
+          customers,
+          foundCars,
+          foundGuns,
+          hqStart,
+          countrysideLandmarks,
+          breakableProps,
+          roadShoulderProps,
+          placedAll,
+          radius,
+        )
+      ) {
+        ok = false;
+        break;
+      }
+      props.push({
+        id: `${id}-prop-${i}`,
+        landmarkId: id,
+        biome,
+        asset: item.asset,
+        kind: item.kind,
+        pos: pose.pos,
+        forward: pose.forward,
+        yOffset,
+        radius: item.radius,
+        scale: item.scale,
+        solid: item.solid,
+        spinning: Boolean(item.spinning),
+      });
+    }
+    if (!ok) continue;
+
+    const entry = {
+      id,
+      biome,
+      theme: recipe.theme,
+      center,
+      forward,
+      exclusionRadius: recipe.exclusionRadius,
+      props,
+    };
+    landmarks.push(entry);
+    placedAll.push(entry);
+    countsByBiome[biome] += 1;
+  }
+
+  return landmarks;
+}
+
+/**
+ * Pure surface-elevation query for multi-story procedural vertical landmarks
+ * (Story 2 elevated expressways, drivable merge ramps, Story 2->3 sky-ramps,
+ * and Story 3 building-d rooftop pads).
+ * @param {{ verticalLandmarks?: Array<any> } | null} layout
+ * @param {{ x: number, y: number, z: number }} pos
+ * @param {number} [currentAltitude]
+ * @param {number} [radius]
+ */
+export function sampleVerticalSurfaceHeight(
+  layout,
+  pos,
+  currentAltitude = 0,
+  radius = PLANET_RADIUS,
+) {
+  const vls = layout?.verticalLandmarks;
+  if (!pos || !Array.isArray(vls) || vls.length === 0) {
+    return { onStructure: false, surfaceKind: 'ground', heightOffset: 0, slope: 0, landmarkId: null };
+  }
+
+  for (let i = 0; i < vls.length; i++) {
+    const vl = vls[i];
+    if (!vl?.center || dot(pos, vl.center) <= 0) continue;
+    if (!withinChordDistance(pos, vl.center, (vl.exclusionRadius ?? 32) + 6, radius)) continue;
+
+    const frame = localFrame(vl.center, vl.forward);
+    const dx = pos.x - vl.center.x;
+    const dy = pos.y - vl.center.y;
+    const dz = pos.z - vl.center.z;
+    const lx = (dx * frame.right.x + dy * frame.right.y + dz * frame.right.z) * radius;
+    const lz = (dx * frame.forward.x + dy * frame.forward.y + dz * frame.forward.z) * radius;
+
+    // 1. Parallel merge ramp (climbs smoothly from 0 m at startX to 5.6 m at endX).
+    const r = vl.ramp;
+    if (r && Math.abs(lz - r.z) <= r.width * 0.55 && lx >= r.endX && lx <= r.startX) {
+      const run = Math.max(0.01, r.startX - r.endX);
+      const t = Math.max(0, Math.min(1, (r.startX - lx) / run));
+      const h = r.startHeight + t * (r.endHeight - r.startHeight);
+      if (currentAltitude >= h - 2.2 && currentAltitude <= h + 2.5) {
+        return {
+          onStructure: true,
+          surfaceKind: 'ramp',
+          heightOffset: h,
+          slope: (r.endHeight - r.startHeight) / run,
+          landmarkId: vl.id,
+        };
+      }
+    }
+
+    // 2. Story 2 -> Story 3 sky-ramp.
+    const sr = vl.skyRamp;
+    if (sr && Math.abs(lx - sr.x) <= sr.width * 0.55 && lz >= sr.startZ && lz <= sr.endZ) {
+      const run = Math.max(0.01, sr.endZ - sr.startZ);
+      const t = Math.max(0, Math.min(1, (lz - sr.startZ) / run));
+      const h = sr.startHeight + t * (sr.endHeight - sr.startHeight);
+      if (currentAltitude >= h - 2.2 && currentAltitude <= h + 2.5) {
+        return {
+          onStructure: true,
+          surfaceKind: 'ramp',
+          heightOffset: h,
+          slope: (sr.endHeight - sr.startHeight) / run,
+          landmarkId: vl.id,
+        };
+      }
+    }
+
+    // 3. Story 3 rooftop pad (only when elevated near rooftop height).
+    const rp = vl.rooftopPad;
+    if (
+      rp &&
+      Math.abs(lx - rp.localX) <= rp.halfWidth &&
+      Math.abs(lz - rp.localZ) <= rp.halfDepth &&
+      currentAltitude >= rp.heightOffset - 1.8
+    ) {
+      return {
+        onStructure: true,
+        surfaceKind: 'rooftop',
+        heightOffset: rp.heightOffset,
+        slope: 0,
+        landmarkId: vl.id,
+      };
+    }
+
+    // 4. Story 2 expressway deck + merge landing (only when elevated above underpass).
+    const d = vl.deck;
+    const onMainDeck = d && lx >= d.minX && lx <= d.maxX && lz >= d.minZ && lz <= d.maxZ;
+    const onMergeLanding =
+      r && lx >= r.mergeMinX && lx <= r.mergeMaxX && lz >= d.maxZ && lz <= r.z + r.width * 0.55;
+    if ((onMainDeck || onMergeLanding) && currentAltitude >= d.heightOffset - 1.8) {
+      return {
+        onStructure: true,
+        surfaceKind: 'deck',
+        heightOffset: d.heightOffset,
+        slope: 0,
+        landmarkId: vl.id,
+      };
+    }
+  }
+
+  return { onStructure: false, surfaceKind: 'ground', heightOffset: 0, slope: 0, landmarkId: null };
 }

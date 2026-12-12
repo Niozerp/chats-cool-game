@@ -41,6 +41,7 @@ export function installDebugBridge(
     qualityGovernor = null,
     applyQualityProfile = null,
     perfHud = null,
+    weather = null,
   },
 ) {
   target.__game = {
@@ -174,6 +175,15 @@ export function installDebugBridge(
     },
     get streamedRoadCount() {
       return worldRenderer.getStreamedRoadCount();
+    },
+    get verticalLandmarkCount() {
+      return state.planet.layout?.verticalLandmarks?.length ?? 0;
+    },
+    get biomeLandmarkCount() {
+      return state.planet.layout?.biomeLandmarks?.length ?? 0;
+    },
+    get weather() {
+      return weather?.getState?.() ?? null;
     },
     get inDropOffZone() {
       if (state.driving) return false;

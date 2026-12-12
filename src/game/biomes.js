@@ -2,7 +2,7 @@
 // daytime toy-box ground palettes (spec #86, ticket #88).
 // Pure, zero three.js or DOM dependencies.
 
-import { BIOME_IDS } from '../assets/biomeAssets.js';
+import { BIOME_IDS, BIOME_YARD_FENCE_ASSETS } from '../assets/biomeAssets.js';
 import { PLANET_RADIUS, localFrame, normalize } from './sphere.js';
 import { mulberry32 } from './terrain.js';
 
@@ -41,6 +41,24 @@ export const BIOME_DEFINITIONS = {
     groundLinearRgb: hexToLinearRgb('#4f7f40'),
     targetProps: { min: 115, max: 150 },
     tierWeights: { solid: 0.36, breakable: 0.10, clutter: 0.54 },
+    fenceAsset: BIOME_YARD_FENCE_ASSETS['pine-forest'],
+    restaurantSignAsset: 'burger-cheese-double',
+    restaurantMarquee: 'PINE RIDGE GRILL',
+    landmarkTheme: 'ranger-lookout',
+    weather: Object.freeze({
+      id: 'forest-pollen',
+      label: 'Pine Pollen & Needles',
+      colorHex: 0xd9f99d,
+      accentHex: 0x86efac,
+      driftSpeed: 1.8,
+      fallSpeed: 0.65,
+      size: 0.16,
+      opacity: 0.42,
+      swayFreq: 1.4,
+      swayAmp: 0.85,
+      altersCarPhysics: false,
+      reducesVisibility: false,
+    }),
   },
   'rocky-highlands': {
     id: 'rocky-highlands',
@@ -49,6 +67,24 @@ export const BIOME_DEFINITIONS = {
     groundLinearRgb: hexToLinearRgb('#b2a184'),
     targetProps: { min: 95, max: 130 },
     tierWeights: { solid: 0.36, breakable: 0.11, clutter: 0.53 },
+    fenceAsset: BIOME_YARD_FENCE_ASSETS['rocky-highlands'],
+    restaurantSignAsset: 'taco',
+    restaurantMarquee: 'MESA TACO CANTINA',
+    landmarkTheme: 'canyon-arch',
+    weather: Object.freeze({
+      id: 'highland-dust',
+      label: 'Highland Dust Motes',
+      colorHex: 0xfde68a,
+      accentHex: 0xfdba74,
+      driftSpeed: 3.1,
+      fallSpeed: 0.25,
+      size: 0.14,
+      opacity: 0.36,
+      swayFreq: 1.1,
+      swayAmp: 1.1,
+      altersCarPhysics: false,
+      reducesVisibility: false,
+    }),
   },
   'managed-farmland': {
     id: 'managed-farmland',
@@ -57,6 +93,24 @@ export const BIOME_DEFINITIONS = {
     groundLinearRgb: hexToLinearRgb('#ccb65e'),
     targetProps: { min: 100, max: 135 },
     tierWeights: { solid: 0.30, breakable: 0.14, clutter: 0.56 },
+    fenceAsset: BIOME_YARD_FENCE_ASSETS['managed-farmland'],
+    restaurantSignAsset: 'hot-dog',
+    restaurantMarquee: 'HARVEST DOG STAND',
+    landmarkTheme: 'windmill-farm',
+    weather: Object.freeze({
+      id: 'farmland-breeze',
+      label: 'Golden Chaff Breeze',
+      colorHex: 0xfef08a,
+      accentHex: 0xfcd34d,
+      driftSpeed: 2.6,
+      fallSpeed: 0.35,
+      size: 0.15,
+      opacity: 0.4,
+      swayFreq: 1.6,
+      swayAmp: 1.0,
+      altersCarPhysics: false,
+      reducesVisibility: false,
+    }),
   },
   'suburban-outskirts': {
     id: 'suburban-outskirts',
@@ -65,6 +119,24 @@ export const BIOME_DEFINITIONS = {
     groundLinearRgb: hexToLinearRgb('#7aa35c'),
     targetProps: { min: 95, max: 130 },
     tierWeights: { solid: 0.32, breakable: 0.13, clutter: 0.55 },
+    fenceAsset: BIOME_YARD_FENCE_ASSETS['suburban-outskirts'],
+    restaurantSignAsset: 'pizza',
+    restaurantMarquee: 'ORBIT SLICE KITCHEN',
+    landmarkTheme: 'pocket-park',
+    weather: Object.freeze({
+      id: 'suburban-blossom',
+      label: 'Warm Blossom Breeze',
+      colorHex: 0xfbcfe8,
+      accentHex: 0xfef3c7,
+      driftSpeed: 2.0,
+      fallSpeed: 0.5,
+      size: 0.16,
+      opacity: 0.42,
+      swayFreq: 1.8,
+      swayAmp: 0.9,
+      altersCarPhysics: false,
+      reducesVisibility: false,
+    }),
   },
   'industrial-yard': {
     id: 'industrial-yard',
@@ -73,8 +145,35 @@ export const BIOME_DEFINITIONS = {
     groundLinearRgb: hexToLinearRgb('#969ca3'),
     targetProps: { min: 90, max: 125 },
     tierWeights: { solid: 0.32, breakable: 0.18, clutter: 0.50 },
+    fenceAsset: BIOME_YARD_FENCE_ASSETS['industrial-yard'],
+    restaurantSignAsset: 'donut-sprinkles',
+    restaurantMarquee: 'TURBO DONUT DEPOT',
+    landmarkTheme: 'industrial-expressway',
+    weather: Object.freeze({
+      id: 'industrial-steam',
+      label: 'Foundry Mist & Wisps',
+      colorHex: 0xe2e8f0,
+      accentHex: 0xfdba74,
+      driftSpeed: 2.2,
+      fallSpeed: -0.45,
+      size: 0.18,
+      opacity: 0.34,
+      swayFreq: 0.9,
+      swayAmp: 0.7,
+      altersCarPhysics: false,
+      reducesVisibility: false,
+    }),
   },
 };
+
+/**
+ * Return the canonical Biome identity definition (fence flavor, Food Kit sign,
+ * landmark theme, and atmospheric weather recipe).
+ * @param {string} biomeId
+ */
+export function getBiomeIdentity(biomeId) {
+  return BIOME_DEFINITIONS[biomeId] ?? BIOME_DEFINITIONS['suburban-outskirts'];
+}
 
 const BIOME_COUNT = BIOME_IDS.length;
 const BIOME_RGB_LIST = BIOME_IDS.map((id) => BIOME_DEFINITIONS[id].groundLinearRgb);
