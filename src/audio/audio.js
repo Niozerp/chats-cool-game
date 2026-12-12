@@ -3,6 +3,7 @@
 // fallback, and hardened iOS Safari / visibility lifecycle (ADR-0009, ticket #127).
 
 import { createAudioBus } from './audioBus.js';
+import { createMusicSequencer } from './musicSequencer.js';
 import {
   VOICE_CAP_MOBILE,
   createCc0ClipRegistry,
@@ -55,6 +56,8 @@ export function createSoundEngine(options = {}) {
   let bus = null;
   let sfxPlayer = null;
   let vehicleAudio = null;
+  let musicSequencer = null;
+  let desiredMusicState = options.initialMusicState ?? 'menu';
   let gestureListenersArmed = false;
   let visibilityListenerArmed = false;
   let watchdogRecoveryPending = false;
@@ -96,13 +99,42 @@ export function createSoundEngine(options = {}) {
     }
   }
 
+  function isTabHidden() {
+    const doc = getDoc();
+    return Boolean(doc && doc.visibilityState === 'hidden');
+  }
+
+  function shouldMusicRun() {
+    return Boolean(
+      !disposed &&
+        ctx &&
+        musicSequencer &&
+        ctx.state === 'running' &&
+        !muted &&
+        masterVolume > 0 &&
+        musicVolume > 0 &&
+        !isTabHidden(),
+    );
+  }
+
+  function syncMusicLifecycle() {
+    if (!musicSequencer) return;
+    if (shouldMusicRun()) {
+      if (!musicSequencer.isRunning()) musicSequencer.resume();
+    } else if (musicSequencer.isRunning()) {
+      musicSequencer.suspend();
+    }
+  }
+
   function handleStateChange() {
     if (!ctx || disposed) return;
     if (ctx.state === 'running' && !watchdogRecoveryPending) {
       detachGestureListeners();
     } else if (ctx.state === 'interrupted') {
+      musicSequencer?.suspend();
       armGestureListeners();
     }
+    syncMusicLifecycle();
   }
 
   function ensureGraph({ allowWhenMuted = false } = {}) {
@@ -130,6 +162,11 @@ export function createSoundEngine(options = {}) {
           else if (cue.kind === 'release') sfxPlayer.driftBoostRelease(cue.tier);
         },
       });
+      if (typeof ctx.createBiquadFilter === 'function') {
+        musicSequencer = createMusicSequencer(bus, {
+          initialState: desiredMusicState,
+        });
+      }
       ctx.addEventListener?.('statechange', handleStateChange);
     }
     return ctx;
@@ -139,6 +176,7 @@ export function createSoundEngine(options = {}) {
     if (!c) return Promise.resolve(false);
     if (c.state === 'running') {
       detachGestureListeners();
+      syncMusicLifecycle();
       return Promise.resolve(true);
     }
     if (c.state === 'suspended' || c.state === 'interrupted') {
@@ -146,6 +184,7 @@ export function createSoundEngine(options = {}) {
         return Promise.resolve(c.resume())
           .then(() => {
             if (c.state === 'running') detachGestureListeners();
+            syncMusicLifecycle();
             return c.state === 'running';
           })
           .catch(() => false);
@@ -193,15 +232,18 @@ export function createSoundEngine(options = {}) {
       // WebKit Bug 276016: ctx.state reports 'running' while currentTime stays frozen.
       if (ctx.state === 'running' && ctx.currentTime === snapshotTime) {
         watchdogRecoveryPending = true;
+        musicSequencer?.suspend();
         armGestureListeners();
         if (typeof ctx.suspend === 'function' && typeof ctx.resume === 'function') {
           Promise.resolve(ctx.suspend())
             .then(() => ctx && !disposed && ctx.resume())
+            .then(() => syncMusicLifecycle())
             .catch(() => {});
         }
       } else if (ctx.state === 'running' && ctx.currentTime > snapshotTime) {
         watchdogRecoveryPending = false;
         detachGestureListeners();
+        syncMusicLifecycle();
       }
     }, FREEZE_WATCHDOG_MS);
   }
@@ -212,6 +254,7 @@ export function createSoundEngine(options = {}) {
     const hidden = doc.visibilityState === 'hidden';
     if (hidden) {
       clearWatchdog();
+      musicSequencer?.suspend();
       vehicleAudio?.mute(ctx?.currentTime ?? 0);
       bus?.setBackgroundHidden(true);
       if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
@@ -224,6 +267,8 @@ export function createSoundEngine(options = {}) {
     if (!ctx || muted) return;
     if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
       void resumeContextIfNeeded(ctx);
+    } else {
+      syncMusicLifecycle();
     }
     scheduleFreezeWatchdog();
   }
@@ -262,6 +307,7 @@ export function createSoundEngine(options = {}) {
       clearWatchdog();
       vehicleAudio?.mute(ctx?.currentTime ?? 0);
     }
+    syncMusicLifecycle();
     return muted;
   }
 
@@ -272,6 +318,7 @@ export function createSoundEngine(options = {}) {
   function setMasterVolume(val) {
     masterVolume = clampUnit(val, masterVolume);
     bus?.setMasterVolume(masterVolume);
+    syncMusicLifecycle();
     return masterVolume;
   }
 
@@ -284,6 +331,7 @@ export function createSoundEngine(options = {}) {
   function setMusicVolume(val) {
     musicVolume = clampUnit(val, musicVolume);
     bus?.setMusicVolume(musicVolume);
+    syncMusicLifecycle();
     return musicVolume;
   }
 
@@ -305,6 +353,7 @@ export function createSoundEngine(options = {}) {
       clearWatchdog();
       vehicleAudio?.mute(ctx?.currentTime ?? 0);
     }
+    syncMusicLifecycle();
   }
 
   function setQualityTier(tier) {
@@ -340,12 +389,36 @@ export function createSoundEngine(options = {}) {
     });
   }
 
+  function setMusicState(nextState, opts) {
+    if (disposed) return desiredMusicState;
+    desiredMusicState = nextState ?? desiredMusicState;
+    if (musicSequencer) {
+      musicSequencer.setState(desiredMusicState, opts);
+      syncMusicLifecycle();
+      return musicSequencer.getState().activeState;
+    }
+    return desiredMusicState;
+  }
+
+  function playStinger(stingerId, opts) {
+    if (disposed || muted || masterVolume <= 0 || musicVolume <= 0 || isTabHidden()) {
+      return false;
+    }
+    const c = ensureGraph();
+    if (!c || !musicSequencer) return false;
+    if (c.state === 'suspended' || c.state === 'interrupted') {
+      void resumeContextIfNeeded(c);
+    }
+    return musicSequencer.playStinger(stingerId, opts);
+  }
+
   function dispose() {
     disposed = true;
     detachLifecycle();
     ctx?.removeEventListener?.('statechange', handleStateChange);
     sfxPlayer?.clearAll(ctx?.currentTime ?? 0);
     vehicleAudio?.dispose();
+    musicSequencer?.dispose();
   }
 
   if (options.autoLifecycle !== false) {
@@ -384,6 +457,20 @@ export function createSoundEngine(options = {}) {
     getVoiceCap: () => sfxPlayer?.pool.getMaxVoices() ?? maxVoices ?? VOICE_CAP_MOBILE,
     getActiveVoiceCount: () => sfxPlayer?.pool.getActiveCount(ctx?.currentTime ?? 0) ?? 0,
     getVoiceStats: () => sfxPlayer?.pool.getStats() ?? null,
+
+    // Adaptive 0 KB procedural soundtrack (ticket #128)
+    setMusicState,
+    playStinger,
+    getMusicState: () =>
+      musicSequencer?.getState() ?? {
+        activeState: desiredMusicState,
+        pendingState: null,
+        currentStep: 0,
+        nextNoteTime: 0,
+        running: false,
+        stepsScheduled: 0,
+      },
+    getMusicSequencer: () => musicSequencer,
 
     // Continuous vehicle audio
     updateVehicle,
