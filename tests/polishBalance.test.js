@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
-import { createSoundEngine } from '../src/audio.js';
-import { createParticleSystem } from '../src/effects.js';
-import { ZOMBIE_CAP, spawnRateForTime, healthScaleForTime } from '../src/zombies.js';
+import { createSoundEngine } from '../src/audio/audio.js';
+import { createParticleSystem } from '../src/render/effects.js';
+import { ZOMBIE_CAP, spawnRateForTime, healthScaleForTime } from '../src/game/zombies.js';
 
 function makeFakeAudioContext() {
   const oscCalls = [];
@@ -96,31 +96,34 @@ describe('Ticket #57 audio events and mute', () => {
   });
 });
 
-describe('Ticket #57 pooled particles, Zombie pop-apart, and coin sparkles', () => {
-  it('uses a single pooled InstancedMesh, pops Zombies into pieces with no blood, and expires cleanly', () => {
+describe('Ticket #57/#117 pooled particles, Zombie pop-apart, and coin sparkles', () => {
+  it('uses fixed-capacity pooled InstancedMeshes, pops Zombies into pieces with no blood, and expires cleanly', () => {
     const scene = new THREE.Scene();
     const particles = createParticleSystem(scene);
 
-    // Single InstancedMesh draw call added to the scene.
-    expect(scene.children.length).toBe(1);
-    expect(scene.children[0].isInstancedMesh).toBe(true);
+    // Five pooled InstancedMesh draw calls added to the scene (cubes, smoke, sparks, decalRings, skids).
+    expect(scene.children.length).toBe(5);
+    for (const child of scene.children) {
+      expect(child.isInstancedMesh).toBe(true);
+    }
     expect(typeof particles.spawnPop).toBe('function');
     expect(typeof particles.spawnSparkle).toBe('function');
 
-    // Pop a Zombie on the sphere; even if a reddish tint is passed, pieces stay non-blood toy colors.
+    // Pop a Zombie on the sphere; pieces stay non-blood toy colors.
     particles.spawnPop(0, 100, 0, { x: 0, y: 1, z: 0 }, 0x8fd175, 8);
     particles.spawnSparkle(0, 100, 0, { x: 0, y: 1, z: 0 }, 0xfbbf24, 6);
 
-    expect(scene.children.length).toBe(1);
+    expect(scene.children.length).toBe(5);
     expect(particles.getActiveCount()).toBe(14);
 
     particles.update(0.1);
-    expect(scene.children[0].count).toBe(14);
+    const totalRendered = scene.children.reduce((sum, m) => sum + m.count, 0);
+    expect(totalRendered).toBe(14);
 
     // Advance past max lifetime so all particles expire.
     particles.update(2.0);
     expect(particles.getActiveCount()).toBe(0);
-    expect(scene.children[0].count).toBe(0);
+    expect(scene.children.reduce((sum, m) => sum + m.count, 0)).toBe(0);
   });
 });
 

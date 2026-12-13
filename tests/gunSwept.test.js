@@ -8,11 +8,11 @@ import {
   tryFireVolleyOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
-} from '../src/gun.js';
-import { PLANET_RADIUS, greatCircleDistance, moveOnSphere } from '../src/sphere.js';
-import { CAR_VARIANTS, createCarOnSphere } from '../src/carModel.js';
-import { GUN_TIERS, applyCarGear, GEAR_MAX_TIER, getGearModifiers } from '../src/shop.js';
-import { applyCarSpeedPerk, createProgressionState, PERK_MAX_LEVEL, getPerkModifiers } from '../src/progression.js';
+} from '../src/game/gun.js';
+import { PLANET_RADIUS, greatCircleDistance, moveOnSphere } from '../src/game/sphere.js';
+import { CAR_VARIANTS, createCarOnSphere } from '../src/game/carModel.js';
+import { GUN_TIERS, applyCarGear, GEAR_MAX_TIER, getGearModifiers } from '../src/game/shop.js';
+import { applyCarSpeedPerk, createProgressionState, PERK_MAX_LEVEL, getPerkModifiers } from '../src/game/progression.js';
 
 const NORTH = { x: 0, y: 1, z: 0 };
 const FORWARD = { x: 0, y: 0, z: 1 };

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { createTestPlain, plainDebugLine } from '../src/testPlain.js';
-import { createPlayerState, stepPlayer } from '../src/player.js';
-import { createCarState, stepCar, clampCarToBounds, nearCar, ENTER_RADIUS } from '../src/carModel.js';
+import { createTestPlain, plainDebugLine } from '../src/game/testPlain.js';
+import { createPlayerState, stepPlayer } from '../src/game/player.js';
+import { createCarState, stepCar, clampCarToBounds, nearCar, ENTER_RADIUS } from '../src/game/carModel.js';
 
 const inside = (bounds, p) =>
   p.x >= bounds.minX && p.x <= bounds.maxX && p.z >= bounds.minZ && p.z <= bounds.maxZ;

@@ -5,8 +5,8 @@ import {
   stepDesktopState,
   desktopToCommands,
   intersectGroundPlane,
-} from '../src/desktopControls.js';
-import { createCarState, stepCar } from '../src/carModel.js';
+} from '../src/input/desktopControls.js';
+import { createCarState, stepCar } from '../src/game/carModel.js';
 import { fakeWindow } from './helpers.js';
 
 function fakeCanvas(rect = { left: 0, top: 0, width: 800, height: 600 }) {

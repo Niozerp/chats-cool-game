@@ -10,7 +10,9 @@
     "generate:asset-index": "node scripts/generate-asset-index.mjs",
     "prebuild": "npm run generate:asset-index",
     "dev": "vite",
-    "build": "node scripts/build-standalone.mjs",
+    "build": "vite build",
+    "verify:dist": "node scripts/verify-dist.mjs",
+    "test:smoke": "node scripts/smoke-test.mjs",
     "preview": "vite preview"
   },
   "keywords": [],
@@ -22,7 +24,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
+    "playwright": "^1.66.0",
     "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   }
 }

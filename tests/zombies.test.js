@@ -6,7 +6,7 @@ import {
   localFrame,
   moveOnSphere,
   tangentDirection,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 import {
   ZOMBIE_TYPES,
   ZOMBIE_CAP,
@@ -22,15 +22,15 @@ import {
   resolveZombieTarget,
   applyGunHitsToZombies,
   computeRadarBlips,
-} from '../src/zombies.js';
-import { resolveGunAimOnSphere } from '../src/aim.js';
+} from '../src/game/zombies.js';
+import { resolveGunAimOnSphere } from '../src/input/aim.js';
 import {
   createGunState,
   stepGun,
   tryFireOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
-} from '../src/gun.js';
+} from '../src/game/gun.js';
 
 describe('Zombie types and stats', () => {
   it('defines Walker, Runner, and Brute with distinct speed, toughness, and rammability', () => {

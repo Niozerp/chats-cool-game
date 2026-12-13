@@ -13,7 +13,7 @@ import {
   applyCarGear,
   GEAR_MAX_TIER,
   getGearModifiers,
-} from '../src/shop.js';
+} from '../src/game/shop.js';
 import {
   createGunState,
   stepGun,
@@ -22,21 +22,21 @@ import {
   stepGunBurstOnSphere,
   stepProjectilesOnSphere,
   detectHitsOnSphere,
-} from '../src/gun.js';
+} from '../src/game/gun.js';
 import {
   CHECKPOINT_STORAGE_KEY,
   createCheckpointSnapshot,
   saveCheckpoint,
   loadCheckpoint,
-} from '../src/checkpoint.js';
-import { PLANET_RADIUS, greatCircleDistance, moveOnSphere } from '../src/sphere.js';
-import { CAR_VARIANTS } from '../src/carModel.js';
+} from '../src/game/checkpoint.js';
+import { PLANET_RADIUS, greatCircleDistance, moveOnSphere } from '../src/game/sphere.js';
+import { CAR_VARIANTS } from '../src/game/carModel.js';
 import {
   applyCarSpeedPerk,
   createProgressionState,
   PERK_MAX_LEVEL,
   getPerkModifiers,
-} from '../src/progression.js';
+} from '../src/game/progression.js';
 
 const NORTH = { x: 0, y: 1, z: 0 };
 const FORWARD = { x: 0, y: 0, z: 1 };
@@ -222,7 +222,7 @@ describe('gunId Shop state and seeded Town Gun Shop stock (ticket #81)', () => {
     expect(filteredStock.length).toBeLessThanOrEqual(3);
   });
 
-  it('offers 2-3 seeded Guns alongside 4 Gear slots and buys stocked Guns by gunId', () => {
+  it('offers 3 curated Guns alongside 5 Gear slots and buys stocked Guns by gunId', () => {
     const shop = createShopState();
     shop.activeShop = { key: 'town-2:gun-shop:0', townId: 'town-2', kind: 'gun-shop' };
     const wallet = { cash: 5000 };
@@ -230,9 +230,8 @@ describe('gunId Shop state and seeded Town Gun Shop stock (ticket #81)', () => {
     const offers = getShopOffers(shop, wallet.cash, { seed: 777 });
     const gunOffers = offers.filter((o) => o.kind === 'gun');
     const gearOffers = offers.filter((o) => o.kind === 'gear');
-    expect(gunOffers.length).toBeGreaterThanOrEqual(2);
-    expect(gunOffers.length).toBeLessThanOrEqual(3);
-    expect(gearOffers.map((o) => o.id)).toEqual(['engine', 'tires', 'armor', 'cateringBag']);
+    expect(gunOffers).toHaveLength(3);
+    expect(gearOffers.map((o) => o.id)).toEqual(['engine', 'tires', 'armor', 'cateringBag', 'bumper']);
 
     // Buying an unstocked Gun at this Town is rejected
     const stockedIds = new Set(gunOffers.map((o) => o.id));

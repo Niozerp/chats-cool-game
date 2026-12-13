@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { aimStickBackend, AIM_FIRE_DEADZONE } from '../src/aimStick.js';
-import { createTouchState, touchBackend } from '../src/touchControls.js';
+import { aimStickBackend, AIM_FIRE_DEADZONE } from '../src/input/aimStick.js';
+import { createTouchState, touchBackend } from '../src/input/touchControls.js';
 import { fakeWindow } from './helpers.js';
 
 function fakeZone(_clientX, _clientY) {

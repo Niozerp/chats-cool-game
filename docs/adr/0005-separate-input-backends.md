@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0007
+---
+
 # Touch and Desktop are separate input backends with no shared control state
 
 The game ships on phones and on desktops, and each deserves a control scheme built for its own hardware. We decided that the Touch backend and the Desktop backend keep separate state, separate mappings into game commands, and separate tests, instead of writing into one shared input object as the puzzle game did. A shared object looks like less code, but it pushed desktop driving through a touch movement vector and mixed three aim sources into one decision.

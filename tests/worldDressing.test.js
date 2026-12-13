@@ -2,21 +2,21 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectUsedAssetNames } from '../scripts/standaloneAssets.mjs';
-import { createAssetIndex } from '../src/assetIndex.js';
-import { BIOME_ASSETS, BIOME_IDS, DRESSING_ASSETS, getAllBiomeAssetKeys } from '../src/biomeAssets.js';
-import { sampleBiome } from '../src/biomes.js';
+import { createAssetIndex } from '../src/assets/assetIndex.js';
+import { BIOME_ASSETS, BIOME_IDS, DRESSING_ASSETS, getAllBiomeAssetKeys } from '../src/assets/biomeAssets.js';
+import { sampleBiome } from '../src/game/biomes.js';
 import {
   ALL_BREAKABLE_ASSETS,
   createBreakablesState,
   isBreakableBroken,
   resolveCarBreakableCollisions,
-} from '../src/breakables.js';
-import { createCarOnSphere } from '../src/carModel.js';
+} from '../src/game/breakables.js';
+import { createCarOnSphere } from '../src/game/carModel.js';
 import {
   collectActiveChunkProps,
   createChunkPropStream,
   syncChunkPropStream,
-} from '../src/chunkPropStream.js';
+} from '../src/game/chunkPropStream.js';
 import {
   COUNTRYSIDE_PROP_ASSETS,
   ROAD_SHOULDER_MAX_SPACING,
@@ -26,15 +26,15 @@ import {
   distanceToRoadSegment,
   generatePlanetLayout,
   isOnRoad,
-} from '../src/planetGenerator.js';
-import { PLANET_RADIUS, dot, greatCircleDistance, localFrame, moveOnSphere, normalize } from '../src/sphere.js';
-import { CAR_OBSTACLE_BODY_RADIUS, resolveCarObstacleCollision } from '../src/survival.js';
-import { createTerrain, setTerrainPads, updateChunkRing } from '../src/terrain.js';
-import { overlapsYardFootprint } from '../src/yard.js';
+} from '../src/game/planetGenerator.js';
+import { PLANET_RADIUS, dot, greatCircleDistance, localFrame, moveOnSphere, normalize } from '../src/game/sphere.js';
+import { CAR_OBSTACLE_BODY_RADIUS, resolveCarObstacleCollision } from '../src/game/survival.js';
+import { createTerrain, setTerrainPads, updateChunkRing } from '../src/game/terrain.js';
+import { overlapsYardFootprint } from '../src/game/yard.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const MANIFEST = JSON.parse(
-  readFileSync(join(ROOT, 'public', 'assets', 'asset-index.json'), 'utf8'),
+  readFileSync(join(ROOT, 'assets-src', 'asset-index.json'), 'utf8'),
 );
 const ASSET_INDEX = createAssetIndex(MANIFEST);
 
@@ -473,7 +473,7 @@ describe('155 m horizon density and Biome balance across Seeds (ticket #90)', ()
     expect(seenBiomes.size).toBe(BIOME_IDS.length);
   }, 25000);
 
-  it('keeps every dressing and Biome asset literal-quoted in src/ and covered by src/main.js preload', () => {
+  it('keeps every dressing and Biome asset literal-quoted in src/ and covered by modelLoader preload', () => {
     const { layout } = createRealPlanet(9090);
     const used = collectUsedAssetNames(join(ROOT, 'src'), MANIFEST);
 

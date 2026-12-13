@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { createPlanet } from '../src/planet.js';
-import { createDeliveryState, stepDelivery } from '../src/delivery.js';
-import { createMenuState, resumeRun } from '../src/menus.js';
+import { createPlanet } from '../src/game/planet.js';
+import { createDeliveryState, stepDelivery } from '../src/game/delivery.js';
+import { createMenuState, resumeRun } from '../src/ui/menus.js';
 import {
   CHECKPOINT_STORAGE_KEY,
   createCheckpointSnapshot,
@@ -12,7 +12,7 @@ import {
   shouldSaveCheckpointForDeliveryEvent,
   restoreCarFromCheckpoint,
   restoreDeliveryFromCheckpoint,
-} from '../src/checkpoint.js';
+} from '../src/game/checkpoint.js';
 
 function createMemoryStorage() {
   const map = new Map();

@@ -2,28 +2,28 @@ import { describe, expect, it } from 'vitest';
 import {
   CHUNK_PROP_MIN,
   generateChunkProps,
-} from '../src/chunkProps.js';
+} from '../src/game/chunkProps.js';
 import {
   collectActiveChunkProps,
   createChunkPropStream,
   updateChunkPropStreamForPos,
-} from '../src/chunkPropStream.js';
+} from '../src/game/chunkPropStream.js';
 import {
   ROAD_BUILDING_CLEARANCE,
   ROAD_WIDTH,
   distanceToRoadSegment,
   generatePlanetLayout,
-} from '../src/planetGenerator.js';
+} from '../src/game/planetGenerator.js';
 import {
   PLANET_RADIUS,
   greatCircleDistance,
   normalize,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 import {
   CHUNKS_PER_FACE,
   createTerrain,
   updateChunkRing,
-} from '../src/terrain.js';
+} from '../src/game/terrain.js';
 
 // Real GLB half-diagonal extents (verified from public/assets/*/*.glb * scale):
 // suburban building-type-a..t: up to 9.46 m; industrial building-a..t: up to 8.57 m.

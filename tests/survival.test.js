@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createPlayerOnSphere, HEARTS_MAX } from '../src/player.js';
+import { createPlayerOnSphere, HEARTS_MAX } from '../src/game/player.js';
 import {
   CAR_BASE_HEALTH,
   CAR_VARIANTS,
@@ -8,10 +8,10 @@ import {
   stepCarOnSphere,
   findNearestEnterableCar,
   tryEnterCarOnSphere,
-} from '../src/carModel.js';
-import { createZombieSwarm, spawnZombie } from '../src/zombies.js';
-import { createPlanet } from '../src/planet.js';
-import { greatCircleDistance, moveOnSphere } from '../src/sphere.js';
+} from '../src/game/carModel.js';
+import { createZombieSwarm, spawnZombie } from '../src/game/zombies.js';
+import { createPlanet } from '../src/game/planet.js';
+import { greatCircleDistance, moveOnSphere } from '../src/game/sphere.js';
 import {
   PLAYER_HIT_GRACE_SECONDS,
   HEART_REFILL_SECONDS,
@@ -22,7 +22,7 @@ import {
   stepCarDamage,
   resolveCarObstacleCollision,
   formatHealthHud,
-} from '../src/survival.js';
+} from '../src/game/survival.js';
 
 const DT = 1 / 60;
 const ORIGIN = { x: 0, y: 1, z: 0 };

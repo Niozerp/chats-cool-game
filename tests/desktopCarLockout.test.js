@@ -5,35 +5,35 @@ import {
   createCarOnSphere,
   stepCarOnSphere,
   BASE_CAR_STATS,
-} from '../src/carModel.js';
+} from '../src/game/carModel.js';
 import {
   resolveCarObstacleCollision,
   TREE_COLLISION_RADIUS,
-} from '../src/survival.js';
+} from '../src/game/survival.js';
 import {
   PLANET_RADIUS,
   greatCircleDistance,
   localFrame,
   moveOnSphere,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 import {
   createDesktopState,
   desktopBackend,
   stepDesktopState,
   desktopToCommands,
-} from '../src/desktopControls.js';
+} from '../src/input/desktopControls.js';
 import {
   createTouchState,
   resetTouchState,
   touchBackend,
-} from '../src/touchControls.js';
+} from '../src/input/touchControls.js';
 import {
   createInputSelector,
   activeBackend,
   recordInputAndResetInactive,
   syncInputForMenuTransition,
   bindHudButtonClick,
-} from '../src/input.js';
+} from '../src/input/input.js';
 import {
   play,
   openShop,
@@ -42,7 +42,7 @@ import {
   closeLevelUp,
   pause,
   resume,
-} from '../src/menus.js';
+} from '../src/ui/menus.js';
 import { fakeCanvas, fakeDocument, fakeTouchEl, fakeWindow } from './helpers.js';
 
 const DT = 1 / 60;
@@ -187,12 +187,13 @@ describe('Desktop driving key preventDefault during gameplay (ticket #85)', () =
     expect(clicks).toBe(1);
   });
 
-  it('wires #mute-btn, #pause-btn, #leave-level, and controls mode buttons through bindHudButtonClick in src/main.js', () => {
-    const mainSrc = readFileSync(resolve(process.cwd(), 'src/main.js'), 'utf8');
-    expect(mainSrc).toContain('bindHudButtonClick(muteBtn,');
-    expect(mainSrc).toContain('bindHudButtonClick(pauseBtnEl,');
-    expect(mainSrc).toContain('bindHudButtonClick(leaveEl,');
-    expect(mainSrc).toContain('bindHudButtonClick(btn,');
+  it('wires #mute-btn, #pause-btn, #leave-level, and controls mode buttons through bindHudButtonClick in UI/input shells', () => {
+    const modalsSrc = readFileSync(resolve(process.cwd(), 'src/ui/modals.js'), 'utf8');
+    const inputMgrSrc = readFileSync(resolve(process.cwd(), 'src/input/inputManager.js'), 'utf8');
+    expect(modalsSrc).toContain('bindHudButtonClick(muteBtn,');
+    expect(modalsSrc).toContain('bindHudButtonClick(pauseBtnEl,');
+    expect(modalsSrc).toContain('bindHudButtonClick(leaveEl,');
+    expect(inputMgrSrc).toContain('bindHudButtonClick(btn,');
   });
 });
 

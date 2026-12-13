@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PLANET_RADIUS, localFrame, moveOnSphere, rotateInTangentPlane } from '../src/sphere.js';
+import { PLANET_RADIUS, localFrame, moveOnSphere, rotateInTangentPlane } from '../src/game/sphere.js';
 import {
   BEACON_HEIGHT,
   computeCompass,
@@ -7,7 +7,7 @@ import {
   compassScreenPosition,
   beaconVisibilityDistance,
   isBeaconVisibleOverHorizon,
-} from '../src/navigation.js';
+} from '../src/ui/navigation.js';
 
 function offset(vec, meters) {
   return { x: vec.x * meters, y: vec.y * meters, z: vec.z * meters };

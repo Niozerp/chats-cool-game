@@ -1,35 +1,29 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collectUsedAssetNames } from '../scripts/standaloneAssets.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
+const assetsSrcDir = join(root, 'assets-src');
+const manifest = JSON.parse(readFileSync(join(assetsSrcDir, 'asset-index.json'), 'utf8'));
 const byName = new Map();
 for (const entries of Object.values(manifest)) {
   for (const e of entries) byName.set(e.name, e);
 }
 
-function usedAssetNames() {
-  const used = new Set();
-  for (const f of readdirSync(join(root, 'src'))) {
-    if (!f.endsWith('.js')) continue;
-    const src = readFileSync(join(root, 'src', f), 'utf8');
-    for (const m of src.matchAll(/['"]([A-Za-z0-9_-]+)['"]/g)) {
-      if (byName.has(m[1])) used.add(m[1]);
-    }
-  }
-  return [...used].sort();
+function resolveSourcePath(entry) {
+  return join(assetsSrcDir, entry.path.replace(/^assets\//, ''));
 }
 
 describe('GLB asset textures', () => {
   it('every referenced GLB has zero external image URIs and valid embedded image bytes', () => {
-    const used = usedAssetNames();
+    const used = [...collectUsedAssetNames(join(root, 'src'), manifest)].sort();
     expect(used.length).toBeGreaterThan(0);
     const broken = [];
     for (const name of used) {
       const entry = byName.get(name);
-      const buf = readFileSync(join(root, 'public', entry.path));
+      const buf = readFileSync(resolveSourcePath(entry));
       if (buf.readUInt32LE(0) !== 0x46546c67) continue;
       const jsonLen = buf.readUInt32LE(12);
       const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
@@ -57,7 +51,7 @@ describe('GLB asset textures', () => {
     for (const name of mustHaveImage) {
       const entry = byName.get(name);
       expect(entry, `missing manifest entry ${name}`).toBeDefined();
-      const buf = readFileSync(join(root, 'public', entry.path));
+      const buf = readFileSync(resolveSourcePath(entry));
       const jsonLen = buf.readUInt32LE(12);
       const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
       expect((gltf.images || []).length, `${name} has no embedded image`).toBeGreaterThan(0);

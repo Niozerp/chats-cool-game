@@ -7,11 +7,14 @@ import {
   createInputSelector,
   activeBackend,
   recordInput,
+  recordInputAndResetInactive,
   setControlsSetting,
+  setControlsSettingAndResetInactive,
+  syncInputForMenuTransition,
   loadControlsSetting,
   saveControlsSetting,
-} from '../src/input.js';
-import { shortestAngle, nearestTarget, resolveGunAim } from '../src/aim.js';
+} from '../src/input/input.js';
+import { shortestAngle, nearestTarget, resolveGunAim } from '../src/input/aim.js';
 
 describe('cameraOffsetFor', () => {
   it('gives the desktop camera greater height and distance than touch', () => {
@@ -27,7 +30,7 @@ describe('cameraOffsetFor', () => {
   });
 
   it('drops lower and closer On foot than while driving, per backend', () => {
-    for (const backend of ['desktop', 'touch']) {
+    for (const backend of ['desktop', 'touch', 'gamepad']) {
       const drive = cameraOffsetFor(backend, true);
       const foot = cameraOffsetFor(backend, false);
       expect(foot.height).toBeLessThan(drive.height);
@@ -35,11 +38,14 @@ describe('cameraOffsetFor', () => {
     }
   });
 
-  it('exposes presets for both backends and both states', () => {
+  it('exposes presets for all three backends and both states', () => {
     expect(cameraOffsetFor('desktop', true)).toEqual(CAMERA_PRESETS.desktop.driving);
     expect(cameraOffsetFor('desktop', false)).toEqual(CAMERA_PRESETS.desktop.onFoot);
     expect(cameraOffsetFor('touch', true)).toEqual(CAMERA_PRESETS.touch.driving);
     expect(cameraOffsetFor('touch', false)).toEqual(CAMERA_PRESETS.touch.onFoot);
+    expect(cameraOffsetFor('gamepad', true)).toEqual(CAMERA_PRESETS.gamepad.driving);
+    expect(cameraOffsetFor('gamepad', false)).toEqual(CAMERA_PRESETS.gamepad.onFoot);
+    expect(CAMERA_PRESETS.gamepad).toEqual(CAMERA_PRESETS.desktop);
   });
 });
 
@@ -56,7 +62,7 @@ describe('input backend selection and Controls setting (ticket #41)', () => {
     expect(activeBackend(phone)).toBe('touch');
   });
 
-  it('Touch and Desktop settings override automatic switching', () => {
+  it('Touch, Desktop, and Gamepad settings override automatic switching', () => {
     const sel = createInputSelector({ initialCoarse: false, setting: 'touch' });
     expect(activeBackend(sel)).toBe('touch');
     expect(recordInput(sel, 'desktop')).toBe('touch');
@@ -64,18 +70,65 @@ describe('input backend selection and Controls setting (ticket #41)', () => {
     expect(setControlsSetting(sel, 'desktop')).toBe('desktop');
     expect(recordInput(sel, 'touch')).toBe('desktop');
 
+    expect(setControlsSetting(sel, 'gamepad')).toBe('gamepad');
+    expect(recordInput(sel, 'touch')).toBe('gamepad');
+
     // Returning to Auto resumes the most recent real input type
     expect(setControlsSetting(sel, 'auto')).toBe('touch');
+    expect(recordInput(sel, 'gamepad')).toBe('gamepad');
+    expect(activeBackend(sel)).toBe('gamepad');
   });
 
-  it('ignores invalid settings and invalid input kinds', () => {
-    expect(CONTROLS_MODES).toEqual(['auto', 'touch', 'desktop']);
-    const sel = createInputSelector({ initialCoarse: false, setting: 'gamepad' });
+  it('ignores invalid settings and invalid input kinds while accepting gamepad', () => {
+    expect(CONTROLS_MODES).toEqual(['auto', 'touch', 'desktop', 'gamepad']);
+    const validGamepad = createInputSelector({ initialCoarse: false, setting: 'gamepad' });
+    expect(validGamepad.setting).toBe('gamepad');
+    expect(activeBackend(validGamepad)).toBe('gamepad');
+
+    const sel = createInputSelector({ initialCoarse: false, setting: 'joystick' });
     expect(sel.setting).toBe('auto');
     setControlsSetting(sel, 'invalid');
     expect(sel.setting).toBe('auto');
     recordInput(sel, 'unknown');
     expect(activeBackend(sel)).toBe('desktop');
+  });
+
+  it('resets outgoing backend on 3-backend switches and menu transitions while preserving Desktop palm-touch guard', () => {
+    const sel = createInputSelector({ initialCoarse: false, setting: 'auto' });
+    const cleared = [];
+    const resetters = {
+      desktop: () => cleared.push('desktop'),
+      touch: () => cleared.push('touch'),
+      gamepad: () => cleared.push('gamepad'),
+    };
+
+    // Palm-touch while holding Desktop driving keys is ignored.
+    const palm = recordInputAndResetInactive(sel, 'touch', resetters, {
+      intentional: false,
+      hasActiveDesktopKeys: true,
+    });
+    expect(palm).toEqual({ active: 'desktop', switched: false, cleared: null });
+    expect(cleared).toEqual([]);
+
+    // Gamepad activity switches from desktop and resets desktop.
+    const toGp = recordInputAndResetInactive(sel, 'gamepad', resetters);
+    expect(toGp).toEqual({ active: 'gamepad', switched: true, cleared: 'desktop' });
+    expect(cleared).toEqual(['desktop']);
+
+    // Switching from gamepad to touch resets gamepad.
+    const toTouch = recordInputAndResetInactive(sel, 'touch', resetters, { intentional: true });
+    expect(toTouch).toEqual({ active: 'touch', switched: true, cleared: 'gamepad' });
+    expect(cleared).toEqual(['desktop', 'gamepad']);
+
+    // Manual setting change to gamepad resets touch.
+    const lockGp = setControlsSettingAndResetInactive(sel, 'gamepad', resetters);
+    expect(lockGp).toEqual({ active: 'gamepad', switched: true, cleared: 'touch' });
+
+    // Menu transitions reset desktop, touch, and gamepad.
+    cleared.length = 0;
+    const tr = syncInputForMenuTransition('playing', 'paused', resetters);
+    expect(tr.reset).toBe(true);
+    expect(cleared).toEqual(['desktop', 'touch', 'gamepad']);
   });
 
   it('persists and loads the Controls setting via storage', () => {
@@ -86,10 +139,15 @@ describe('input backend selection and Controls setting (ticket #41)', () => {
     };
     expect(loadControlsSetting(storage)).toBe('auto');
     saveControlsSetting('touch', storage);
-    expect(store.get(CONTROLS_SETTING_KEY)).toBe('touch');
+    expect(JSON.parse(store.get(CONTROLS_SETTING_KEY))).toMatchObject({
+      schemaVersion: 2,
+      controls: 'touch',
+    });
     expect(loadControlsSetting(storage)).toBe('touch');
     saveControlsSetting('desktop', storage);
     expect(loadControlsSetting(storage)).toBe('desktop');
+    saveControlsSetting('gamepad', storage);
+    expect(loadControlsSetting(storage)).toBe('gamepad');
     store.set(CONTROLS_SETTING_KEY, 'corrupt');
     expect(loadControlsSetting(storage)).toBe('auto');
   });

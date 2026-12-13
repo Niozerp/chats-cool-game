@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BIOME_IDS } from '../src/biomeAssets.js';
+import { BIOME_IDS } from '../src/assets/biomeAssets.js';
 import {
   BIOME_DEFINITIONS,
   sampleBiome,
   sampleBiomeGroundColor,
-} from '../src/biomes.js';
-import { PLANET_RADIUS, localFrame, moveOnSphere } from '../src/sphere.js';
+} from '../src/game/biomes.js';
+import { PLANET_RADIUS, localFrame, moveOnSphere } from '../src/game/sphere.js';
 
 function sampleSpherePoints(count) {
   const pts = [];

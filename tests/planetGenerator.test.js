@@ -15,11 +15,11 @@ import {
   distanceToRoadSegment,
   buildRoadRibbonData,
   buildTownStreetsData,
-} from '../src/planetGenerator.js';
-import { createTerrain, setTerrainPads, sampleTerrainHeight } from '../src/terrain.js';
-import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/sphere.js';
-import { ARCHETYPE_ORDER, createCarOnSphere, stepCarOnSphere } from '../src/carModel.js';
-import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/player.js';
+} from '../src/game/planetGenerator.js';
+import { createTerrain, setTerrainPads, sampleTerrainHeight } from '../src/game/terrain.js';
+import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/game/sphere.js';
+import { DEFAULT_UNLOCKED_ARCHETYPES, createCarOnSphere, stepCarOnSphere } from '../src/game/carModel.js';
+import { createPlayerOnSphere, stepPlayerOnSphere } from '../src/game/player.js';
 import {
   GATE_TO_DOOR_MIN,
   GATE_TO_DOOR_MAX,
@@ -27,10 +27,10 @@ import {
   isInDropOffZone,
   resolveCarYardCollision,
   resolvePlayerYardCollision,
-} from '../src/yard.js';
+} from '../src/game/yard.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
+const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));
 const suburbanAssets = new Set(manifest['city-kit-suburban'].map((e) => e.name));
 const characterAssets = new Set(manifest['blocky-characters'].map((e) => e.name));
 
@@ -203,12 +203,12 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
 
     const seenArchetypes = new Set();
     for (const fc of layout.foundCars) {
-      expect(ARCHETYPE_ORDER).toContain(fc.archetype);
+      expect(DEFAULT_UNLOCKED_ARCHETYPES).toContain(fc.archetype);
       seenArchetypes.add(fc.archetype);
       expect(len(fc.pos)).toBeCloseTo(1, 9);
       expect(dot(fc.pos, fc.forward)).toBeCloseTo(0, 9);
     }
-    expect(seenArchetypes.size).toBe(ARCHETYPE_ORDER.length);
+    expect(seenArchetypes.size).toBe(DEFAULT_UNLOCKED_ARCHETYPES.length);
   });
 
   it('keeps all Town buildings clear of incoming inter-Town Roads', () => {

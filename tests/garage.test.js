@@ -9,14 +9,14 @@ import {
   repairCar,
   FOUND_CAR_PROMPT_RADIUS,
   formatNearbyCarPrompt,
-} from '../src/garage.js';
+} from '../src/game/garage.js';
 import {
   BASE_CAR_STATS,
   CAR_VARIANTS,
   createCarOnSphere,
   createFoundCarOnSphere,
   stepCarOnSphere,
-} from '../src/carModel.js';
+} from '../src/game/carModel.js';
 import {
   createShopState,
   buyShopOffer,
@@ -24,24 +24,25 @@ import {
   getGearModifiers,
   applyCarGear,
   findStoppedShop,
-} from '../src/shop.js';
-import { createPlanet } from '../src/planet.js';
+} from '../src/game/shop.js';
+import { createPlanet } from '../src/game/planet.js';
 
 describe('Garage stock and Car handling (ticket #53)', () => {
-  it('lists fast, heavy, and drifty Cars at 800, 1500, and 3000 Cash using glossary health wording', () => {
-    expect(GARAGE_CARS.map((c) => c.archetype)).toEqual(['fast', 'heavy', 'drifty']);
-    expect(GARAGE_CARS.map((c) => c.price)).toEqual([800, 1500, 3000]);
+  it('lists all 5 Garage Cars at spec prices using glossary health wording', () => {
+    expect(GARAGE_CARS.map((c) => c.archetype)).toEqual(['fast', 'heavy', 'drifty', 'ram', 'turbo']);
+    expect(GARAGE_CARS.map((c) => c.price)).toEqual([800, 1500, 3000, 2200, 3500]);
     for (const car of GARAGE_CARS) {
       expect(car.description).toContain('health');
       expect(car.description).not.toContain('HP');
     }
   });
 
-  it('marks garage offers affordable by Cash and marks the current Car as owned', () => {
+  it('marks garage offers affordable by Cash, marks the current Car as owned, and gates Milestone Cars', () => {
     const starter = { ...createCarOnSphere(), archetype: null, stats: BASE_CAR_STATS };
     const offersAt1000 = getGarageOffers(starter, 1000);
-    expect(offersAt1000).toHaveLength(3);
-    expect(offersAt1000.map((o) => o.affordable)).toEqual([true, false, false]);
+    expect(offersAt1000).toHaveLength(5);
+    expect(offersAt1000.map((o) => o.affordable)).toEqual([true, false, false, false, false]);
+    expect(offersAt1000.map((o) => o.locked)).toEqual([false, false, false, true, true]);
     expect(offersAt1000.every((o) => o.owned === false)).toBe(true);
 
     const fastCar = { ...createCarOnSphere(), archetype: 'fast', stats: CAR_VARIANTS.fast };
@@ -50,6 +51,8 @@ describe('Garage stock and Car handling (ticket #53)', () => {
     expect(offersInFast[0].affordable).toBe(false);
     expect(offersInFast[1].affordable).toBe(true);
     expect(offersInFast[2].affordable).toBe(true);
+    expect(offersInFast[3].locked).toBe(true);
+    expect(offersInFast[4].locked).toBe(true);
   });
 
   it('gives each Car type distinct handling under stepCarOnSphere', () => {

@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from '../src/carModels.js';
+import { CAR_GUN_ASSET, CAR_GUN_NOSE_OFFSET, CAR_GUN_HEIGHT } from '../src/assets/carModels.js';
 
-const manifest = JSON.parse(readFileSync(new URL('../public/assets/asset-index.json', import.meta.url), 'utf8'));
+const manifest = JSON.parse(readFileSync(new URL('../assets-src/asset-index.json', import.meta.url), 'utf8'));
 const assetNames = new Set(Object.values(manifest).flat().map((e) => e.name));
 
 describe('car gun mount (ticket #32)', () => {

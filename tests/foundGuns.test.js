@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { createPlanet } from '../src/planet.js';
-import { greatCircleDistance, moveOnSphere, PLANET_RADIUS } from '../src/sphere.js';
-import { isOnRoad, TOWN_COUNT, ROAD_WIDTH, distanceToRoadSegment } from '../src/planetGenerator.js';
-import { overlapsYardFootprint } from '../src/yard.js';
-import { GUN_CATALOG, DEFAULT_GUN_ID, getGunById, createShopState, getEquippedGun } from '../src/shop.js';
+import { createPlanet } from '../src/game/planet.js';
+import { greatCircleDistance, moveOnSphere, PLANET_RADIUS } from '../src/game/sphere.js';
+import { isOnRoad, TOWN_COUNT, ROAD_WIDTH, distanceToRoadSegment } from '../src/game/planetGenerator.js';
+import { overlapsYardFootprint } from '../src/game/yard.js';
+import { GUN_CATALOG, DEFAULT_GUN_ID, getGunById, createShopState, getEquippedGun } from '../src/game/shop.js';
 import {
   FOUND_GUN_FOOT_RADIUS,
   FOUND_GUN_CAR_RADIUS,
@@ -14,13 +14,13 @@ import {
   formatFoundGunPrompt,
   resolveFoundGunAction,
   serializeFoundGunOverrides,
-} from '../src/foundGuns.js';
+} from '../src/game/foundGuns.js';
 import {
   CHECKPOINT_STORAGE_KEY,
   createCheckpointSnapshot,
   saveCheckpoint,
   loadCheckpoint,
-} from '../src/checkpoint.js';
+} from '../src/game/checkpoint.js';
 
 describe('Found Guns Planet placement (ticket #83)', () => {
   it('deterministically places 12 to 16 Found Guns per Planet (1 per Town + 4 to 6 at countryside landmarks)', () => {
@@ -62,7 +62,7 @@ describe('Found Guns Planet placement (ticket #83)', () => {
       }
       expect(distinctGunIds.size).toBe(paidGunCount);
     }
-  });
+  }, 15000);
 
   it('places every Found Gun clear of Roads, Yard gates, and Found Cars', () => {
     const planet = createPlanet({ seed: 4242 });

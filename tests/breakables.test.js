@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { collectUsedAssetNames } from '../scripts/standaloneAssets.mjs';
 import {
   BREAKABLE_PROP_ASSETS,
   ALL_BREAKABLE_ASSETS,
@@ -13,18 +14,18 @@ import {
   isBreakableBroken,
   getActiveBreakables,
   resolveCarBreakableCollisions,
-} from '../src/breakables.js';
-import { createAssetIndex } from '../src/assetIndex.js';
-import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/sphere.js';
-import { createCarOnSphere } from '../src/carModel.js';
-import { createProgressionState, collectCoins } from '../src/progression.js';
-import { createTerrain } from '../src/terrain.js';
-import { generatePlanetLayout, ROAD_WIDTH, distanceToRoadSegment } from '../src/planetGenerator.js';
-import { resolveCarObstacleCollision } from '../src/survival.js';
-import { createZombieSwarm, spawnZombie, stepZombies } from '../src/zombies.js';
+} from '../src/game/breakables.js';
+import { createAssetIndex } from '../src/assets/assetIndex.js';
+import { PLANET_RADIUS, greatCircleDistance, localFrame, moveOnSphere } from '../src/game/sphere.js';
+import { createCarOnSphere } from '../src/game/carModel.js';
+import { createProgressionState, collectCoins } from '../src/game/progression.js';
+import { createTerrain } from '../src/game/terrain.js';
+import { generatePlanetLayout, ROAD_WIDTH, distanceToRoadSegment } from '../src/game/planetGenerator.js';
+import { resolveCarObstacleCollision } from '../src/game/survival.js';
+import { createZombieSwarm, spawnZombie, stepZombies } from '../src/game/zombies.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const manifest = JSON.parse(readFileSync(join(root, 'public', 'assets', 'asset-index.json'), 'utf8'));
+const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));
 const assetIndex = createAssetIndex(manifest);
 
 describe('Breakable props logic (ticket #82)', () => {
@@ -33,14 +34,7 @@ describe('Breakable props logic (ticket #82)', () => {
     expect(BREAKABLE_PROP_ASSETS.crates.length).toBeGreaterThan(0);
     expect(BREAKABLE_PROP_ASSETS.barriers.length).toBeGreaterThan(0);
 
-    const bundledLiterals = new Set();
-    for (const file of readdirSync(join(root, 'src'))) {
-      if (!file.endsWith('.js')) continue;
-      const src = readFileSync(join(root, 'src', file), 'utf8');
-      for (const m of src.matchAll(/['"]([A-Za-z0-9_-]+)['"]/g)) {
-        bundledLiterals.add(m[1]);
-      }
-    }
+    const bundledLiterals = collectUsedAssetNames(join(root, 'src'), manifest);
 
     for (const name of ALL_BREAKABLE_ASSETS) {
       const resolved = assetIndex.resolve(name);

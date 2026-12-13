@@ -10,7 +10,7 @@ import {
   nearCar,
   exitPosition,
   ENTER_RADIUS,
-} from '../src/carModel.js';
+} from '../src/game/carModel.js';
 
 const DT = 1 / 60;
 
@@ -258,7 +258,7 @@ describe('enter / exit', () => {
 });
 
 describe('car stat variants', () => {
-  it('variants exist only for the three archetypes in ARCHETYPE_ORDER', () => {
+  it('variants exist only for the archetypes in ARCHETYPE_ORDER', () => {
     expect(Object.keys(CAR_VARIANTS).sort()).toEqual([...ARCHETYPE_ORDER].sort());
   });
 
@@ -270,7 +270,9 @@ describe('car stat variants', () => {
     expect(carStatsForOwned(1).archetype).toBe('fast');
     expect(carStatsForOwned(2).archetype).toBe('heavy');
     expect(carStatsForOwned(3).archetype).toBe('drifty');
-    expect(carStatsForOwned(4).archetype).toBe('drifty');
+    expect(carStatsForOwned(4).archetype).toBe('ram');
+    expect(carStatsForOwned(5).archetype).toBe('turbo');
+    expect(carStatsForOwned(6).archetype).toBe('turbo');
   });
 
   it('stepCar honors variant stats', () => {

@@ -13,7 +13,7 @@ import {
   signedTangentAngle,
   horizonDistance,
   intersectSphereRay,
-} from '../src/sphere.js';
+} from '../src/game/sphere.js';
 
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const len = (a) => Math.hypot(a.x, a.y, a.z);
