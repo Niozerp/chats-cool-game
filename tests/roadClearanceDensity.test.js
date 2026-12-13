@@ -12,7 +12,6 @@ import {
   ROAD_BUILDING_CLEARANCE,
   ROAD_WIDTH,
   distanceToRoadSegment,
-  generatePlanetLayout,
 } from '../src/game/planetGenerator.js';
 import {
   PLANET_RADIUS,
@@ -21,9 +20,9 @@ import {
 } from '../src/game/sphere.js';
 import {
   CHUNKS_PER_FACE,
-  createTerrain,
   updateChunkRing,
 } from '../src/game/terrain.js';
+import { getCachedTerrainLayout } from './helpers/planetFixture.js';
 
 // Real GLB half-diagonal extents (verified from public/assets/*/*.glb * scale):
 // suburban building-type-a..t: up to 9.46 m; industrial building-a..t: up to 8.57 m.
@@ -35,8 +34,7 @@ describe('Road clearance for all buildings and world density', () => {
     expect(ROAD_BUILDING_CLEARANCE).toBeGreaterThanOrEqual(SUBURBAN_BUILDING_MIN_ROAD_DIST);
 
     for (let seed = 1; seed <= 10; seed++) {
-      const terrain = createTerrain(seed, PLANET_RADIUS);
-      const layout = generatePlanetLayout(seed, terrain, PLANET_RADIUS);
+      const { layout } = getCachedTerrainLayout(seed, PLANET_RADIUS);
 
       const assertClear = (label, pos) => {
         for (const road of layout.roads) {
@@ -68,8 +66,7 @@ describe('Road clearance for all buildings and world density', () => {
 
   it('keeps every chunk-generated suburban and industrial building clear of inter-Town Roads', () => {
     for (let seed = 1; seed <= 2; seed++) {
-      const terrain = createTerrain(seed, PLANET_RADIUS);
-      const layout = generatePlanetLayout(seed, terrain, PLANET_RADIUS);
+      const { terrain, layout } = getCachedTerrainLayout(seed, PLANET_RADIUS);
       const seenChunks = new Set();
 
       for (const road of layout.roads) {
@@ -112,8 +109,7 @@ describe('Road clearance for all buildings and world density', () => {
   it('populates open chunks and road corridors densely enough that the Planet does not feel empty', () => {
     expect(CHUNK_PROP_MIN).toBeGreaterThanOrEqual(80);
 
-    const terrain = createTerrain(1, PLANET_RADIUS);
-    const layout = generatePlanetLayout(1, terrain, PLANET_RADIUS);
+    const { terrain, layout } = getCachedTerrainLayout(1, PLANET_RADIUS);
 
     let sampled = 0;
     let totalProps = 0;

@@ -18,18 +18,15 @@ import {
 import {
   ROAD_WIDTH,
   distanceToRoadSegment,
-  generatePlanetLayout,
   isOnRoad,
 } from '../src/game/planetGenerator.js';
 import { PLANET_RADIUS, dot, greatCircleDistance, localFrame, withinChordDistance } from '../src/game/sphere.js';
-import { CHUNKS_PER_FACE, chunkCenter, chunkId, createTerrain, setTerrainPads } from '../src/game/terrain.js';
+import { CHUNKS_PER_FACE, chunkCenter, chunkId, createTerrain } from '../src/game/terrain.js';
 import { overlapsYardFootprint } from '../src/game/yard.js';
+import { getCachedTerrainLayout } from './helpers/planetFixture.js';
 
 function createRealPlanet(seed = 42) {
-  const terrain = createTerrain(seed, PLANET_RADIUS);
-  const layout = generatePlanetLayout(terrain.seed, terrain, PLANET_RADIUS);
-  setTerrainPads(terrain, layout.pads);
-  return { terrain, layout };
+  return getCachedTerrainLayout(seed, PLANET_RADIUS);
 }
 
 function emptyLayout() {

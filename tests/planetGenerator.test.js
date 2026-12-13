@@ -28,6 +28,7 @@ import {
   resolveCarYardCollision,
   resolvePlayerYardCollision,
 } from '../src/game/yard.js';
+import { getCachedTerrainLayout } from './helpers/planetFixture.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'assets-src', 'asset-index.json'), 'utf8'));
@@ -213,8 +214,7 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
 
   it('keeps all Town buildings clear of incoming inter-Town Roads', () => {
     for (const seed of [4501, 7777, 1337, 9001]) {
-      const terrain = createTerrain(seed);
-      const layout = generatePlanetLayout(seed, terrain);
+      const { layout } = getCachedTerrainLayout(seed);
       for (const town of layout.towns) {
         const buildings = [town.restaurant, ...town.shops, ...town.houses];
         for (const b of buildings) {
@@ -228,9 +228,7 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
   });
 
   it('builds merged Town streets conforming to the curved sphere and matching isOnRoad', () => {
-    const terrain = createTerrain(4501);
-    const layout = generatePlanetLayout(4501, terrain);
-    setTerrainPads(terrain, layout.pads);
+    const { terrain, layout } = getCachedTerrainLayout(4501);
     const town = layout.towns[0];
     const streets = buildTownStreetsData(terrain, town);
     expect(streets.positions.length).toBeGreaterThan(30);
@@ -271,9 +269,7 @@ describe('Planet Generator: Towns, Roads, and Found Cars (ticket #45)', () => {
 
   it('places Customers in Town houses and lone countryside farmhouses with 10-20 m Yards reachable On foot from the Road (ticket #46)', () => {
     for (const seed of [4601, 7777, 1337]) {
-      const terrain = createTerrain(seed);
-      const layout = generatePlanetLayout(seed, terrain);
-      setTerrainPads(terrain, layout.pads);
+      const { terrain, layout } = getCachedTerrainLayout(seed);
 
       const townCustomers = layout.customers.filter((c) => c.location === 'town');
       const farmCustomers = layout.customers.filter((c) => c.location === 'farmhouse');

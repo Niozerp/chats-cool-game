@@ -31,6 +31,7 @@ import { PLANET_RADIUS, dot, greatCircleDistance, localFrame, moveOnSphere, norm
 import { CAR_OBSTACLE_BODY_RADIUS, resolveCarObstacleCollision } from '../src/game/survival.js';
 import { createTerrain, setTerrainPads, updateChunkRing } from '../src/game/terrain.js';
 import { overlapsYardFootprint } from '../src/game/yard.js';
+import { getCachedTerrainLayout } from './helpers/planetFixture.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const MANIFEST = JSON.parse(
@@ -48,12 +49,8 @@ function createRealPlanet(seed) {
   return { terrain, layout };
 }
 
-const cachedPlanets = new Map();
 function getCachedPlanet(seed) {
-  if (!cachedPlanets.has(seed)) {
-    cachedPlanets.set(seed, createRealPlanet(seed));
-  }
-  return cachedPlanets.get(seed);
+  return getCachedTerrainLayout(seed, PLANET_RADIUS);
 }
 
 describe('Inter-Town Road-shoulder dressing (ticket #90)', () => {

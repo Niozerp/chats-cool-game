@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createPlanet } from '../src/game/planet.js';
+import { getCachedPlanet } from './helpers/planetFixture.js';
 import { greatCircleDistance, moveOnSphere, PLANET_RADIUS } from '../src/game/sphere.js';
 import { isOnRoad, TOWN_COUNT, ROAD_WIDTH, distanceToRoadSegment } from '../src/game/planetGenerator.js';
 import { overlapsYardFootprint } from '../src/game/yard.js';
@@ -65,7 +66,7 @@ describe('Found Guns Planet placement (ticket #83)', () => {
   }, 15000);
 
   it('places every Found Gun clear of Roads, Yard gates, and Found Cars', () => {
-    const planet = createPlanet({ seed: 4242 });
+    const planet = getCachedPlanet(4242);
     const { layout, radius } = planet;
 
     for (const fg of layout.foundGuns) {
@@ -246,7 +247,7 @@ describe('Found Guns checkpoint persistence (ticket #83)', () => {
   it('saves and restores equipped gunId and swapped Found Gun spots without altering untouched spots', () => {
     const storage = createMemoryStorage();
     const seed = 7777;
-    const planet = createPlanet({ seed });
+    const planet = getCachedPlanet(seed);
     const shopState = createShopState(seed);
     const spots = createFoundGunsState(planet.layout.foundGuns);
 
@@ -289,7 +290,7 @@ describe('Found Guns checkpoint persistence (ticket #83)', () => {
     });
 
     // Reconstruct Planet + Found Guns from checkpoint.
-    const reloadedPlanet = createPlanet({ seed: loaded.seed });
+    const reloadedPlanet = getCachedPlanet(loaded.seed);
     const restoredSpots = createFoundGunsState(reloadedPlanet.layout.foundGuns, loaded.foundGunOverrides);
     expect(restoredSpots.find((s) => s.id === firstSpot.id).gunId).toBe('dart');
     expect(restoredSpots.find((s) => s.id === secondSpot.id).gunId).toBe(firstOriginal);
@@ -334,7 +335,7 @@ describe('Found Guns breakable clearance and Car exit decision (spec #76 review)
   it('guarantees zero overlap between layout.foundGuns and layout.breakableProps across seeds', () => {
     const seeds = [1, 42, 1337, 9001, 20261211];
     for (const seed of seeds) {
-      const planet = createPlanet({ seed });
+      const planet = getCachedPlanet(seed);
       const { foundGuns, breakableProps } = planet.layout;
       expect(foundGuns.length).toBeGreaterThanOrEqual(12);
       expect(breakableProps.length).toBeGreaterThan(0);
