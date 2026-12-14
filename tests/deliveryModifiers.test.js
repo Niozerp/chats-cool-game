@@ -664,6 +664,7 @@ describe('Modifier/Hot Streak HUD formatting, DOM toggle, and checkpoint round-t
       settings: { sound: true, cameraShake: true },
       metaState: createMetaState(),
     });
+    state.menu.screen = 'playing';
     state.deliveryState = createDeliveryState(state.planet.layout, 12107, state.planet.radius);
     state.zombieSwarm = createZombieSwarm(12107);
     // Delivery 1 is plain and hotStreak is 0 -> both hidden

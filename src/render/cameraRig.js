@@ -112,7 +112,7 @@ export function createCameraRig({ camera, scene }) {
   let lookAheadY = 0;
   let lookAheadZ = 0;
   let currentDriftYaw = 0;
-  let lastShakeOffset = { x: 0, y: 0 };
+  const lastShakeOffset = { x: 0, y: 0 };
   let titleOrbitAngle = TITLE_STATIC_ORBIT_ANGLE;
   let cameraMode = 'chase';
 
@@ -124,7 +124,8 @@ export function createCameraRig({ camera, scene }) {
     lookAheadY = 0;
     lookAheadZ = 0;
     currentDriftYaw = 0;
-    lastShakeOffset = { x: 0, y: 0 };
+    lastShakeOffset.x = 0;
+    lastShakeOffset.y = 0;
     titleOrbitAngle = TITLE_STATIC_ORBIT_ANGLE;
     cameraMode = 'chase';
     if (camera && Number.isFinite(camera.fov) && Math.abs(camera.fov - baseFov) > 1e-4) {
@@ -161,7 +162,8 @@ export function createCameraRig({ camera, scene }) {
         camera.fov = baseFov;
         camera.updateProjectionMatrix?.();
       }
-      lastShakeOffset = { x: 0, y: 0 };
+      lastShakeOffset.x = 0;
+      lastShakeOffset.y = 0;
       const terrain = state.planet.terrain;
       const focusTerrainH = terrain ? sampleTerrainHeight(terrain, focus.pos) : 0;
       const orbitForward = rotateInTangentPlane(state.viewForward, focus.pos, titleOrbitAngle);
@@ -285,7 +287,8 @@ export function createCameraRig({ camera, scene }) {
       !reducedMotion &&
       state.menu.screen === 'playing';
     const shakeOffset = stepCameraShake(state.cameraShake, dt, shakeEnabled);
-    lastShakeOffset = shakeOffset;
+    lastShakeOffset.x = shakeOffset.x;
+    lastShakeOffset.y = shakeOffset.y;
 
     const orbitFrame = localFrame(focus.pos, orbitForward);
     camera.position.set(

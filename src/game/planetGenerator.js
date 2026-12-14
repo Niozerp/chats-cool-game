@@ -2278,7 +2278,7 @@ export function buildRoadRibbonData(terrain, road, opts = {}) {
   const positions = new Float32Array(vertCount * 3);
   const normals = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
-  const indices = new Uint16Array(steps * 6);
+  const indices = vertCount > 65535 ? new Uint32Array(steps * 6) : new Uint16Array(steps * 6);
 
   for (let i = 0; i <= steps; i++) {
     const dist = (road.length * i) / steps;
@@ -2359,7 +2359,7 @@ function mergeGeometryParts(parts) {
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2);
-  const indices = new Uint16Array(totalIndices);
+  const indices = totalVerts > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
 
   let vOff = 0;
   let iOff = 0;

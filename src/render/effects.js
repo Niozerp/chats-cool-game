@@ -572,7 +572,10 @@ export function createParticleSystem(scene) {
 
     // 1. Tumbling cubes
     let cubeIdx = 0;
-    cubePool.forEachActive((p) => {
+    const cubeSlots = cubePool.slots;
+    for (let i = 0, cap = cubePool.getEffectiveCap(); i < cap; i++) {
+      const p = cubeSlots[i];
+      if (!p._active) continue;
       const ratio = Math.max(0.08, p.life / p.maxLife);
       dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.set(p.rx, p.ry, 0);
@@ -581,12 +584,15 @@ export function createParticleSystem(scene) {
       cubeMesh.setMatrixAt(cubeIdx, dummy.matrix);
       cubeMesh.setColorAt(cubeIdx, colorTmp.setHex(p.color));
       cubeIdx++;
-    });
+    }
     syncMeshCount(cubeMesh, cubeIdx);
 
     // 2. Soft expanding smoke puffs
     let smokeIdx = 0;
-    smokePool.forEachActive((p) => {
+    const smokeSlots = smokePool.slots;
+    for (let i = 0, cap = smokePool.getEffectiveCap(); i < cap; i++) {
+      const p = smokeSlots[i];
+      if (!p._active) continue;
       const progress = 1 - Math.max(0, p.life / p.maxLife);
       const radius = p.scale + (p.endScale - p.scale) * progress;
       const fadeScale = Math.max(0.05, 1 - progress * progress);
@@ -597,12 +603,15 @@ export function createParticleSystem(scene) {
       smokeMesh.setMatrixAt(smokeIdx, dummy.matrix);
       smokeMesh.setColorAt(smokeIdx, colorTmp.setHex(p.color));
       smokeIdx++;
-    });
+    }
     syncMeshCount(smokeMesh, smokeIdx);
 
     // 3. Velocity-aligned elongated HDR sparks
     let sparkIdx = 0;
-    sparkPool.forEachActive((p) => {
+    const sparkSlots = sparkPool.slots;
+    for (let i = 0, cap = sparkPool.getEffectiveCap(); i < cap; i++) {
+      const p = sparkSlots[i];
+      if (!p._active) continue;
       const ratio = Math.max(0.08, p.life / p.maxLife);
       dummy.position.set(p.x, p.y, p.z);
       const speed = Math.hypot(p.vx, p.vy, p.vz);
@@ -619,12 +628,15 @@ export function createParticleSystem(scene) {
       sparkMesh.setMatrixAt(sparkIdx, dummy.matrix);
       sparkMesh.setColorAt(sparkIdx, colorTmp.setHex(p.color).multiplyScalar(p.hdrScale * ratio));
       sparkIdx++;
-    });
+    }
     syncMeshCount(sparkMesh, sparkIdx);
 
     // 4. Expanding ground decal rings aligned to local sphere normal
     let ringIdx = 0;
-    decalRingPool.forEachActive((p) => {
+    const ringSlots = decalRingPool.slots;
+    for (let i = 0, cap = decalRingPool.getEffectiveCap(); i < cap; i++) {
+      const p = ringSlots[i];
+      if (!p._active) continue;
       const ratio = Math.max(0, p.life / p.maxLife);
       const progress = 1 - ratio;
       const r = p.startRadius + (p.endRadius - p.startRadius) * (1 - (1 - progress) * (1 - progress));
@@ -641,12 +653,15 @@ export function createParticleSystem(scene) {
       decalRingMesh.setMatrixAt(ringIdx, dummy.matrix);
       decalRingMesh.setColorAt(ringIdx, colorTmp.setHex(p.color).multiplyScalar(p.hdrScale * ratio));
       ringIdx++;
-    });
+    }
     syncMeshCount(decalRingMesh, ringIdx);
 
     // 5. Pooled rear tire skid ribbons
     let skidIdx = 0;
-    skidPool.forEachActive((p) => {
+    const skidSlots = skidPool.slots;
+    for (let i = 0, cap = skidPool.getEffectiveCap(); i < cap; i++) {
+      const p = skidSlots[i];
+      if (!p._active) continue;
       const ratio = Math.max(0, p.life / p.maxLife);
       const widthFade = ratio < 0.25 ? ratio / 0.25 : 1;
       dummy.position.set(p.x, p.y, p.z);
@@ -662,7 +677,7 @@ export function createParticleSystem(scene) {
       skidMesh.setMatrixAt(skidIdx, dummy.matrix);
       skidMesh.setColorAt(skidIdx, colorTmp.setHex(p.color));
       skidIdx++;
-    });
+    }
     syncMeshCount(skidMesh, skidIdx);
   }
 

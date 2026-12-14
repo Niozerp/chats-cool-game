@@ -82,6 +82,7 @@ export function createCheckpointSnapshot({
     player: {
       pos: cloneVec3(player?.pos),
       forward: cloneVec3(player?.forward),
+      y: Math.max(0, Number(player?.y) || 0),
       hearts: Number(player?.hearts ?? 5),
       maxHearts: Number(player?.maxHearts ?? 5),
     },
@@ -90,6 +91,7 @@ export function createCheckpointSnapshot({
       archetype: car?.archetype ?? null,
       pos: cloneVec3(car?.pos),
       forward: cloneVec3(car?.forward),
+      elevationOffset: Math.max(0, Number(car?.elevationOffset) || 0),
       health: Number(car?.health ?? 100),
       maxHealth: Number(car?.maxHealth ?? 100),
       wrecked: Boolean(car?.wrecked),
@@ -195,6 +197,14 @@ export function normalizeCheckpoint(data) {
     ...data,
     schemaVersion: CHECKPOINT_SCHEMA_VERSION,
     version: CHECKPOINT_VERSION,
+    player: {
+      ...data.player,
+      y: Math.max(0, Number(data.player?.y) || 0),
+    },
+    car: {
+      ...data.car,
+      elevationOffset: Math.max(0, Number(data.car?.elevationOffset) || 0),
+    },
   };
   if (normalized.shop && typeof normalized.shop === 'object') {
     const { gunIndex: _legacyGunIndex, ...restShop } = normalized.shop;
@@ -316,6 +326,9 @@ export function restoreCarFromCheckpoint(checkpoint, cars) {
   if (!target) return null;
   target.pos = { ...saved.pos };
   target.forward = { ...saved.forward };
+  target.elevationOffset = Math.max(0, Number(saved.elevationOffset) || 0);
+  target.elevationVy = 0;
+  target.onVerticalStructure = target.elevationOffset > 0.1;
   target.health = saved.health;
   target.maxHealth = saved.maxHealth;
   target.wrecked = Boolean(saved.wrecked);

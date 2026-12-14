@@ -126,6 +126,8 @@ export const ZOMBIE_BODY_RADIUS = 0.45;
 export const ZOMBIE_PLAYER_MIN_DIST = 0.95;
 /** Minimum solid separation (meters) between a Zombie and a Car hull when not rammed. */
 export const ZOMBIE_CAR_MIN_DIST = 2.0;
+/** Vertical elevation clearance (meters) for Zombie/hazard/separation isolation. */
+export const ZOMBIE_ELEVATION_CLEARANCE = 2.5;
 /** Optional Boss Zombie combat & clearance constants (ticket #125). */
 export const BOSS_BODY_RADIUS = ZOMBIE_BODY_RADIUS * 2.4;
 export const BOSS_SLAM_TRIGGER_RANGE = 6.5;
@@ -367,6 +369,14 @@ export function createZombieSwarm(seed = 1) {
  * @param {{ x: number, y: number, z: number }} pos
  * @param {{ forward?: { x: number, y: number, z: number }, healthScale?: number }} [opts]
  */
+/** Resolve solid body radius (meters) for obstacle/yard separation by Zombie scale/type. */
+export function getZombieBodyRadius(z) {
+  if (!z) return ZOMBIE_BODY_RADIUS;
+  if (z.type === 'boss' || z.isBoss) return BOSS_BODY_RADIUS;
+  const scale = Number.isFinite(z.scale) && z.scale > 0 ? Math.max(1, z.scale) : 1;
+  return ZOMBIE_BODY_RADIUS * scale;
+}
+
 /** Resolve spec for ordinary Zombie types or the optional Boss Zombie. */
 export function getZombieSpec(type) {
   if (type === 'boss') return BOSS_ZOMBIE_SPEC;
@@ -681,6 +691,13 @@ export function resolveZombieTarget({ driving, playerPos, carPos }) {
 export function stepZombies(swarm, dt, ctx) {
   const radius = ctx.radius ?? PLANET_RADIUS;
   const horizonDist = ctx.horizonDist ?? 110;
+  const playerElev = Number.isFinite(ctx.playerElevation)
+    ? ctx.playerElevation
+    : Number.isFinite(ctx.player?.y)
+      ? ctx.player.y
+      : Number.isFinite(ctx.playerPos?.elevationOffset)
+        ? ctx.playerPos.elevationOffset
+        : 0;
   const targetPos = resolveZombieTarget({
     driving: ctx.driving,
     playerPos: ctx.playerPos,
@@ -806,6 +823,7 @@ export function stepZombies(swarm, dt, ctx) {
             carDamage: SPITTER_CAR_DAMAGE,
             arcHeight: SPITTER_GOO_ARC_HEIGHT,
             altitude: 0.9,
+            elevationOffset: Number.isFinite(z.y) ? z.y : 0,
           });
           z.spitState = 'cooldown';
           z.spitTimer = SPITTER_COOLDOWN_SECONDS;
@@ -984,7 +1002,8 @@ export function stepZombies(swarm, dt, ctx) {
       z.fuseTimer = Math.max(0, z.fuseTimer - dt);
     } else {
       const dist = greatCircleDistance(z.pos, targetPos, radius);
-      if (z.type === 'bomber' && !ctx.driving && ctx.playerPos && dist <= BOMBER_FUSE_TRIGGER_RADIUS) {
+      const bomberElevOk = Math.abs(playerElev - (z.y ?? 0)) <= ZOMBIE_ELEVATION_CLEARANCE;
+      if (z.type === 'bomber' && !ctx.driving && ctx.playerPos && bomberElevOk && dist <= BOMBER_FUSE_TRIGGER_RADIUS) {
         const dir = tangentDirection(z.pos, targetPos);
         if (dir) z.forward = dir;
         z.fuseActive = true;
@@ -1006,6 +1025,7 @@ export function stepZombies(swarm, dt, ctx) {
             z.type === 'bomber' &&
             !ctx.driving &&
             ctx.playerPos &&
+            bomberElevOk &&
             greatCircleDistance(z.pos, ctx.playerPos, radius) <= BOMBER_FUSE_TRIGGER_RADIUS
           ) {
             z.fuseActive = true;
@@ -1035,9 +1055,11 @@ export function stepZombies(swarm, dt, ctx) {
     if (z.fuseActive && z.fuseTimer <= 0) {
       z.health = 0;
       swarm.zombies.splice(i, 1);
+      const zElev = Number.isFinite(z.y) ? z.y : 0;
       const playerHit = Boolean(
         !ctx.driving &&
           ctx.playerPos &&
+          Math.abs(playerElev - zElev) <= ZOMBIE_ELEVATION_CLEARANCE &&
           greatCircleDistance(ctx.playerPos, z.pos, radius) <= BOMBER_FUSE_PLAYER_HIT_RADIUS,
       );
       bomberDetonations.push({
@@ -1048,9 +1070,23 @@ export function stepZombies(swarm, dt, ctx) {
         cause: 'fuse',
         playerHit,
         attackerType: 'bomber',
+        elevationOffset: zElev,
       });
     }
   }
+
+  let prevCarPos = ctx.prevCarPos ?? ctx.car?.prevPos ?? null;
+  if (!prevCarPos && ctx.car?.pos && swarm._prevCarPos && swarm._prevCarRef === ctx.car) {
+    const carSpeed = Math.hypot(ctx.car.vf ?? 0, ctx.car.vl ?? 0);
+    const maxStep = Math.max(15, (carSpeed + 10) * Math.max(dt, 0.05) * 2);
+    if (greatCircleDistance(swarm._prevCarPos, ctx.car.pos, radius) <= maxStep) {
+      prevCarPos = swarm._prevCarPos;
+    }
+  }
+  const carDistToZombie = (zPos) =>
+    prevCarPos
+      ? distanceToGreatCircleSegment(zPos, prevCarPos, ctx.car.pos, radius)
+      : greatCircleDistance(ctx.car.pos, zPos, radius);
 
   if (ctx.driving && ctx.car && !ctx.car.wrecked && ctx.car.pos) {
     const carElev = ctx.car.elevationOffset ?? 0;
@@ -1058,7 +1094,7 @@ export function stepZombies(swarm, dt, ctx) {
       const z = swarm.zombies[i];
       if (z.type !== 'bomber' || z.health <= 0) continue;
       if (Math.abs(carElev - (z.y ?? 0)) > 2.2) continue;
-      if (greatCircleDistance(ctx.car.pos, z.pos, radius) <= RAM_HIT_RADIUS) {
+      if (carDistToZombie(z.pos) <= RAM_HIT_RADIUS) {
         z.health = 0;
         swarm.zombies.splice(i, 1);
         const carFrame = localFrame(ctx.car.pos, ctx.car.forward ?? null);
@@ -1085,6 +1121,7 @@ export function stepZombies(swarm, dt, ctx) {
           carDamage: BOMBER_RAM_CAR_DAMAGE,
           bumpDir,
           attackerType: 'bomber',
+          elevationOffset: Number.isFinite(z.y) ? z.y : 0,
         });
       }
     }
@@ -1106,7 +1143,7 @@ export function stepZombies(swarm, dt, ctx) {
       const z = swarm.zombies[i];
       if (!z.rammable || z.health <= 0 || (z.ramHitCooldown ?? 0) > 0) continue;
       if (Math.abs(carElev - (z.y ?? 0)) > 2.2) continue;
-      if (greatCircleDistance(ctx.car.pos, z.pos, radius) <= RAM_HIT_RADIUS) {
+      if (carDistToZombie(z.pos) <= RAM_HIT_RADIUS) {
         z.health -= ramDamage;
         if (typeof ctx.car.vf === 'number') ctx.car.vf *= damp;
         if (typeof ctx.car.vl === 'number') ctx.car.vl *= damp;
@@ -1139,9 +1176,11 @@ export function stepZombies(swarm, dt, ctx) {
 
   const enforceCarAndPlayerRings = () => {
     if (ctx.car && ctx.car.pos) {
+      const carElev = Number.isFinite(ctx.car.elevationOffset) ? ctx.car.elevationOffset : 0;
       const carSpeed = Math.hypot(ctx.car.vf ?? 0, ctx.car.vl ?? 0);
       for (let i = 0; i < swarm.zombies.length; i++) {
         const z = swarm.zombies[i];
+        if (Math.abs(carElev - (z.y ?? 0)) > ZOMBIE_ELEVATION_CLEARANCE) continue;
         if (!ctx.driving || carSpeed < RAM_MIN_SPEED || !z.rammable) {
           pushZombieFromPoint(z, ctx.car.pos, ZOMBIE_CAR_MIN_DIST, radius);
         }
@@ -1149,7 +1188,9 @@ export function stepZombies(swarm, dt, ctx) {
     }
     if (!ctx.driving && ctx.playerPos) {
       for (let i = 0; i < swarm.zombies.length; i++) {
-        pushZombieFromPoint(swarm.zombies[i], ctx.playerPos, ZOMBIE_PLAYER_MIN_DIST, radius);
+        const z = swarm.zombies[i];
+        if (Math.abs(playerElev - (z.y ?? 0)) > ZOMBIE_ELEVATION_CLEARANCE) continue;
+        pushZombieFromPoint(z, ctx.playerPos, ZOMBIE_PLAYER_MIN_DIST, radius);
       }
     }
   };
@@ -1175,9 +1216,10 @@ export function stepZombies(swarm, dt, ctx) {
     if (nearbyObstacles.length > 0) {
       for (let i = 0; i < swarm.zombies.length; i++) {
         const z = swarm.zombies[i];
+        const zRadius = getZombieBodyRadius(z);
         for (let j = 0; j < nearbyObstacles.length; j++) {
           const obs = nearbyObstacles[j];
-          pushZombieFromPoint(z, obs.pos, obs.radius + ZOMBIE_BODY_RADIUS, radius);
+          pushZombieFromPoint(z, obs.pos, obs.radius + zRadius, radius);
         }
       }
     }
@@ -1206,7 +1248,7 @@ export function stepZombies(swarm, dt, ctx) {
             radius,
           );
         } else {
-          resolveCircleYardCollision(z, nearbyYards, ZOMBIE_BODY_RADIUS, radius);
+          resolveCircleYardCollision(z, nearbyYards, getZombieBodyRadius(z), radius);
         }
       }
     }
@@ -1241,8 +1283,13 @@ export function stepZombies(swarm, dt, ctx) {
         pos: g.targetPos,
         radius: hitRadius,
       });
+      const gooElev = Number.isFinite(g.elevationOffset) ? g.elevationOffset : 0;
       if (ctx.driving && ctx.car && !ctx.car.wrecked && ctx.car.pos) {
-        if (greatCircleDistance(ctx.car.pos, g.targetPos, radius) <= hitRadius) {
+        const carElev = Number.isFinite(ctx.car.elevationOffset) ? ctx.car.elevationOffset : 0;
+        if (
+          Math.abs(carElev - gooElev) <= ZOMBIE_ELEVATION_CLEARANCE &&
+          greatCircleDistance(ctx.car.pos, g.targetPos, radius) <= hitRadius
+        ) {
           spitterCarHits.push({
             pos: g.targetPos,
             damage: g.carDamage ?? SPITTER_CAR_DAMAGE,
@@ -1250,7 +1297,10 @@ export function stepZombies(swarm, dt, ctx) {
           });
         }
       } else if (!ctx.driving && ctx.playerPos) {
-        if (greatCircleDistance(ctx.playerPos, g.targetPos, radius) <= hitRadius) {
+        if (
+          Math.abs(playerElev - gooElev) <= ZOMBIE_ELEVATION_CLEARANCE &&
+          greatCircleDistance(ctx.playerPos, g.targetPos, radius) <= hitRadius
+        ) {
           spitterPlayerHits.push({
             pos: g.targetPos,
             attackerType: 'spitter',
@@ -1259,6 +1309,9 @@ export function stepZombies(swarm, dt, ctx) {
       }
     }
   }
+
+  swarm._prevCarPos = ctx.car?.pos ? { ...ctx.car.pos } : null;
+  swarm._prevCarRef = ctx.car ?? null;
 
   return {
     spawned,

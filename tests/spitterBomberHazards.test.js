@@ -775,6 +775,7 @@ describe('World placement clearances for explosive barrels & Cash crate clusters
     state.zombieSwarm.zombies.length = 0;
     state.zombieSwarm.gooProjectiles.length = 0;
     state.driving = false;
+    state.player.pos = moveOnSphere(state.activeCar.pos, { x: carFwd.x * 5.0, y: carFwd.y * 5.0, z: carFwd.z * 5.0 }, PLANET_RADIUS);
     state.player.hitGraceTimer = 0;
     const heartsBeforeFuse = state.player.hearts;
     spawnZombie(

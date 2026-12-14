@@ -297,8 +297,8 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     depthWrite: false,
   });
 
-  // Single InstancedMesh for the entire Zombie swarm (no shadows, per-instance tint).
-  let zombieMesh = null;
+  // InstancedMesh parts for the entire Zombie swarm (no shadows, per-instance tint).
+  let zombieMeshes = [];
   let zombieBaseScale = 1;
   const _zDummy = new THREE.Object3D();
   const _zShambleQ = new THREE.Quaternion();
@@ -306,8 +306,8 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   const _zColor = new THREE.Color();
   const _zLastTints = new Int32Array(ZOMBIE_CAP).fill(-1);
 
-  // Single InstancedMesh for dropped coins.
-  let coinMesh = null;
+  // InstancedMesh parts for dropped coins.
+  let coinMeshes = [];
   let coinBaseScale = 1;
   const _coinDummy = new THREE.Object3D();
   const _coinSpinQ = new THREE.Quaternion();
@@ -316,7 +316,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   // Explosive hazard barrels (bright red/amber striped), Cash crates, and telegraphs.
   const hazardVisualsGroup = new THREE.Group();
   scene.add(hazardVisualsGroup);
-  let hazardBarrelMesh = null;
+  let hazardBarrelMeshes = [];
   let hazardBarrelBaseScale = 1;
   const hazardBarrelMat = createExplosiveBarrelMaterial();
   const cashCrateMeshes = new Map();
@@ -337,6 +337,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
 
   const unitRingGeo = new THREE.RingGeometry(0.82, 1.0, 28);
   unitRingGeo.rotateX(-Math.PI / 2);
+  unitRingGeo.translate(0, 0.02, 0);
   const unitFillGeo = new THREE.CircleGeometry(1.0, 28);
   unitFillGeo.rotateX(-Math.PI / 2);
 
@@ -470,8 +471,48 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     shotMeshes.clear();
   }
 
+  function repairClonedMaterials(root, opts) {
+    const before = new Set();
+    root.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      if (Array.isArray(o.material)) {
+        for (const m of o.material) before.add(m);
+      } else {
+        before.add(o.material);
+      }
+    });
+    repairMaterials(root, opts);
+    const owned = [];
+    const seen = new Set();
+    root.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m && !before.has(m) && !seen.has(m)) {
+          seen.add(m);
+          owned.push(m);
+        }
+      }
+    });
+    root.userData.ownedMaterials = owned;
+  }
+
+  function disposeOwnedMaterials(root) {
+    if (!root) return;
+    root.traverse((o) => {
+      const owned = o.userData?.ownedMaterials;
+      if (Array.isArray(owned)) {
+        for (const m of owned) m.dispose?.();
+        o.userData.ownedMaterials = null;
+      }
+    });
+  }
+
   function clearFoundGunMeshes() {
-    for (const entry of foundGunMeshes.values()) scene.remove(entry.group);
+    for (const entry of foundGunMeshes.values()) {
+      disposeOwnedMaterials(entry.group);
+      scene.remove(entry.group);
+    }
     foundGunMeshes.clear();
   }
 
@@ -479,11 +520,13 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     if (!entry || !spot) return;
     if (foundGunPedestalProto && !entry.hasPedestal) {
       while (entry.pedestalHolder.children.length > 0) {
-        entry.pedestalHolder.remove(entry.pedestalHolder.children[0]);
+        const child = entry.pedestalHolder.children[0];
+        disposeOwnedMaterials(child);
+        entry.pedestalHolder.remove(child);
       }
       const crateClone = foundGunPedestalProto.scene.clone(true);
       crateClone.scale.setScalar(foundGunPedestalProto.scale * 1.35);
-      repairMaterials(crateClone, { category: 'prop' });
+      repairClonedMaterials(crateClone, { category: 'prop' });
       entry.pedestalHolder.add(crateClone);
       entry.hasPedestal = true;
     }
@@ -491,11 +534,13 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     const proto = gunDef ? blasterPrototypes.get(gunDef.asset) : null;
     if (proto && (entry.gunId !== spot.gunId || entry.blasterHolder.children.length === 0)) {
       while (entry.blasterHolder.children.length > 0) {
-        entry.blasterHolder.remove(entry.blasterHolder.children[0]);
+        const child = entry.blasterHolder.children[0];
+        disposeOwnedMaterials(child);
+        entry.blasterHolder.remove(child);
       }
       const blasterClone = proto.scene.clone(true);
       blasterClone.scale.setScalar(proto.scale * 1.8);
-      repairMaterials(blasterClone, { category: 'blaster' });
+      repairClonedMaterials(blasterClone, { category: 'blaster' });
       entry.blasterHolder.add(blasterClone);
       entry.gunId = spot.gunId;
     }
@@ -545,6 +590,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
         entry = createFoundGunEntry(state.planet.terrain, spot);
         foundGunMeshes.set(spot.id, entry);
       } else if (entry && dist > CHUNK_DROP_RADIUS) {
+        disposeOwnedMaterials(entry.group);
         scene.remove(entry.group);
         foundGunMeshes.delete(spot.id);
         continue;
@@ -573,27 +619,33 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     if (blasterPivot) {
       for (let i = blasterPivot.children.length - 1; i >= 0; i--) {
         const child = blasterPivot.children[i];
-        if (child !== muzzleFlash) blasterPivot.remove(child);
+        if (child !== muzzleFlash) {
+          disposeOwnedMaterials(child);
+          blasterPivot.remove(child);
+        }
       }
       const heldClone = proto.scene.clone(true);
-      repairMaterials(heldClone, { category: 'blaster' });
+      repairClonedMaterials(heldClone, { category: 'blaster' });
       blasterPivot.add(heldClone);
       blasterPivot.scale.setScalar(proto.scale);
     }
     if (carGunRecoilPivot) {
       for (let i = carGunRecoilPivot.children.length - 1; i >= 0; i--) {
         const child = carGunRecoilPivot.children[i];
-        if (child !== carMuzzleFlash) carGunRecoilPivot.remove(child);
+        if (child !== carMuzzleFlash) {
+          disposeOwnedMaterials(child);
+          carGunRecoilPivot.remove(child);
+        }
       }
       const carClone = proto.scene.clone(true);
       carClone.scale.setScalar(proto.scale * 1.6);
-      repairMaterials(carClone, { category: 'blaster' });
+      repairClonedMaterials(carClone, { category: 'blaster' });
       carGunRecoilPivot.add(carClone);
     }
   }
 
   function updateZombieMesh(state, timeSec = 0) {
-    if (!zombieMesh) return;
+    if (zombieMeshes.length === 0) return;
     const list = state.zombieSwarm.zombies;
     const count = Math.min(list.length, ZOMBIE_CAP);
     let colorDirty = false;
@@ -608,7 +660,9 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       const fuseScale = z.type === 'bomber' && z.fuseActive ? (fusePulseHigh ? 1.12 : 0.96) : 1.0;
       _zDummy.scale.setScalar(z.scale * zombieBaseScale * fuseScale);
       _zDummy.updateMatrix();
-      zombieMesh.setMatrixAt(i, _zDummy.matrix);
+      for (let p = 0; p < zombieMeshes.length; p++) {
+        zombieMeshes[p].setMatrixAt(i, _zDummy.matrix);
+      }
       const isFlashing = (z.hitFlashTimer ?? 0) > 0;
       const isFusePulsing = !isFlashing && z.type === 'bomber' && z.fuseActive;
       const desiredKey = isFlashing
@@ -618,21 +672,27 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
           : z.tint;
       if (_zLastTints[i] !== desiredKey) {
         if (isFlashing) {
-          zombieMesh.setColorAt(i, _zColor.setRGB(ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB));
+          _zColor.setRGB(ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB, ZOMBIE_HIT_FLASH_RGB);
         } else if (desiredKey === BOMBER_FUSE_CORAL_SENTINEL) {
-          zombieMesh.setColorAt(i, _zColor.setRGB(2.1, 0.35, 0.25));
+          _zColor.setRGB(2.1, 0.35, 0.25);
         } else if (desiredKey === BOMBER_FUSE_AMBER_SENTINEL) {
-          zombieMesh.setColorAt(i, _zColor.setRGB(1.9, 1.25, 0.18));
+          _zColor.setRGB(1.9, 1.25, 0.18);
         } else {
-          zombieMesh.setColorAt(i, _zColor.setHex(z.tint));
+          _zColor.setHex(z.tint);
+        }
+        for (let p = 0; p < zombieMeshes.length; p++) {
+          zombieMeshes[p].setColorAt(i, _zColor);
         }
         _zLastTints[i] = desiredKey;
         colorDirty = true;
       }
     }
-    zombieMesh.count = count;
-    zombieMesh.instanceMatrix.needsUpdate = true;
-    if (colorDirty && zombieMesh.instanceColor) zombieMesh.instanceColor.needsUpdate = true;
+    for (let p = 0; p < zombieMeshes.length; p++) {
+      const zm = zombieMeshes[p];
+      zm.count = count;
+      zm.instanceMatrix.needsUpdate = true;
+      if (colorDirty && zm.instanceColor) zm.instanceColor.needsUpdate = true;
+    }
   }
 
   function updateHazardVisuals(state, timeSec = 0) {
@@ -643,7 +703,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     if (!terrain || !focusPos) return;
 
     // 1. Intact explosive hazard barrels (bright red/amber striped).
-    if (hazardBarrelMesh) {
+    if (hazardBarrelMeshes.length > 0) {
       const barrels = layout?.explosiveBarrels ?? [];
       let count = 0;
       for (let i = 0; i < barrels.length && count < MAX_EXPLOSIVE_BARRELS; i++) {
@@ -653,10 +713,15 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
         orientOnTerrain(_hazDummy, terrain, b.pos, b.forward, 0, false);
         _hazDummy.scale.setScalar((b.scale ?? 1.35) * hazardBarrelBaseScale);
         _hazDummy.updateMatrix();
-        hazardBarrelMesh.setMatrixAt(count++, _hazDummy.matrix);
+        for (let p = 0; p < hazardBarrelMeshes.length; p++) {
+          hazardBarrelMeshes[p].setMatrixAt(count, _hazDummy.matrix);
+        }
+        count++;
       }
-      hazardBarrelMesh.count = count;
-      hazardBarrelMesh.instanceMatrix.needsUpdate = true;
+      for (let p = 0; p < hazardBarrelMeshes.length; p++) {
+        hazardBarrelMeshes[p].count = count;
+        hazardBarrelMeshes[p].instanceMatrix.needsUpdate = true;
+      }
     }
 
     // 2. Intact countryside Cash crate clusters.
@@ -677,13 +742,18 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
           orientOnTerrain(_hazDummy, terrain, crate.pos, crate.forward, 0, false);
           _hazDummy.scale.setScalar((crate.scale ?? 1.5) * entry.baseScale);
           _hazDummy.updateMatrix();
-          entry.mesh.setMatrixAt(idx, _hazDummy.matrix);
+          for (let p = 0; p < entry.meshes.length; p++) {
+            entry.meshes[p].setMatrixAt(idx, _hazDummy.matrix);
+          }
           counts.set(crate.asset, idx + 1);
         }
       }
       for (const [asset, entry] of cashCrateMeshes) {
-        entry.mesh.count = counts.get(asset) ?? 0;
-        entry.mesh.instanceMatrix.needsUpdate = true;
+        const cnt = counts.get(asset) ?? 0;
+        for (let p = 0; p < entry.meshes.length; p++) {
+          entry.meshes[p].count = cnt;
+          entry.meshes[p].instanceMatrix.needsUpdate = true;
+        }
       }
     }
 
@@ -763,7 +833,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
   }
 
   function updateCoinMesh(state, timeSec = 0) {
-    if (!coinMesh || !state.progression) return;
+    if (coinMeshes.length === 0 || !state.progression) return;
     const list = state.progression.coins;
     const count = Math.min(list.length, COIN_MAX_COUNT);
     for (let i = 0; i < count; i++) {
@@ -775,10 +845,14 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       _coinDummy.quaternion.multiply(_coinSpinQ);
       _coinDummy.scale.setScalar(coinBaseScale * 1.35);
       _coinDummy.updateMatrix();
-      coinMesh.setMatrixAt(i, _coinDummy.matrix);
+      for (let p = 0; p < coinMeshes.length; p++) {
+        coinMeshes[p].setMatrixAt(i, _coinDummy.matrix);
+      }
     }
-    coinMesh.count = count;
-    coinMesh.instanceMatrix.needsUpdate = true;
+    for (let p = 0; p < coinMeshes.length; p++) {
+      coinMeshes[p].count = count;
+      coinMeshes[p].instanceMatrix.needsUpdate = true;
+    }
   }
 
   function updatePlayerAndGunVisuals(state, frameCmd, elapsed) {
@@ -843,13 +917,14 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
           state.activeCar.pos,
           state.carGunYawOffset,
         );
+        const carElev = state.activeCar.elevationOffset ?? 0;
         orientOnTerrain(
           carGunGroup,
           state.planet.terrain,
           nosePos,
           localFrame(nosePos, gunDir).forward,
-          CAR_GUN_HEIGHT + (state.activeCar.elevationOffset ?? 0),
-          true,
+          CAR_GUN_HEIGHT + carElev,
+          carElev <= 0.15,
         );
       }
     }
@@ -969,20 +1044,25 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       const tpl = extractMergedTemplate(cloned, scale);
       if (!tpl) return;
       zombieBaseScale = tpl.scale;
-      const mat = cloneMaterialWithHooks(tpl.material);
-      mat.color.setHex(0xffffff);
-      const imesh = new THREE.InstancedMesh(tpl.geometry, mat, ZOMBIE_CAP);
-      imesh.castShadow = false;
-      imesh.receiveShadow = false;
-      imesh.frustumCulled = false;
-      for (let i = 0; i < ZOMBIE_CAP; i++) {
-        imesh.setColorAt(i, _zColor.setHex(0xffffff));
+      const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+      const built = [];
+      for (const part of parts) {
+        const mat = cloneMaterialWithHooks(part.material);
+        mat.color.setHex(0xffffff);
+        const imesh = new THREE.InstancedMesh(part.geometry, mat, ZOMBIE_CAP);
+        imesh.castShadow = false;
+        imesh.receiveShadow = false;
+        imesh.frustumCulled = false;
+        for (let i = 0; i < ZOMBIE_CAP; i++) {
+          imesh.setColorAt(i, _zColor.setHex(0xffffff));
+        }
+        imesh.count = 0;
+        imesh.instanceMatrix.needsUpdate = true;
+        if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
+        scene.add(imesh);
+        built.push(imesh);
       }
-      imesh.count = 0;
-      imesh.instanceMatrix.needsUpdate = true;
-      if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
-      scene.add(imesh);
-      zombieMesh = imesh;
+      zombieMeshes = built;
       updateZombieMesh(getState());
     },
     `failed to load ${ZOMBIE_ASSET}:`,
@@ -996,14 +1076,19 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       const tpl = extractMergedTemplate(cloned, scale);
       if (!tpl) return;
       coinBaseScale = tpl.scale;
-      const imesh = new THREE.InstancedMesh(tpl.geometry, tpl.material, COIN_MAX_COUNT);
-      imesh.castShadow = false;
-      imesh.receiveShadow = false;
-      imesh.frustumCulled = false;
-      imesh.count = 0;
-      imesh.instanceMatrix.needsUpdate = true;
-      scene.add(imesh);
-      coinMesh = imesh;
+      const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+      const built = [];
+      for (const part of parts) {
+        const imesh = new THREE.InstancedMesh(part.geometry, part.material, COIN_MAX_COUNT);
+        imesh.castShadow = false;
+        imesh.receiveShadow = false;
+        imesh.frustumCulled = false;
+        imesh.count = 0;
+        imesh.instanceMatrix.needsUpdate = true;
+        scene.add(imesh);
+        built.push(imesh);
+      }
+      coinMeshes = built;
       updateCoinMesh(getState());
     },
     `failed to load ${COIN_ASSET}:`,
@@ -1016,14 +1101,19 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
       const tpl = extractMergedTemplate(cloned, scale);
       if (!tpl) return;
       hazardBarrelBaseScale = tpl.scale;
-      const imesh = new THREE.InstancedMesh(tpl.geometry, hazardBarrelMat, MAX_EXPLOSIVE_BARRELS);
-      imesh.castShadow = false;
-      imesh.receiveShadow = true;
-      imesh.frustumCulled = false;
-      imesh.count = 0;
-      imesh.instanceMatrix.needsUpdate = true;
-      hazardVisualsGroup.add(imesh);
-      hazardBarrelMesh = imesh;
+      const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+      const built = [];
+      for (const part of parts) {
+        const imesh = new THREE.InstancedMesh(part.geometry, hazardBarrelMat, MAX_EXPLOSIVE_BARRELS);
+        imesh.castShadow = false;
+        imesh.receiveShadow = true;
+        imesh.frustumCulled = false;
+        imesh.count = 0;
+        imesh.instanceMatrix.needsUpdate = true;
+        hazardVisualsGroup.add(imesh);
+        built.push(imesh);
+      }
+      hazardBarrelMeshes = built;
       updateHazardVisuals(getState(), 0);
     },
     `failed to load ${EXPLOSIVE_BARREL_ASSET}:`,
@@ -1037,16 +1127,21 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
         repairMaterials(cloned, { category: 'prop' });
         const tpl = extractMergedTemplate(cloned, scale);
         if (!tpl) return;
-        const mat = cloneMaterialWithHooks(tpl.material);
-        mat.color?.multiply?.(new THREE.Color(0xffe099));
-        const imesh = new THREE.InstancedMesh(tpl.geometry, mat, MAX_CASH_CRATES_PER_ASSET);
-        imesh.castShadow = false;
-        imesh.receiveShadow = true;
-        imesh.frustumCulled = false;
-        imesh.count = 0;
-        imesh.instanceMatrix.needsUpdate = true;
-        hazardVisualsGroup.add(imesh);
-        cashCrateMeshes.set(crateAsset, { mesh: imesh, baseScale: tpl.scale });
+        const parts = tpl.parts ?? [{ geometry: tpl.geometry, material: tpl.material }];
+        const built = [];
+        for (const part of parts) {
+          const mat = cloneMaterialWithHooks(part.material);
+          mat.color?.multiply?.(new THREE.Color(0xffe099));
+          const imesh = new THREE.InstancedMesh(part.geometry, mat, MAX_CASH_CRATES_PER_ASSET);
+          imesh.castShadow = false;
+          imesh.receiveShadow = true;
+          imesh.frustumCulled = false;
+          imesh.count = 0;
+          imesh.instanceMatrix.needsUpdate = true;
+          hazardVisualsGroup.add(imesh);
+          built.push(imesh);
+        }
+        cashCrateMeshes.set(crateAsset, { meshes: built, baseScale: tpl.scale });
         updateHazardVisuals(getState(), 0);
       },
       `failed to load ${crateAsset}:`,
@@ -1069,7 +1164,7 @@ export function createCombatRenderer({ scene, registerAssetConsumer, getState })
     updatePlayerAndGunVisuals,
     updateShotMeshes,
     getZombieMeshCount() {
-      return zombieMesh ? zombieMesh.count : 0;
+      return zombieMeshes[0] ? zombieMeshes[0].count : 0;
     },
   };
 }

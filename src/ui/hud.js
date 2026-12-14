@@ -40,6 +40,7 @@ export const HEART_LOSS_FLASH_DURATION = 0.28;
 export const HEART_REFILL_PULSE_DURATION = 0.45;
 export const SYNERGY_BANNER_DURATION = 3.6;
 export const SHIFT_COMPLETE_BANNER_DURATION = 4.5;
+export const RADAR_REDRAW_INTERVAL_MS = 55;
 
 /**
  * Pure formatter for the slim conditional Drift Boost HUD bar (IDENTITY.md).
@@ -261,6 +262,33 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
 
   let latestCompass = null;
   let latestRadarBlips = [];
+  let lastRadarRedrawMs = -Infinity;
+  const domCache = Object.create(null);
+  const setText = (el, key, val) => {
+    if (el && domCache[key] !== val) {
+      domCache[key] = val;
+      el.textContent = val;
+    }
+  };
+  const setHidden = (el, key, val) => {
+    const next = Boolean(val);
+    if (el && domCache[key] !== next) {
+      domCache[key] = next;
+      el.hidden = next;
+    }
+  };
+  const setDataset = (el, key, dataKey, val) => {
+    if (el && el.dataset && domCache[key] !== val) {
+      domCache[key] = val;
+      el.dataset[dataKey] = val;
+    }
+  };
+  const setStyle = (el, key, prop, val) => {
+    if (el && el.style && domCache[key] !== val) {
+      domCache[key] = val;
+      el.style[prop] = val;
+    }
+  };
   const heartCues = createHeartCueState();
   const synergyBanner = createSynergyBannerState();
   const shiftCompleteBanner = { active: null, remaining: 0 };
@@ -415,63 +443,72 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
     radarCtx.fill();
   }
 
-  function updateHud(state) {
+  function updateHud(state, nowMs = performance.now()) {
+    if (state?.menu && state.menu.screen !== 'playing') return;
     const activePos = state.driving ? state.activeCar.pos : state.player.pos;
-    if (debugLineEl) {
-      debugLineEl.textContent = planetDebugLine({
-        driving: state.driving,
-        distFromStart: greatCircleDistance(state.planet.startPos, activePos, state.planet.radius),
-        speed: state.driving ? Math.hypot(state.activeCar.vf, state.activeCar.vl) : 0,
-        onRoad: state.driving
-          ? isOnRoad(state.planet.layout, state.activeCar.pos, state.planet.radius)
-          : undefined,
-      });
+    if (debugLineEl && !debugLineEl.hidden && debugLineEl.style?.display !== 'none') {
+      const carOnRoad = state.driving
+        ? (typeof state.activeCar.onRoad === 'boolean'
+            ? state.activeCar.onRoad
+            : isOnRoad(state.planet.layout, state.activeCar.pos, state.planet.radius))
+        : undefined;
+      setText(
+        debugLineEl,
+        'debugLine',
+        planetDebugLine({
+          driving: state.driving,
+          distFromStart: greatCircleDistance(state.planet.startPos, activePos, state.planet.radius),
+          speed: state.driving ? Math.hypot(state.activeCar.vf, state.activeCar.vl) : 0,
+          onRoad: carOnRoad,
+        }),
+      );
     }
     if (deliveryHudEl && state.deliveryState?.current) {
       const d = state.deliveryState.current;
-      deliveryHudEl.dataset.phase = d.phase;
-      deliveryHudEl.dataset.modifier = d.modifier ?? 'plain';
-      if (deliveryPhaseEl) deliveryPhaseEl.textContent = d.phase === 'pickup' ? 'PICK UP' : 'DELIVER';
-      if (deliveryTextEl) deliveryTextEl.textContent = deliveryHudText(d);
+      setDataset(deliveryHudEl, 'delPhaseData', 'phase', d.phase);
+      setDataset(deliveryHudEl, 'delModData', 'modifier', d.modifier ?? 'plain');
+      setText(deliveryPhaseEl, 'delPhaseText', d.phase === 'pickup' ? 'PICK UP' : 'DELIVER');
+      setText(deliveryTextEl, 'delText', deliveryHudText(d));
       const badge = formatDeliveryModifierBadge(d);
       const streakHud = formatHotStreakHud(state.deliveryState.hotStreak ?? 0);
-      if (deliveryBadgesEl) {
-        deliveryBadgesEl.hidden = !badge && !streakHud;
-      }
+      setHidden(deliveryBadgesEl, 'delBadgesHidden', !badge && !streakHud);
       if (deliveryModifierBadgeEl) {
         if (badge) {
-          deliveryModifierBadgeEl.hidden = false;
-          deliveryModifierBadgeEl.dataset.modifier = badge.modifier;
-          deliveryModifierBadgeEl.textContent = badge.text;
+          setHidden(deliveryModifierBadgeEl, 'delModHidden', false);
+          setDataset(deliveryModifierBadgeEl, 'delModBadgeData', 'modifier', badge.modifier);
+          setText(deliveryModifierBadgeEl, 'delModBadgeText', badge.text);
         } else {
-          deliveryModifierBadgeEl.hidden = true;
-          deliveryModifierBadgeEl.dataset.modifier = '';
-          deliveryModifierBadgeEl.textContent = '';
+          setHidden(deliveryModifierBadgeEl, 'delModHidden', true);
+          setDataset(deliveryModifierBadgeEl, 'delModBadgeData', 'modifier', '');
+          setText(deliveryModifierBadgeEl, 'delModBadgeText', '');
         }
       }
       if (hotStreakPillEl) {
         if (streakHud) {
-          hotStreakPillEl.hidden = false;
-          hotStreakPillEl.textContent = streakHud.text;
+          setHidden(hotStreakPillEl, 'streakHidden', false);
+          setText(hotStreakPillEl, 'streakText', streakHud.text);
         } else {
-          hotStreakPillEl.hidden = true;
-          hotStreakPillEl.textContent = '';
+          setHidden(hotStreakPillEl, 'streakHidden', true);
+          setText(hotStreakPillEl, 'streakText', '');
         }
       }
       if (d.phase === 'dropoff') {
         const freshness = d.freshness ?? 1;
         const pct = Math.round(freshness * 100);
-        if (freshnessFillEl) {
-          freshnessFillEl.style.width = `${pct}%`;
-          freshnessFillEl.dataset.level =
-            freshness > STARS_FRESH_THRESHOLD ? 'high' : freshness > 0.4 ? 'mid' : 'low';
-        }
-        if (freshnessPctEl) freshnessPctEl.textContent = `${pct}%`;
+        const pctStr = `${pct}%`;
+        setStyle(freshnessFillEl, 'freshWidth', 'width', pctStr);
+        setDataset(
+          freshnessFillEl,
+          'freshLevel',
+          'level',
+          freshness > STARS_FRESH_THRESHOLD ? 'high' : freshness > 0.4 ? 'mid' : 'low',
+        );
+        setText(freshnessPctEl, 'freshPct', pctStr);
       }
     }
     if (state.deliveryState) {
-      if (cashReadoutEl) cashReadoutEl.textContent = `$${state.deliveryState.cash}`;
-      if (starsReadoutEl) starsReadoutEl.textContent = `★ ${state.metaState.stars}`;
+      setText(cashReadoutEl, 'cash', `$${state.deliveryState.cash}`);
+      setText(starsReadoutEl, 'stars', `★ ${state.metaState.stars}`);
     }
     if (healthHudEl) {
       const healthHud = formatHealthHud({
@@ -479,7 +516,7 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
         player: state.player,
         car: state.activeCar,
       });
-      healthHudEl.dataset.mode = healthHud.mode;
+      setDataset(healthHudEl, 'healthMode', 'mode', healthHud.mode);
       if (healthHud.mode === 'hearts') {
         if (heartsRowEl && heartEls.length !== healthHud.max) {
           heartsRowEl.innerHTML = '';
@@ -491,29 +528,34 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
             heartsRowEl.appendChild(span);
             heartEls.push(span);
           }
+          domCache.heartsFilled = -1;
         }
-        for (let i = 0; i < heartEls.length; i++) {
-          heartEls[i].classList.toggle('filled', i < healthHud.current);
+        if (domCache.heartsFilled !== healthHud.current) {
+          domCache.heartsFilled = healthHud.current;
+          for (let i = 0; i < heartEls.length; i++) {
+            heartEls[i].classList.toggle('filled', i < healthHud.current);
+          }
         }
       } else {
         const pct = Math.round(healthHud.fraction * 100);
-        if (carHealthFillEl) {
-          carHealthFillEl.style.width = `${pct}%`;
-          carHealthFillEl.dataset.level =
-            healthHud.fraction > 0.5 ? 'high' : healthHud.fraction > 0.25 ? 'mid' : 'low';
-        }
-        if (carHealthTextEl) carHealthTextEl.textContent = healthHud.text;
+        setStyle(carHealthFillEl, 'carHpWidth', 'width', `${pct}%`);
+        setDataset(
+          carHealthFillEl,
+          'carHpLevel',
+          'level',
+          healthHud.fraction > 0.5 ? 'high' : healthHud.fraction > 0.25 ? 'mid' : 'low',
+        );
+        setText(carHealthTextEl, 'carHpText', healthHud.text);
       }
-      updateHeartCues(state, 0);
     }
     if (state.progression) {
       const lvlHud = formatLevelHud(state.progression);
-      if (levelLabelEl) levelLabelEl.textContent = lvlHud.label;
-      if (levelFillEl) levelFillEl.style.width = `${Math.round(lvlHud.fraction * 100)}%`;
-      if (levelTextEl) levelTextEl.textContent = lvlHud.text;
+      setText(levelLabelEl, 'lvlLabel', lvlHud.label);
+      setStyle(levelFillEl, 'lvlWidth', 'width', `${Math.round(lvlHud.fraction * 100)}%`);
+      setText(levelTextEl, 'lvlText', lvlHud.text);
     }
     if (gunNameEl) {
-      gunNameEl.textContent = formatGunHud(state.shopState).text;
+      setText(gunNameEl, 'gunName', formatGunHud(state.shopState).text);
     }
     const target = activeDeliveryTarget(state.deliveryState?.current ?? null);
     if (target) {
@@ -522,52 +564,49 @@ export function createHud({ doc = document, win = globalThis, storage = globalTh
       const distanceText = formatDistance(compass.distance);
       latestCompass = { ...compass, distanceText, screen };
       if (compassHudEl) {
-        compassHudEl.dataset.phase = target.kind;
-        compassHudEl.dataset.modifier = target.modifier ?? 'plain';
-        compassHudEl.style.left = `${screen.x}px`;
-        compassHudEl.style.top = `${screen.y}px`;
+        setDataset(compassHudEl, 'compPhase', 'phase', target.kind);
+        setDataset(compassHudEl, 'compMod', 'modifier', target.modifier ?? 'plain');
+        setStyle(compassHudEl, 'compLeft', 'left', `${screen.x}px`);
+        setStyle(compassHudEl, 'compTop', 'top', `${screen.y}px`);
       }
       if (compassArrowEl) {
-        compassArrowEl.style.transform = `rotate(${screen.angleRad}rad)`;
+        setStyle(compassArrowEl, 'compRot', 'transform', `rotate(${screen.angleRad}rad)`);
       }
-      if (compassDistEl) {
-        compassDistEl.textContent = distanceText;
-      }
+      setText(compassDistEl, 'compDist', distanceText);
     } else {
       latestCompass = null;
     }
     if (dinnerRushBannerEl) {
       const rushHud = formatDinnerRushHud(state.runEvents);
-      dinnerRushBannerEl.hidden = !rushHud.visible;
-      dinnerRushBannerEl.dataset.mode = rushHud.mode;
-      if (dinnerRushTextEl) dinnerRushTextEl.textContent = rushHud.text;
+      setHidden(dinnerRushBannerEl, 'rushHidden', !rushHud.visible);
+      setDataset(dinnerRushBannerEl, 'rushMode', 'mode', rushHud.mode);
+      setText(dinnerRushTextEl, 'rushText', rushHud.text);
     }
     if (bossHudEl) {
       const bossHud = formatBossHud(state.zombieSwarm, activePos, state.planet.radius);
-      bossHudEl.hidden = !bossHud.visible;
+      setHidden(bossHudEl, 'bossHidden', !bossHud.visible);
       if (bossHud.visible) {
-        if (bossNameEl) bossNameEl.textContent = bossHud.name;
-        if (bossHpFillEl) bossHpFillEl.style.width = `${Math.round(bossHud.fraction * 100)}%`;
-        if (bossHpTextEl) bossHpTextEl.textContent = bossHud.text;
+        setText(bossNameEl, 'bossName', bossHud.name);
+        setStyle(bossHpFillEl, 'bossHpWidth', 'width', `${Math.round(bossHud.fraction * 100)}%`);
+        setText(bossHpTextEl, 'bossHpText', bossHud.text);
       }
     }
     if (driftBoostHudEl) {
       const boostHud = formatDriftBoostHud(state.activeCar, state.driving);
-      driftBoostHudEl.hidden = !boostHud.visible;
-      driftBoostHudEl.dataset.mode = boostHud.mode;
-      driftBoostHudEl.dataset.tier = String(boostHud.tier);
-      if (driftBoostFillEl) {
-        driftBoostFillEl.style.width = `${Math.round(boostHud.fraction * 100)}%`;
-      }
-      if (driftBoostLabelEl) {
-        driftBoostLabelEl.textContent = boostHud.label;
-      }
+      setHidden(driftBoostHudEl, 'boostHidden', !boostHud.visible);
+      setDataset(driftBoostHudEl, 'boostMode', 'mode', boostHud.mode);
+      setDataset(driftBoostHudEl, 'boostTier', 'tier', String(boostHud.tier));
+      setStyle(driftBoostFillEl, 'boostWidth', 'width', `${Math.round(boostHud.fraction * 100)}%`);
+      setText(driftBoostLabelEl, 'boostLabel', boostHud.label);
     }
-    latestRadarBlips = computeRadarBlips(activePos, state.viewForward, state.zombieSwarm.zombies, {
-      range: RADAR_RANGE,
-      radius: state.planet.radius,
-    });
-    renderRadar(latestRadarBlips);
+    if (nowMs - lastRadarRedrawMs >= RADAR_REDRAW_INTERVAL_MS) {
+      lastRadarRedrawMs = nowMs;
+      latestRadarBlips = computeRadarBlips(activePos, state.viewForward, state.zombieSwarm.zombies, {
+        range: RADAR_RANGE,
+        radius: state.planet.radius,
+      });
+      renderRadar(latestRadarBlips);
+    }
   }
 
   function updatePromptsAndTouchHud(state, backend, activeBackend, touchState) {

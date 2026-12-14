@@ -319,6 +319,9 @@ function exceedsBroadphase(a, b, planetRadius) {
 export function resolveCarYardCollision(car, yards, planetRadius = PLANET_RADIUS) {
   let collided = false;
   let yardId = null;
+  if (!car || !yards || yards.length === 0 || (car.elevationOffset ?? 0) > 2.5) {
+    return { collided, yardId };
+  }
 
   for (let i = 0; i < yards.length; i++) {
     const yard = yards[i];

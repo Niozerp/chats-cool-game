@@ -24,6 +24,7 @@ export const PROJECTILE_SPEED = 70; // m/s (default; per-Gun speeds span 55-110 
 export const PROJECTILE_RANGE = 60; // meters (base spherical projectile reach)
 export const PROJECTILE_TTL = 2; // seconds (legacy flat-plain shot lifetime)
 export const HIT_RADIUS = 1.0; // meters, projectile-to-target center
+export const PROJECTILE_HIT_ELEVATION_TOLERANCE = 2.5; // meters, vertical isolation for Story 2/3 shots
 
 /**
  * @typedef {{ x: number, z: number, dx: number, dz: number, ttl: number }} Projectile
@@ -306,6 +307,7 @@ export function tryFireOnSphere(gun, pos, dir, opts = {}) {
   const speed = baseSpeed + inheritedForwardSpeed(opts.carVelocity ?? null, frame.forward);
   const maxRange = Number.isFinite(opts.range) && opts.range > 0 ? opts.range : PROJECTILE_RANGE;
   const originPos = opts.originPos ? normalize(opts.originPos) : frame.up;
+  const elevationOffset = Number.isFinite(opts.elevationOffset) ? opts.elevationOffset : 0;
   return {
     pos: frame.up,
     prevPos: originPos,
@@ -315,6 +317,7 @@ export function tryFireOnSphere(gun, pos, dir, opts = {}) {
     remainingRange: maxRange,
     maxRange,
     ttl: maxRange / speed,
+    elevationOffset,
   };
 }
 
@@ -407,14 +410,30 @@ function isNonZombieEntity(target) {
   );
 }
 
+function resolveTargetElevation(target) {
+  if (Number.isFinite(target?.y)) return target.y;
+  if (Number.isFinite(target?.elevationOffset)) return target.elevationOffset;
+  return 0;
+}
+
+function resolveTargetHitRadius(target, baseRadius) {
+  let scale = Number.isFinite(target?.scale) && target.scale > 0 ? target.scale : null;
+  if (scale === null) {
+    if (target?.type === 'boss' || target?.isBoss) scale = 2.4;
+    else if (target?.type === 'brute') scale = 1.55;
+    else scale = 1;
+  }
+  return baseRadius * Math.max(1, scale);
+}
+
 /**
  * Detect hits between spherical projectiles and targets using swept great-circle
  * segments from each shot's `prevPos` (body/muzzle on its first tick) to `pos`.
  * Prefers the earliest hit along the segment (tie-broken by closest distance).
  * Projectiles with `splashRadius > 0` also emit Zombie-only `splashHits` and
  * `explosions` around the impact point (never damaging player or Car entities).
- * @param {{ pos: { x: number, y: number, z: number }, prevPos?: { x: number, y: number, z: number }, splashRadius?: number, splashDamage?: number }[]} shots
- * @param {{ pos: { x: number, y: number, z: number } }[]} targets
+ * @param {{ pos: { x: number, y: number, z: number }, prevPos?: { x: number, y: number, z: number }, splashRadius?: number, splashDamage?: number, elevationOffset?: number }[]} shots
+ * @param {{ pos: { x: number, y: number, z: number }, y?: number, scale?: number, type?: string, isBoss?: boolean }[]} targets
  * @param {number} [radius]
  * @param {number} [planetRadius]
  */
@@ -426,14 +445,18 @@ export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRa
   const explosions = [];
   for (const s of shots) {
     const startPos = s.prevPos ?? s.pos;
+    const shotElev = Number.isFinite(s.elevationOffset) ? s.elevationOffset : 0;
     let best = null;
     let bestT = Infinity;
     let bestDist = Infinity;
     for (const t of targets) {
       if (isNonZombieEntity(t)) continue;
       if (s.hitIds && t.id !== undefined && s.hitIds.has(t.id)) continue;
+      const targetElev = resolveTargetElevation(t);
+      if (Math.abs(shotElev - targetElev) > PROJECTILE_HIT_ELEVATION_TOLERANCE) continue;
+      const targetRadius = resolveTargetHitRadius(t, radius);
       const { dist, t: segT } = pointToGreatCircleSegment(startPos, s.pos, t.pos, planetRadius);
-      if (dist <= radius) {
+      if (dist <= targetRadius) {
         if (segT < bestT - 1e-6 || (Math.abs(segT - bestT) <= 1e-6 && dist < bestDist)) {
           best = t;
           bestT = segT;
@@ -446,12 +469,14 @@ export function detectHitsOnSphere(shots, targets, radius = HIT_RADIUS, planetRa
       hitDetails.push({ target: best, damage: s.damage ?? 1, shot: s });
       if ((s.splashRadius ?? 0) > 0) {
         const center = best.pos;
+        const centerElev = resolveTargetElevation(best);
         const splashRadius = s.splashRadius;
         const splashDamage = s.splashDamage ?? s.damage ?? 1;
-        explosions.push({ pos: center, radius: splashRadius });
+        explosions.push({ pos: center, radius: splashRadius, elevationOffset: centerElev });
         for (const t of targets) {
           if (t === best || isNonZombieEntity(t)) continue;
           if (best.id !== undefined && t.id === best.id) continue;
+          if (Math.abs(centerElev - resolveTargetElevation(t)) > PROJECTILE_HIT_ELEVATION_TOLERANCE) continue;
           if (greatCircleDistance(center, t.pos, planetRadius) <= splashRadius) {
             splashHits.push({ target: t, damage: splashDamage, center });
           }

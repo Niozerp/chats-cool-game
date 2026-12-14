@@ -191,11 +191,14 @@ export function resolveCarBreakableCollisions(car, state, opts = {}) {
     return { broken, coinsSpawned };
   }
 
+  const carElev = car.elevationOffset ?? 0;
   for (let listIdx = 0; listIdx < candidateLists.length; listIdx++) {
     const props = candidateLists[listIdx];
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
       if (!prop || state.brokenIds.has(prop.id)) continue;
+      const propElev = prop.yOffset ?? 0;
+      if (Math.abs(carElev - propElev) > 2.5) continue;
 
       const hitDist = BREAKABLE_CAR_HIT_RADIUS + (prop.radius ?? 0.75);
       if (!withinChordDistance(car.pos, prop.pos, hitDist + 0.25, planetRadius)) continue;

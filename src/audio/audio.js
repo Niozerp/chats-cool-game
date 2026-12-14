@@ -149,13 +149,9 @@ export function createSoundEngine(options = {}) {
         rng,
       });
       sfxPlayer = createSfxPlayer(bus, { maxVoices, rng, cc0Clips });
-      vehicleAudio = createVehicleAudio(bus, {
-        onBoostCue: (cue) => {
-          if (muted) return;
-          // Charge-tier chimes follow live telemetry; release SFX fires once via onDriftBoost.
-          if (cue.kind === 'chargeTier') sfxPlayer.driftBoostChime(cue.tier);
-        },
-      });
+      // Drift Boost chargeTier chimes and release SFX are owned solely by onDriftBoost
+      // in audioWiring.js so chimes cannot double-fire.
+      vehicleAudio = createVehicleAudio(bus);
       if (typeof ctx.createBiquadFilter === 'function') {
         musicSequencer = createMusicSequencer(bus, {
           initialState: desiredMusicState,
@@ -367,6 +363,8 @@ export function createSoundEngine(options = {}) {
     return fn(sfxPlayer);
   }
 
+  const _vehicleTelemetryScratch = {};
+
   function updateVehicle(telemetry) {
     if (disposed) return;
     if (muted) {
@@ -377,10 +375,12 @@ export function createSoundEngine(options = {}) {
     if (!ctx || !vehicleAudio) return;
     const doc = getDoc();
     const active = doc ? doc.visibilityState !== 'hidden' : true;
-    vehicleAudio.update({
-      ...telemetry,
-      active: active && ctx.state === 'running' && telemetry?.active !== false,
-    });
+    if (telemetry && typeof telemetry === 'object') {
+      Object.assign(_vehicleTelemetryScratch, telemetry);
+    }
+    _vehicleTelemetryScratch.active =
+      active && ctx.state === 'running' && telemetry?.active !== false;
+    vehicleAudio.update(_vehicleTelemetryScratch);
   }
 
   function setMusicState(nextState, opts) {

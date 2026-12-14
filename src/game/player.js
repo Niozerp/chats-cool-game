@@ -16,6 +16,7 @@ export const HEALTH_MAX = 3; // HUD stat for the finalized minimal HUD (ticket #
 export const HEARTS_MAX = 5; // On-foot Hearts in the delivery roguelite (ticket #50)
 export const GRAVITY = 22; // m/s^2 snappy arcade gravity
 export const PLAYER_JUMP_SPEED = 8.5; // m/s on-foot jump impulse
+export const PLAYER_MAX_STEP_UP = 0.75; // meters — max single-tick step-up while walking on foot
 
 /**
  * @typedef {{ x: number, z: number, heading: number, health: number }} PlayerState
@@ -86,10 +87,15 @@ export function clampToBounds(p, bounds) {
  * @param {{ jumpPressed?: boolean }} [opts]
  */
 export function stepVertical(body, dt, opts = {}) {
-  const groundHeight = Number.isFinite(opts.groundHeight) ? opts.groundHeight : 0;
-  if (typeof body.y !== 'number') body.y = groundHeight;
+  const rawGroundHeight = Number.isFinite(opts.groundHeight) ? opts.groundHeight : 0;
+  const maxStepUp = Number.isFinite(opts.maxStepUp) ? opts.maxStepUp : PLAYER_MAX_STEP_UP;
+  if (typeof body.y !== 'number') body.y = rawGroundHeight;
   if (typeof body.vy !== 'number') body.vy = 0;
   if (typeof body.airborne !== 'boolean') body.airborne = false;
+  // Cap how high a grounded on-foot player can snap up in a single tick so
+  // walking sideways into a tall ramp edge does not teleport them up.
+  const groundHeight =
+    !body.airborne && rawGroundHeight - body.y > maxStepUp ? body.y : rawGroundHeight;
   body.groundElevation = groundHeight;
   body.justLanded = false;
   body.justLaunched = false;

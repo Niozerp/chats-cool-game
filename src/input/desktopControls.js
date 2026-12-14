@@ -272,9 +272,18 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
     applyKeys();
   };
 
+  let cachedRect = null;
+  const refreshRect = () => {
+    cachedRect = canvasEl.getBoundingClientRect();
+    return cachedRect;
+  };
+  const invalidateRect = () => {
+    cachedRect = null;
+  };
+
   const pointerMove = (e) => {
     if (e.pointerType && e.pointerType !== 'mouse') return;
-    const rect = canvasEl.getBoundingClientRect();
+    const rect = cachedRect ?? refreshRect();
     if (!rect.width || !rect.height) return;
     state.cursorNdcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     state.cursorNdcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
@@ -283,6 +292,7 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
 
   const pointerDown = (e) => {
     if (e.pointerType && e.pointerType !== 'mouse') return;
+    refreshRect();
     opts.onActivity?.();
   };
 
@@ -291,6 +301,8 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
   target.addEventListener('blur', reset);
   target.addEventListener('pointermove', pointerMove);
   target.addEventListener('pointerdown', pointerDown);
+  target.addEventListener('resize', invalidateRect);
+  target.addEventListener('orientationchange', invalidateRect);
   const unbindVisibility = bindVisibilityHideReset(target, reset, opts.document);
 
   return {
@@ -305,6 +317,8 @@ export function desktopBackend(state, canvasEl, target = globalThis, opts = {}) 
       target.removeEventListener('blur', reset);
       target.removeEventListener('pointermove', pointerMove);
       target.removeEventListener('pointerdown', pointerDown);
+      target.removeEventListener('resize', invalidateRect);
+      target.removeEventListener('orientationchange', invalidateRect);
       unbindVisibility();
     },
   };

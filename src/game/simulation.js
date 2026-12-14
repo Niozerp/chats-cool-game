@@ -38,7 +38,7 @@ import {
   saveCheckpoint,
   shouldSaveCheckpointForDeliveryEvent,
 } from './checkpoint.js';
-import { clearChunkPropStream, createChunkPropStream } from './chunkPropStream.js';
+import { clearChunkPropStream, createChunkPropStream, updateChunkPropStreamForPos } from './chunkPropStream.js';
 import { createDeliveryState, stepDelivery } from './delivery.js';
 import {
   createFoundGunsState,
@@ -123,16 +123,22 @@ import {
   getShopOffers,
   resolveGunId,
 } from './shop.js';
-import { greatCircleDistance, localFrame, normalize } from './sphere.js';
+import { greatCircleDistance, localFrame, moveOnSphere, normalize, tangentDirection } from './sphere.js';
 import {
   VOLUNTARY_EXIT_HOP_SPEED,
   WRECK_HITSTOP_MS,
   findClearEjectPosition,
+  querySolidObstacles,
   resolveCarObstacleCollision,
   stepCarDamage,
   stepPlayerHearts,
 } from './survival.js';
-import { resolveCarYardCollision, resolvePlayerYardCollision } from './yard.js';
+import {
+  CAR_COLLISION_RADIUS,
+  PLAYER_COLLISION_RADIUS,
+  resolveCarYardCollision,
+  resolvePlayerYardCollision,
+} from './yard.js';
 import {
   EXPLOSIVE_BARREL_BLAST_DAMAGE,
   EXPLOSIVE_BARREL_BLAST_RADIUS,
@@ -234,6 +240,55 @@ export function createFeedbackRouter(initialSubscribers = []) {
  *   storage?: Storage | null,
  * }} options
  */
+const CAR_SUBSTEP_MAX_DISP = 0.5;
+const MAX_CAR_SUBSTEPS = 8;
+
+/**
+ * Resolve On-foot player collision against solid obstacles (buildings, trees,
+ * rocks, chunk solid props, landmark supports, parked/wrecked cars).
+ * Skips ground-level obstacles when the player is elevated on Story 2/3.
+ */
+export function resolvePlayerObstacleCollision(
+  player,
+  layout,
+  planetRadius,
+  extraObstacles = null,
+) {
+  if (!player || (!layout && !extraObstacles)) return { collided: false, kind: null };
+  const queryRadius = PLAYER_COLLISION_RADIUS + 1.5;
+  const nearby = querySolidObstacles(player.pos, queryRadius, layout, extraObstacles, planetRadius);
+  if (nearby.length === 0) return { collided: false, kind: null };
+
+  const playerElev = player.y ?? 0;
+  let collided = false;
+  let kind = null;
+  for (let pass = 0; pass < 3; pass++) {
+    let hitThisPass = false;
+    for (let i = 0; i < nearby.length; i++) {
+      const obs = nearby[i];
+      if ((obs.yOffset ?? 0) < 1.0 && playerElev >= 2.2) continue;
+      const minDist = PLAYER_COLLISION_RADIUS + obs.radius;
+      const dist = greatCircleDistance(player.pos, obs.pos, planetRadius);
+      if (dist >= minDist) continue;
+      const push = minDist - dist + 1e-4;
+      const inward = tangentDirection(player.pos, obs.pos);
+      const normal = inward
+        ? { x: -inward.x, y: -inward.y, z: -inward.z }
+        : localFrame(player.pos, player.forward).forward;
+      player.pos = moveOnSphere(
+        player.pos,
+        { x: normal.x * push, y: normal.y * push, z: normal.z * push },
+        planetRadius,
+      );
+      collided = true;
+      kind = obs.kind ?? 'prop';
+      hitThisPass = true;
+    }
+    if (!hitThisPass) break;
+  }
+  return { collided, kind };
+}
+
 export function createSimulation({
   state,
   feedback = createFeedbackRouter(),
@@ -422,6 +477,10 @@ export function createSimulation({
       state.runCashEarned = Math.max(0, Number(checkpoint.runCashEarned) || 0);
       state.player.pos = { ...checkpoint.player.pos };
       state.player.forward = { ...checkpoint.player.forward };
+      state.player.y = Math.max(0, Number(checkpoint.player.y) || 0);
+      state.player.groundElevation = state.player.y;
+      state.player.vy = 0;
+      state.player.airborne = false;
       state.player.maxHearts = checkpoint.player.maxHearts;
       state.player.hearts = checkpoint.player.hearts;
       const matchedCar = restoreCarFromCheckpoint(checkpoint, state.cars);
@@ -935,6 +994,22 @@ export function createSimulation({
     return res;
   }
 
+  function getOtherCarObstacles(excludeCar = null) {
+    if (!state.cars || state.cars.length === 0) return null;
+    const out = [];
+    for (let i = 0; i < state.cars.length; i++) {
+      const c = state.cars[i];
+      if (!c || c === excludeCar || !c.pos) continue;
+      out.push({
+        pos: c.pos,
+        radius: CAR_COLLISION_RADIUS,
+        kind: 'car',
+        yOffset: c.elevationOffset ?? 0,
+      });
+    }
+    return out.length > 0 ? out : null;
+  }
+
   /**
    * Advance one fixed-timestep simulation tick.
    * Returns `{ halted: true }` whenever a state transition leaves `playing`,
@@ -942,6 +1017,11 @@ export function createSimulation({
    */
   function stepSimulation(cmd, dt, { activeBackend, clearAction, clearJump }) {
     if (state.menu.screen !== 'playing') return { halted: true };
+
+    const activePos = state.driving ? state.activeCar?.pos : state.player?.pos;
+    if (state.chunkPropStream && activePos) {
+      updateChunkPropStreamForPos(state.chunkPropStream, activePos);
+    }
 
     const perkMods = getPerkModifiers(state.progression);
     const gearMods = getGearModifiers(state.shopState);
@@ -957,29 +1037,112 @@ export function createSimulation({
         z: state.activeCar.pos.z,
       };
       const onRoad = isOnRoad(state.planet.layout, state.activeCar.pos, state.planet.radius);
+      state.activeCar.onRoad = onRoad;
       const effectiveCarStats = applyCarSpeedPerk(
         applyCarGear(state.activeCar.stats, gearMods),
         perkMods,
       );
-      stepCarOnSphere(
-        state.activeCar,
-        cmd.drive,
-        dt,
-        effectiveCarStats,
-        state.planet.radius,
-        state.planet.terrain,
-        {
-          layout: state.planet.layout,
-          onRoad: onRoad || Boolean(state.activeCar.onVerticalStructure),
-          roadSpeedMultiplier: carPassives.roadSpeedMultiplier,
-          driftAngleControlMultiplier: carPassives.driftAngleControlMultiplier,
-          driftBoostChargeWindowMultiplier: carPassives.driftBoostChargeWindowMultiplier,
-          driftBoostChargeRateMultiplier: carPassives.driftBoostChargeRateMultiplier,
-          driftBoostDurationMultiplier: carPassives.driftBoostDurationMultiplier,
-        },
+      const carStepOpts = {
+        layout: state.planet.layout,
+        onRoad: onRoad || Boolean(state.activeCar.onVerticalStructure),
+        roadSpeedMultiplier: carPassives.roadSpeedMultiplier,
+        driftAngleControlMultiplier: carPassives.driftAngleControlMultiplier,
+        driftBoostChargeWindowMultiplier: carPassives.driftBoostChargeWindowMultiplier,
+        driftBoostChargeRateMultiplier: carPassives.driftBoostChargeRateMultiplier,
+        driftBoostDurationMultiplier: carPassives.driftBoostDurationMultiplier,
+      };
+      const otherCarObstacles = getOtherCarObstacles(state.activeCar);
+      const estSpeed = Math.max(
+        Math.hypot(state.activeCar.vf ?? 0, state.activeCar.vl ?? 0),
+        effectiveCarStats.maxSpeed *
+          ((state.activeCar.boostTimer ?? 0) > 0 ? 1 + (state.activeCar.boostSpeedBonus ?? 0) : 1),
       );
-      if (state.activeCar.lastBoostTriggered) {
-        const boostInfo = state.activeCar.lastBoostTriggered;
+      const subSteps = Math.max(
+        1,
+        Math.min(MAX_CAR_SUBSTEPS, Math.ceil((estSpeed * dt) / CAR_SUBSTEP_MAX_DISP)),
+      );
+      const subDt = dt / subSteps;
+
+      let boostInfo = null;
+      let anyYardCollided = false;
+      let anyObsCollided = false;
+      let obsKind = null;
+      let obsCount = 0;
+      let obsPasses = 0;
+      let maxImpactSpeed = 0;
+      let anyHighSpeed = false;
+      let anyCancelledDrift = false;
+      let bestNormal = null;
+
+      for (let s = 0; s < subSteps; s++) {
+        stepCarOnSphere(
+          state.activeCar,
+          cmd.drive,
+          subDt,
+          effectiveCarStats,
+          state.planet.radius,
+          state.planet.terrain,
+          carStepOpts,
+        );
+        if (state.activeCar.lastBoostTriggered) {
+          boostInfo = state.activeCar.lastBoostTriggered;
+        }
+        state.activeCar.lastWallImpact = null;
+        const yardCol = resolveCarYardCollision(
+          state.activeCar,
+          state.planet.layout.customers,
+          state.planet.radius,
+        );
+        const yardImpact = state.activeCar.lastWallImpact;
+        state.activeCar.lastWallImpact = null;
+        const obsCol = resolveCarObstacleCollision(
+          state.activeCar,
+          state.planet.layout,
+          state.planet.radius,
+          otherCarObstacles,
+        );
+        const obsImpact = state.activeCar.lastWallImpact;
+        let yardFollowupCol = null;
+        let yardFollowupImpact = null;
+        if (obsCol.collided) {
+          state.activeCar.lastWallImpact = null;
+          yardFollowupCol = resolveCarYardCollision(
+            state.activeCar,
+            state.planet.layout.customers,
+            state.planet.radius,
+          );
+          yardFollowupImpact = state.activeCar.lastWallImpact;
+        }
+        if (yardCol.collided || yardFollowupCol?.collided) anyYardCollided = true;
+        if (obsCol.collided) {
+          anyObsCollided = true;
+          obsKind = obsCol.kind;
+          obsCount = Math.max(obsCount, obsCol.count ?? 1);
+          obsPasses = Math.max(obsPasses, obsCol.passes ?? 1);
+        }
+        const stepImpact = Math.max(
+          obsImpact?.impactSpeed ?? 0,
+          yardImpact?.impactSpeed ?? 0,
+          yardFollowupImpact?.impactSpeed ?? 0,
+        );
+        if (stepImpact >= maxImpactSpeed) {
+          maxImpactSpeed = stepImpact;
+          bestNormal =
+            obsImpact?.normal ?? yardFollowupImpact?.normal ?? yardImpact?.normal ?? bestNormal;
+        }
+        if (obsImpact?.highSpeed || yardImpact?.highSpeed || yardFollowupImpact?.highSpeed) {
+          anyHighSpeed = true;
+        }
+        if (
+          obsImpact?.cancelledDrift ||
+          yardImpact?.cancelledDrift ||
+          yardFollowupImpact?.cancelledDrift
+        ) {
+          anyCancelledDrift = true;
+        }
+      }
+      if (boostInfo) {
+        state.activeCar.lastBoostTriggered = boostInfo;
         feedback.emit('onDriftBoost', {
           car: state.activeCar,
           pos: state.activeCar.pos,
@@ -1024,42 +1187,25 @@ export function createSimulation({
           }
         }
       }
-      state.activeCar.lastWallImpact = null;
-      const yardCol = resolveCarYardCollision(
-        state.activeCar,
-        state.planet.layout.customers,
-        state.planet.radius,
-      );
-      const yardImpact = state.activeCar.lastWallImpact;
-      state.activeCar.lastWallImpact = null;
-      const obsCol = resolveCarObstacleCollision(
-        state.activeCar,
-        state.planet.layout,
-        state.planet.radius,
-      );
-      const obsImpact = state.activeCar.lastWallImpact;
-      if (obsCol.collided) {
+      if (anyObsCollided) {
         state.lastCarCollision = {
-          kind: obsCol.kind,
-          count: obsCol.count ?? 1,
-          passes: obsCol.passes ?? 1,
+          kind: obsKind,
+          count: obsCount,
+          passes: obsPasses,
           time: state.zombieSwarm?.runTime ?? 0,
           vf: state.activeCar.vf,
           vl: state.activeCar.vl,
         };
       }
-      if (obsCol.collided || yardCol.collided) {
-        const impactSpeed = Math.max(obsImpact?.impactSpeed ?? 0, yardImpact?.impactSpeed ?? 0);
-        const highSpeed = Boolean(obsImpact?.highSpeed || yardImpact?.highSpeed);
-        const cancelledDrift = Boolean(obsImpact?.cancelledDrift || yardImpact?.cancelledDrift);
+      if (anyObsCollided || anyYardCollided) {
         feedback.emit('onCarCollision', {
-          kind: obsCol.collided ? obsCol.kind : 'yard-fence',
+          kind: anyObsCollided ? obsKind : 'yard-fence',
           speed: Math.hypot(state.activeCar.vf, state.activeCar.vl),
-          impactSpeed,
-          highSpeed,
-          cancelledDrift,
+          impactSpeed: maxImpactSpeed,
+          highSpeed: anyHighSpeed,
+          cancelledDrift: anyCancelledDrift,
           pos: state.activeCar.pos,
-          normal: obsImpact?.normal ?? yardImpact?.normal ?? null,
+          normal: bestNormal,
         });
       }
       const breakRes = resolveCarBreakableCollisions(state.activeCar, state.breakablesState, {
@@ -1105,6 +1251,15 @@ export function createSimulation({
         speedMultiplier: perkMods.onFootSpeedMultiplier * dashRes.speedMultiplier,
       });
       resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
+      const playerObsCol = resolvePlayerObstacleCollision(
+        state.player,
+        state.planet.layout,
+        state.planet.radius,
+        getOtherCarObstacles(null),
+      );
+      if (playerObsCol.collided) {
+        resolvePlayerYardCollision(state.player, state.planet.layout.customers, state.planet.radius);
+      }
       const jumpNow = cmd.jump;
       clearJump();
       const vSurf = sampleVerticalSurfaceHeight(

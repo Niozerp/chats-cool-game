@@ -46,6 +46,9 @@ export const CASH_CRATE_ASSETS = ['crate-small', 'crate-medium', 'crate-wide'];
 export const CASH_CRATE_COIN_VALUE = 5;
 /** Projectile hit padding (meters) added to shootable barrel/crate prop radius. */
 export const SHOT_BREAKABLE_HIT_PADDING = 0.45;
+/** Vertical clearance (meters) for projectile hits on ground breakables and chain blasts. */
+export const SHOT_BREAKABLE_ELEVATION_TOLERANCE = 2.5;
+export const EXPLOSION_ELEVATION_TOLERANCE = 2.5;
 
 export function isExplosiveBarrel(prop) {
   return Boolean(prop && (prop.explosive === true || prop.kind === EXPLOSIVE_BARREL_KIND));
@@ -147,11 +150,13 @@ export function resolveChainExplosions({
     const blast = queue[head++];
     const blastRadius = Math.max(0, Number(blast.radius) || 0);
     const blastDamage = Math.max(0, Number(blast.damage) || 0);
+    const blastElev = Number.isFinite(blast.elevationOffset) ? blast.elevationOffset : 0;
     explosions.push({
       pos: { x: blast.pos.x, y: blast.pos.y, z: blast.pos.z },
       radius: blastRadius,
       damage: blastDamage,
       source: blast.source ?? 'explosion',
+      elevationOffset: blastElev,
     });
 
     // 1. Damage live Zombies inside blast radius (skipping already-dead / processed IDs).
@@ -159,6 +164,8 @@ export function resolveChainExplosions({
     for (let i = 0; i < zombies.length; i++) {
       const z = zombies[i];
       if (!z || z.health <= 0 || processedZombieIds.has(z.id)) continue;
+      const zElev = Number.isFinite(z.y) ? z.y : 0;
+      if (Math.abs(blastElev - zElev) > EXPLOSION_ELEVATION_TOLERANCE) continue;
       if (!withinChordDistance(blast.pos, z.pos, blastRadius + 0.25, radius)) continue;
       if (greatCircleDistance(blast.pos, z.pos, radius) > blastRadius) continue;
 
@@ -179,6 +186,7 @@ export function resolveChainExplosions({
             damage: BOMBER_BLAST_DAMAGE,
             source: 'bomber',
             sourceId: z.id,
+            elevationOffset: zElev,
           });
         }
       } else {
@@ -210,6 +218,12 @@ export function resolveChainExplosions({
         const prop = list[i];
         if (!isExplosiveBarrel(prop)) continue;
         if (processedBarrelIds.has(prop.id) || breakablesState?.brokenIds?.has(prop.id)) continue;
+        const propElev = Number.isFinite(prop.elevationOffset)
+          ? prop.elevationOffset
+          : Number.isFinite(prop.y)
+            ? prop.y
+            : 0;
+        if (Math.abs(blastElev - propElev) > EXPLOSION_ELEVATION_TOLERANCE) continue;
         const reach = blastRadius + (prop.radius ?? EXPLOSIVE_BARREL_RADIUS);
         if (!withinChordDistance(blast.pos, prop.pos, reach + 0.25, radius)) continue;
         if (greatCircleDistance(blast.pos, prop.pos, radius) > reach) continue;
@@ -226,6 +240,7 @@ export function resolveChainExplosions({
           damage: prop.blastDamage ?? EXPLOSIVE_BARREL_BLAST_DAMAGE,
           source: 'barrel',
           sourceId: prop.id,
+          elevationOffset: propElev,
         });
       }
     }
@@ -282,11 +297,25 @@ export function detectShotBreakableHits(shots, breakablesState, opts = {}) {
 
   for (let sIdx = 0; sIdx < shots.length; sIdx++) {
     const s = shots[sIdx];
+    const shotElev = Number.isFinite(s.elevationOffset) ? s.elevationOffset : 0;
     const startPos = s.prevPos ?? s.pos;
-    const chunkCandidates =
-      opts.chunkPropStream && typeof opts.chunkPropStream.queryBreakables === 'function'
-        ? opts.chunkPropStream.queryBreakables(s.pos, 6.0, planetRadius)
-        : null;
+    let chunkCandidates = null;
+    if (
+      Math.abs(shotElev) <= SHOT_BREAKABLE_ELEVATION_TOLERANCE &&
+      opts.chunkPropStream &&
+      typeof opts.chunkPropStream.queryBreakables === 'function'
+    ) {
+      const segLen = greatCircleDistance(startPos, s.pos, planetRadius);
+      const midSum = {
+        x: startPos.x + s.pos.x,
+        y: startPos.y + s.pos.y,
+        z: startPos.z + s.pos.z,
+      };
+      const midLen = Math.hypot(midSum.x, midSum.y, midSum.z);
+      const queryCenter = midLen > 1e-6 ? normalize(midSum) : s.pos;
+      const queryRadius = Math.max(6.0, segLen * 0.5 + 3.0);
+      chunkCandidates = opts.chunkPropStream.queryBreakables(queryCenter, queryRadius, planetRadius);
+    }
 
     let best = null;
     let bestT = Infinity;
@@ -298,6 +327,12 @@ export function detectShotBreakableHits(shots, breakablesState, opts = {}) {
         const prop = list[i];
         if (!prop || breakablesState.brokenIds.has(prop.id) || !isShootableBreakable(prop)) continue;
         if (s.hitIds && s.hitIds.has(prop.id)) continue;
+        const propElev = Number.isFinite(prop.elevationOffset)
+          ? prop.elevationOffset
+          : Number.isFinite(prop.y)
+            ? prop.y
+            : 0;
+        if (Math.abs(shotElev - propElev) > SHOT_BREAKABLE_ELEVATION_TOLERANCE) continue;
         const hitRadius = (prop.radius ?? 0.85) + SHOT_BREAKABLE_HIT_PADDING;
         const { dist, t: segT } = pointToGreatCircleSegment(startPos, s.pos, prop.pos, planetRadius);
         if (dist <= hitRadius) {

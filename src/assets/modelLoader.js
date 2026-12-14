@@ -56,6 +56,26 @@ export function extractMergedTemplate(root, scale) {
       o.updateWorldMatrix(true, false);
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       g.applyMatrix4(o.matrixWorld);
+      if (o.matrixWorld.determinant() < 0) {
+        const pos = g.getAttribute('position');
+        if (pos) {
+          for (const attrName of Object.keys(g.attributes)) {
+            const attr = g.getAttribute(attrName);
+            const itemSize = attr.itemSize;
+            const arr = attr.array;
+            for (let i = 0; i + 2 < pos.count; i += 3) {
+              const i1 = (i + 1) * itemSize;
+              const i2 = (i + 2) * itemSize;
+              for (let k = 0; k < itemSize; k++) {
+                const tmp = arr[i1 + k];
+                arr[i1 + k] = arr[i2 + k];
+                arr[i2 + k] = tmp;
+              }
+            }
+            attr.needsUpdate = true;
+          }
+        }
+      }
       for (const attr of Object.keys(g.attributes)) {
         if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
           g.deleteAttribute(attr);

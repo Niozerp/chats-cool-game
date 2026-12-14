@@ -22,6 +22,13 @@ export function sampleVerticalSurfaceHeight(
     return { onStructure: false, surfaceKind: 'ground', heightOffset: 0, slope: 0, landmarkId: null };
   }
 
+  let best = null;
+  const consider = (cand) => {
+    if (!best || cand.heightOffset > best.heightOffset) {
+      best = cand;
+    }
+  };
+
   for (let i = 0; i < vls.length; i++) {
     const vl = vls[i];
     if (!vl?.center || dot(pos, vl.center) <= 0) continue;
@@ -40,14 +47,14 @@ export function sampleVerticalSurfaceHeight(
       const run = Math.max(0.01, r.startX - r.endX);
       const t = Math.max(0, Math.min(1, (r.startX - lx) / run));
       const h = r.startHeight + t * (r.endHeight - r.startHeight);
-      if (currentAltitude >= h - 2.2 && currentAltitude <= h + 2.5) {
-        return {
+      if (currentAltitude >= h - 2.2) {
+        consider({
           onStructure: true,
           surfaceKind: 'ramp',
           heightOffset: h,
           slope: (r.endHeight - r.startHeight) / run,
           landmarkId: vl.id,
-        };
+        });
       }
     }
 
@@ -57,14 +64,14 @@ export function sampleVerticalSurfaceHeight(
       const run = Math.max(0.01, sr.endZ - sr.startZ);
       const t = Math.max(0, Math.min(1, (lz - sr.startZ) / run));
       const h = sr.startHeight + t * (sr.endHeight - sr.startHeight);
-      if (currentAltitude >= h - 2.2 && currentAltitude <= h + 2.5) {
-        return {
+      if (currentAltitude >= h - 2.2) {
+        consider({
           onStructure: true,
           surfaceKind: 'ramp',
           heightOffset: h,
           slope: (sr.endHeight - sr.startHeight) / run,
           landmarkId: vl.id,
-        };
+        });
       }
     }
 
@@ -76,13 +83,13 @@ export function sampleVerticalSurfaceHeight(
       Math.abs(lz - rp.localZ) <= rp.halfDepth &&
       currentAltitude >= rp.heightOffset - 1.8
     ) {
-      return {
+      consider({
         onStructure: true,
         surfaceKind: 'rooftop',
         heightOffset: rp.heightOffset,
         slope: 0,
         landmarkId: vl.id,
-      };
+      });
     }
 
     // 4. Story 2 expressway deck + merge landing (only when elevated above underpass).
@@ -91,15 +98,15 @@ export function sampleVerticalSurfaceHeight(
     const onMergeLanding =
       r && lx >= r.mergeMinX && lx <= r.mergeMaxX && lz >= d.maxZ && lz <= r.z + r.width * 0.55;
     if ((onMainDeck || onMergeLanding) && currentAltitude >= d.heightOffset - 1.8) {
-      return {
+      consider({
         onStructure: true,
         surfaceKind: 'deck',
         heightOffset: d.heightOffset,
         slope: 0,
         landmarkId: vl.id,
-      };
+      });
     }
   }
 
-  return { onStructure: false, surfaceKind: 'ground', heightOffset: 0, slope: 0, landmarkId: null };
+  return best ?? { onStructure: false, surfaceKind: 'ground', heightOffset: 0, slope: 0, landmarkId: null };
 }

@@ -332,7 +332,9 @@ function frame(now) {
   else if (!hitstopStep.frozen) acc += elapsed;
   inputManager.pollGamepad();
   const backend = inputManager.getBackend();
-  backend.preFrame();
+  if (acc >= FIXED_DT) {
+    backend.preFrame();
+  }
   while (acc >= FIXED_DT) {
     backend.step(FIXED_DT);
     const cmd = backend.commands();

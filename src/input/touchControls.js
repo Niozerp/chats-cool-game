@@ -89,9 +89,18 @@ export function touchToCommands(state) {
 export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   const radius = 50; // px of stick travel treated as full deflection
   let pointerId = null;
+  let cachedRect = null;
+
+  const refreshRect = () => {
+    cachedRect = stickEl.getBoundingClientRect();
+    return cachedRect;
+  };
+  const invalidateRect = () => {
+    cachedRect = null;
+  };
 
   const setFromPoint = (clientX, clientY) => {
-    const rect = stickEl.getBoundingClientRect();
+    const rect = cachedRect ?? refreshRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     let dx = (clientX - cx) / radius;
@@ -120,6 +129,7 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
     if (e.pointerId != null && typeof stickEl.setPointerCapture === 'function') {
       try { stickEl.setPointerCapture(e.pointerId); } catch {}
     }
+    refreshRect();
     setFromPoint(e.clientX, e.clientY);
     opts.onActivity?.();
   };
@@ -133,21 +143,27 @@ export function touchBackend(state, stickEl, target = globalThis, opts = {}) {
   };
 
   stickEl.addEventListener('pointerdown', down);
+  stickEl.addEventListener('touchstart', refreshRect, { passive: true });
   stickEl.addEventListener('lostpointercapture', up);
   target.addEventListener('pointermove', move);
   target.addEventListener('pointerup', up);
   target.addEventListener('pointercancel', up);
   target.addEventListener('blur', reset);
+  target.addEventListener('resize', invalidateRect);
+  target.addEventListener('orientationchange', invalidateRect);
   const unbindVisibility = bindVisibilityHideReset(target, reset, opts.document);
   return {
     reset,
     dispose() {
       stickEl.removeEventListener('pointerdown', down);
+      stickEl.removeEventListener('touchstart', refreshRect);
       stickEl.removeEventListener('lostpointercapture', up);
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
       target.removeEventListener('pointercancel', up);
       target.removeEventListener('blur', reset);
+      target.removeEventListener('resize', invalidateRect);
+      target.removeEventListener('orientationchange', invalidateRect);
       unbindVisibility();
       reset();
     },

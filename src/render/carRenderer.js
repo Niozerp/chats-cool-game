@@ -340,7 +340,8 @@ export function createCarRenderer({
       if (!existing && (mustKeep || dist <= CHUNK_LOAD_RADIUS)) {
         const created = createCarMeshEntry(c);
         if (created) {
-          orientOnTerrain(created.group, state.planet.terrain, c.pos, c.forward, c.elevationOffset ?? 0, true);
+          const carElev = c.elevationOffset ?? 0;
+          orientOnTerrain(created.group, state.planet.terrain, c.pos, c.forward, carElev, carElev <= 0.15);
           carMeshEntries.set(c.id, created);
         }
       } else if (existing && !mustKeep && dist > CHUNK_DROP_RADIUS) {
@@ -429,7 +430,7 @@ export function createCarRenderer({
       const entry = carMeshEntries.get(c.id);
       if (!entry) continue;
       const carElev = c.elevationOffset ?? 0;
-      orientOnTerrain(entry.group, state.planet.terrain, c.pos, c.forward, carElev, true);
+      orientOnTerrain(entry.group, state.planet.terrain, c.pos, c.forward, carElev, carElev <= 0.15);
       if (c.wrecked) {
         applyWreckVisual(entry);
         if ((c.wreckSpinTimer ?? 0) > 0) {

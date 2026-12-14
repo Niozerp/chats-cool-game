@@ -137,6 +137,24 @@ export function createAudioFeedbackSubscriber(sfx, state) {
   };
 }
 
+const _vehicleTelemetry = {
+  playing: false,
+  driving: false,
+  wrecked: false,
+  speed: 0,
+  maxSpeed: 20,
+  throttle: 0,
+  lateralSpeed: 0,
+  drifting: false,
+  onRoad: true,
+  driftBoostTier: 0,
+  driftBoostCharge: 0,
+  boostTier: 0,
+  boostCharge: 0,
+  boostCancelled: false,
+  preset: 'base',
+};
+
 /**
  * Feed live Car telemetry from Run state into the persistent zero-allocation vehicle synth.
  */
@@ -148,50 +166,51 @@ export function updateVehicleAudioFromState(sfx, state, cmd = null) {
   const wrecked = Boolean(car?.wrecked);
 
   if (!playing || !driving || !car || wrecked) {
-    sfx.updateVehicle({
-      playing,
-      driving,
-      wrecked,
-      speed: 0,
-      maxSpeed: car?.stats?.maxSpeed ?? 20,
-      throttle: 0,
-      lateralSpeed: 0,
-      drifting: false,
-      onRoad: true,
-      driftBoostTier: 0,
-      driftBoostCharge: 0,
-      boostTier: 0,
-      boostCharge: 0,
-      boostCancelled: false,
-      preset: car?.archetype ?? 'base',
-    });
+    _vehicleTelemetry.playing = playing;
+    _vehicleTelemetry.driving = driving;
+    _vehicleTelemetry.wrecked = wrecked;
+    _vehicleTelemetry.speed = 0;
+    _vehicleTelemetry.maxSpeed = car?.stats?.maxSpeed ?? 20;
+    _vehicleTelemetry.throttle = 0;
+    _vehicleTelemetry.lateralSpeed = 0;
+    _vehicleTelemetry.drifting = false;
+    _vehicleTelemetry.onRoad = true;
+    _vehicleTelemetry.driftBoostTier = 0;
+    _vehicleTelemetry.driftBoostCharge = 0;
+    _vehicleTelemetry.boostTier = 0;
+    _vehicleTelemetry.boostCharge = 0;
+    _vehicleTelemetry.boostCancelled = false;
+    _vehicleTelemetry.preset = car?.archetype ?? 'base';
+    sfx.updateVehicle(_vehicleTelemetry);
     return;
   }
 
-  const onRoad = state.planet?.layout
-    ? isOnRoad(state.planet.layout, car.pos, state.planet.radius)
-    : true;
+  const onRoad =
+    typeof car.onRoad === 'boolean'
+      ? car.onRoad
+      : state.planet?.layout
+        ? isOnRoad(state.planet.layout, car.pos, state.planet.radius)
+        : true;
   const boostTier = car.driftBoostTier ?? car.driftChargeTier ?? 0;
   const boostCharge = Number.isFinite(car.driftCharge)
     ? Math.max(0, Math.min(1, car.driftCharge / DRIFT_BOOST_TIER2_TIME))
     : Math.max(0, Math.min(1, Number(car.driftBoostCharge) || 0));
   const boostCancelled = Boolean(car.lastWallImpact?.cancelledDrift);
 
-  sfx.updateVehicle({
-    playing: true,
-    driving: true,
-    wrecked: false,
-    speed: Math.hypot(car.vf ?? 0, car.vl ?? 0),
-    maxSpeed: car.stats?.maxSpeed ?? 20,
-    throttle: cmd?.drive?.throttle ?? 0,
-    lateralSpeed: car.vl ?? 0,
-    drifting: Boolean(car.drifting),
-    onRoad,
-    driftBoostTier: boostTier,
-    driftBoostCharge: boostCharge,
-    boostTier,
-    boostCharge,
-    boostCancelled,
-    preset: car.archetype ?? 'base',
-  });
+  _vehicleTelemetry.playing = true;
+  _vehicleTelemetry.driving = true;
+  _vehicleTelemetry.wrecked = false;
+  _vehicleTelemetry.speed = Math.hypot(car.vf ?? 0, car.vl ?? 0);
+  _vehicleTelemetry.maxSpeed = car.stats?.maxSpeed ?? 20;
+  _vehicleTelemetry.throttle = cmd?.drive?.throttle ?? 0;
+  _vehicleTelemetry.lateralSpeed = car.vl ?? 0;
+  _vehicleTelemetry.drifting = Boolean(car.drifting);
+  _vehicleTelemetry.onRoad = onRoad;
+  _vehicleTelemetry.driftBoostTier = boostTier;
+  _vehicleTelemetry.driftBoostCharge = boostCharge;
+  _vehicleTelemetry.boostTier = boostTier;
+  _vehicleTelemetry.boostCharge = boostCharge;
+  _vehicleTelemetry.boostCancelled = boostCancelled;
+  _vehicleTelemetry.preset = car.archetype ?? 'base';
+  sfx.updateVehicle(_vehicleTelemetry);
 }

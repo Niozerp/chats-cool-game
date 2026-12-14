@@ -53,6 +53,7 @@ export function createWorldRenderer({
   // Never dispose these inside disposeFeatureEntry (shared across all streamed Towns/Farmhouses).
   const dropOffRingGeo = new THREE.RingGeometry(DROP_OFF_RADIUS * 0.72, DROP_OFF_RADIUS, 28);
   dropOffRingGeo.rotateX(-Math.PI / 2);
+  dropOffRingGeo.translate(0, 0.01, 0);
   const dropOffRingMat = new THREE.MeshBasicMaterial({
     color: 0xffd23f,
     side: THREE.DoubleSide,
@@ -143,6 +144,7 @@ export function createWorldRenderer({
   });
   const porchPoolGeo = new THREE.CircleGeometry(2.8, 20);
   porchPoolGeo.rotateX(-Math.PI / 2);
+  porchPoolGeo.translate(0, 0.025, 0);
   const porchPoolMat = new THREE.MeshBasicMaterial({
     color: 0xffd98a,
     transparent: true,
@@ -150,8 +152,8 @@ export function createWorldRenderer({
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
 
   // Shop front distinct awnings (1 instanced draw call per Town via instanceColor),
@@ -779,23 +781,31 @@ export function createWorldRenderer({
     const sky = vl.skyRamp;
     const roof = vl.rooftopPad;
 
+    // Note: setSurfaceQuaternion maps local +X to -frame.right, whereas physics
+    // (verticalSurface.js) and planetGenerator.js use +frame.right. Negate all
+    // physics X coordinates (and flip ramp Z-rotation) so visuals align with physics.
     const deckGeos = [
       buildBoxGeo(deckLen, 0.55, deckW, 0, deckY - 0.28, 0),
-      buildBoxGeo(ramp.mergeMaxX - ramp.mergeMinX, 0.45, ramp.width, (ramp.mergeMinX + ramp.mergeMaxX) * 0.5, deckY - 0.23, ramp.z),
+      // Offset merge landing slightly below main deck top to avoid coplanar z-fighting.
+      buildBoxGeo(ramp.mergeMaxX - ramp.mergeMinX, 0.45, ramp.width, -(ramp.mergeMinX + ramp.mergeMaxX) * 0.5, deckY - 0.25, ramp.z),
     ];
     const rampRun = Math.max(0.1, ramp.startX - ramp.endX);
     const rampRise = ramp.endHeight - ramp.startHeight;
     const rampLen = Math.hypot(rampRun, rampRise);
     const rampAngle = Math.atan2(rampRise, rampRun);
-    const rampMidX = (ramp.startX + ramp.endX) * 0.5;
-    deckGeos.push(buildBoxGeo(rampLen, 0.42, ramp.width, rampMidX, rampRise * 0.5 - 0.18, ramp.z, 0, -rampAngle));
+    // Extend ramp base along its slope into the curved 600 m sphere so entrance never floats.
+    const rampCurvatureExtend = 1.8;
+    const visualRampLen = rampLen + rampCurvatureExtend;
+    const rampMidX = -((ramp.startX + ramp.endX) * 0.5) - 0.5 * rampCurvatureExtend * Math.cos(rampAngle);
+    const rampMidY = rampRise * 0.5 - 0.5 * rampCurvatureExtend * Math.sin(rampAngle);
+    deckGeos.push(buildBoxGeo(visualRampLen, 0.42, ramp.width, rampMidX, rampMidY - 0.18, ramp.z, 0, rampAngle));
 
     const skyRun = Math.max(0.1, sky.endZ - sky.startZ);
     const skyRise = sky.endHeight - sky.startHeight;
     const skyLen = Math.hypot(skyRun, skyRise);
     const skyAngle = Math.atan2(skyRise, skyRun);
     deckGeos.push(
-      buildBoxGeo(sky.width, 0.36, skyLen, sky.x, sky.startHeight + skyRise * 0.5 - 0.12, (sky.startZ + sky.endZ) * 0.5, -skyAngle, 0),
+      buildBoxGeo(sky.width, 0.36, skyLen, -sky.x, sky.startHeight + skyRise * 0.5 - 0.12, (sky.startZ + sky.endZ) * 0.5, -skyAngle, 0),
     );
 
     const railGeos = [
@@ -812,7 +822,7 @@ export function createWorldRenderer({
     for (const [x0, x1] of southSegs) {
       const sw = x1 - x0;
       if (sw <= 0.2) continue;
-      const scx = (x0 + x1) * 0.5;
+      const scx = -((x0 + x1) * 0.5);
       railGeos.push(buildBoxGeo(sw, 0.65, 0.24, scx, deckY + 0.32, deckW * 0.5 - 0.14));
       stripeGeos.push(buildBoxGeo(sw, 0.1, 0.08, scx, deckY + 0.52, deckW * 0.5 + 0.02));
     }
@@ -821,7 +831,7 @@ export function createWorldRenderer({
     }
     for (const side of [-1, 1]) {
       stripeGeos.push(
-        buildBoxGeo(rampLen, 0.12, 0.14, rampMidX, rampRise * 0.5 + 0.12, ramp.z + side * (ramp.width * 0.48), 0, -rampAngle),
+        buildBoxGeo(visualRampLen, 0.12, 0.14, rampMidX, rampMidY + 0.12, ramp.z + side * (ramp.width * 0.48), 0, rampAngle),
       );
     }
 
@@ -856,7 +866,7 @@ export function createWorldRenderer({
     }
     if (roof) {
       const ringMesh = new THREE.Mesh(rooftopRingGeo, rooftopRingMat);
-      ringMesh.position.set(roof.localX, roof.heightOffset + 0.12, roof.localZ);
+      ringMesh.position.set(-roof.localX, roof.heightOffset + 0.12, roof.localZ);
       ringMesh.castShadow = false;
       ringMesh.receiveShadow = false;
       structGroup.add(ringMesh);

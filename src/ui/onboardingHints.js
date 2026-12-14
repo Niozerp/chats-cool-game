@@ -12,6 +12,28 @@ export const YARD_HINT_TRIGGER_DISTANCE_M = 55;
 /** Hints only run during Grace period and Deliveries 1–2 (completedCount < 2). */
 export const ONBOARDING_MAX_COMPLETED_DELIVERIES = 2;
 
+let cachedRawKeybindings;
+let cachedNormalizedKeybindings = null;
+
+function getNormalizedKeybindings(keybindings) {
+  if (keybindings === cachedRawKeybindings && cachedNormalizedKeybindings) {
+    return cachedNormalizedKeybindings;
+  }
+  cachedRawKeybindings = keybindings;
+  cachedNormalizedKeybindings = normalizeKeybindings(keybindings);
+  return cachedNormalizedKeybindings;
+}
+
+function areAllHintsDismissed(rawDismissed) {
+  if (!Array.isArray(rawDismissed) || rawDismissed.length < ONBOARDING_HINT_IDS.length) {
+    return false;
+  }
+  for (let i = 0; i < ONBOARDING_HINT_IDS.length; i++) {
+    if (!rawDismissed.includes(ONBOARDING_HINT_IDS[i])) return false;
+  }
+  return true;
+}
+
 function ensureHintState(settings) {
   if (!settings || typeof settings !== 'object') return [];
   const raw = settings.onboardingHints;
@@ -77,7 +99,7 @@ export function formatOnboardingHintText(stepId, backend = 'desktop', keybinding
     return '';
   }
 
-  const kb = normalizeKeybindings(keybindings);
+  const kb = getNormalizedKeybindings(keybindings);
   if (stepId === 'drive') {
     const t = getPrimaryKeyLabel(kb, 'throttle') || 'W';
     const l = getPrimaryKeyLabel(kb, 'steerLeft') || 'A';
@@ -113,6 +135,17 @@ export function formatOnboardingHintText(stepId, backend = 'desktop', keybinding
  * @param {{ storage?: Storage | null }} [opts]
  */
 export function evaluateOnboardingHint(ctx = {}, settings = null, opts = {}) {
+  if (ctx.screen !== 'playing') {
+    return { visible: false, stepId: null, text: '', newlyDismissed: [] };
+  }
+  const rawDismissed = settings?.onboardingHints?.dismissed;
+  if (areAllHintsDismissed(rawDismissed)) {
+    return { visible: false, stepId: null, text: '', newlyDismissed: [] };
+  }
+  const deliveriesCompleted = Math.max(0, Number(ctx.deliveriesCompleted) || 0);
+  if (!settings && deliveriesCompleted >= ONBOARDING_MAX_COMPLETED_DELIVERIES) {
+    return { visible: false, stepId: null, text: '', newlyDismissed: [] };
+  }
   const storage = opts?.storage === undefined ? globalThis.localStorage : opts.storage;
   const dismissedList = ensureHintState(settings);
   const dismissedSet = new Set(dismissedList);
@@ -125,11 +158,6 @@ export function evaluateOnboardingHint(ctx = {}, settings = null, opts = {}) {
     newlyDismissed.push(id);
   };
 
-  if (ctx.screen !== 'playing') {
-    return { visible: false, stepId: null, text: '', newlyDismissed };
-  }
-
-  const deliveriesCompleted = Math.max(0, Number(ctx.deliveriesCompleted) || 0);
   const deliveryPhase = ctx.deliveryPhase ?? null;
   const driving = Boolean(ctx.driving);
   const distanceDriven = Math.max(0, Number(ctx.distanceDriven) || 0);

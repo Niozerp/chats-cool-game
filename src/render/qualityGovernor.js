@@ -182,7 +182,7 @@ export function filterClutterItems(items, clutterDensity = 1) {
  * @param {number[]} samples
  */
 export function computeFramePercentiles(samples) {
-  if (!Array.isArray(samples) || samples.length === 0) {
+  if (!samples || typeof samples.length !== 'number' || samples.length === 0) {
     return { fps: 0, avgMs: 0, p50Ms: 0, p90Ms: 0 };
   }
   const sorted = samples.slice().sort((a, b) => a - b);
@@ -232,7 +232,10 @@ export function createQualityGovernor({
   let activeTier = currentSetting === 'auto' ? autoBaselineTier : currentSetting;
 
   const governorWindow = [];
-  const displaySamples = [];
+  const displaySamples = new Float64Array(windowFrames);
+  let displayCursor = 0;
+  let displayCount = 0;
+  let displayDirty = false;
   let slowWindowStreak = 0;
   let cooldownRemainingMs = 0;
   let stepDownCount = 0;
@@ -243,9 +246,10 @@ export function createQualityGovernor({
       return { changed: false, prevTier: activeTier, nextTier: activeTier, profile: getQualityProfile(activeTier) };
     }
 
-    displaySamples.push(dtMs);
-    if (displaySamples.length > windowFrames) displaySamples.shift();
-    latestStats = computeFramePercentiles(displaySamples);
+    displaySamples[displayCursor] = dtMs;
+    displayCursor = (displayCursor + 1) % windowFrames;
+    if (displayCount < windowFrames) displayCount++;
+    displayDirty = true;
 
     if (!playing || currentSetting !== 'auto') {
       return { changed: false, prevTier: activeTier, nextTier: activeTier, profile: getQualityProfile(activeTier) };
@@ -331,7 +335,15 @@ export function createQualityGovernor({
     getSetting: () => currentSetting,
     getAutoBaselineTier: () => autoBaselineTier,
     getProfile: () => getQualityProfile(activeTier),
-    getStats: () => ({ ...latestStats }),
+    getStats: () => {
+      if (displayDirty) {
+        latestStats = computeFramePercentiles(
+          displayCount < windowFrames ? displaySamples.subarray(0, displayCount) : displaySamples,
+        );
+        displayDirty = false;
+      }
+      return { ...latestStats };
+    },
     getStepDownCount: () => stepDownCount,
   };
 }
